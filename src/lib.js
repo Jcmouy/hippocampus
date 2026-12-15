@@ -31,13 +31,18 @@ function paths(vault = vaultDir()) {
     lintReport: path.join(vault, ".lint-report.txt"),
     config: path.join(vault, ".hippocampus.json"),
     strength: path.join(vault, ".lesson-strength.json"),
+    knownErrors: path.join(vault, "known-errors.md"),
+    hookSeen: path.join(vault, ".hook-seen.json"),
+    map: path.join(vault, ".map.html"),
   };
 }
 
 const DEFAULTS = {
   cue: { maxTokens: 400, loops: 5 },
   sleep: { enabled: true, model: "haiku", runBudgetUsd: 0.15, maxUsdPerDay: 0.5, maxRunsPerDay: 12, minUserTurns: 3, inputChars: 48000, turnChars: 1800, quietMinutes: 20, reviewPages: 3, reviewChars: 1200 },
-  promptHint: { enabled: false, maxTokens: 120, minScore: 1.5, minTerms: 2, maxPages: 2 },
+  promptHint: { enabled: false, maxTokens: 120, minScore: 1.5, minTerms: 2, maxPages: 2, episodes: true, episodeMinScore: 2, maxEpisodes: 1 },
+  guard: { enabled: true, minScore: 2.5, minTerms: 2, maxLessons: 1, maxTokens: 120 },
+  knownErrors: { enabled: true, minCoverage: 0.8, maxTokens: 150 },
   decay: { unusedDays: 90, draftDays: 30, verifiedDays: 180 },
   index: { maxTokens: 8000 },
   lessons: { review: 3, boost: 0.1, autoArchive: true, archiveDays: 120, maxArchivePerRun: 3, noticeDays: 7 },
@@ -278,9 +283,43 @@ function positional(argv, valued = []) {
   return out;
 }
 
+
+// ---- open loops with a trigger: "- [ ] 2026-01-05 (shop) renew the cert @when:nginx" ----
+const TRIGGER_RE = /@when:(?:"([^"]+)"|(\S+))/g;
+const loopTriggers = (l) => [...String(l).matchAll(TRIGGER_RE)].map((m) => (m[1] || m[2]).toLowerCase().trim()).filter(Boolean);
+const loopText = (l) => String(l).replace(TRIGGER_RE, "").replace(/\s{2,}/g, " ").trim();
+const normMatch = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036F]/g, "").replace(/\\/g, "/");
+/** A trigger with a slash or a dot matches as text (a path, a file name); a word matches a whole word or phrase. */
+function triggerMatches(trigger, haystack) {
+  const t = normMatch(trigger), h = normMatch(haystack);
+  if (!t || !h) return false;
+  if (/[/.]/.test(t)) return h.includes(t);
+  const esc = t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "[\\s_-]+");
+  return new RegExp(`(^|[^a-z0-9])${esc}($|[^a-z0-9])`).test(h);
+}
+/** Loops whose trigger appears in the text, as {line, text}. */
+function triggeredLoops(P, text) {
+  return openLoops(P).filter((l) => loopTriggers(l).some((t) => triggerMatches(t, text))).map((l) => ({ line: l, text: loopText(l) }));
+}
+/** Hooks remind once per session per item: true the first time a key is seen in a session. */
+function seenOnce(P, session, key) {
+  if (!session) return true;
+  let s = {};
+  try { s = JSON.parse(fs.readFileSync(P.hookSeen, "utf8")); } catch {}
+  const e = s[session] || { ts: Date.now(), keys: [] };
+  if (e.keys.includes(key)) return false;
+  e.keys.push(key); e.ts = Date.now();
+  s[session] = e;
+  const keep = Object.entries(s).sort((a, b) => b[1].ts - a[1].ts).slice(0, 30);
+  try { fs.writeFileSync(P.hookSeen, JSON.stringify(Object.fromEntries(keep))); } catch {}
+  return true;
+}
+/** Hook output that adds context without blocking (PreToolUse, PostToolUse, PostToolUseFailure). */
+const hookContext = (event, text) => JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: text } });
+
 module.exports = {
   tokenize, STOPWORDS, stripPrivate, readStrength, writeStrength, reinforce,
   expandHome, vaultDir, paths, config, DEFAULTS, redact, stripInvisible, suspicious, tokensEst, capTokens,
   SECRET_PATTERNS, INJECTION_RES, INVISIBLE_TEST, listTranscripts, readTranscript, parseFrontmatter, fmOf, walk,
-  readJsonl, appendJsonl, logAccess, openLoops, wikiPages, words, jaccard, overlap, today, norm, slug, flag, opt, positional,
+  readJsonl, appendJsonl, logAccess, openLoops, wikiPages, loopTriggers, loopText, triggerMatches, triggeredLoops, seenOnce, hookContext, words, jaccard, overlap, today, norm, slug, flag, opt, positional,
 };

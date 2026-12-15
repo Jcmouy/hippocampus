@@ -40,7 +40,10 @@ function plan(settings, { vault, autoMemory, keepTranscripts, shellForm }) {
   add("SessionStart", "startup|resume|clear|compact", "session-start.js", 15);
   add("SessionEnd", "", "session-end.js", 5);
   add("PreCompact", "", "pre-compact.js", 10);
-  add("UserPromptSubmit", "", "prompt-hint.js", 5); // returns at once unless promptHint.enabled
+  add("UserPromptSubmit", "", "prompt-hint.js", 5); // triggered reminders always; page and episode hints when promptHint.enabled
+  add("PreToolUse", "Bash|Edit|Write|MultiEdit", "pre-tool.js", 5); // lesson and reminder before a command or edit; never blocks
+  add("PostToolUse", "Bash", "post-tool.js", 5); // known error -> the fix that worked before
+  add("PostToolUseFailure", "Bash", "post-tool.js", 5);
   if (autoMemory) s.autoMemoryDirectory = path.join(vault, "memory");
   if (keepTranscripts) s.cleanupPeriodDays = Math.max(+keepTranscripts || 0, s.cleanupPeriodDays || 0);
   return s;
@@ -90,7 +93,7 @@ function run(argv, { uninstall = false } = {}) {
     c.promptHint = { ...(c.promptHint || {}), enabled: true };
     fs.writeFileSync(P.config, JSON.stringify(c, null, 2) + "\n");
   }
-  console.log(`Hooks added to ${file} (SessionStart, SessionEnd, PreCompact, UserPromptSubmit).`);
+  console.log(`Hooks added to ${file} (SessionStart, SessionEnd, PreCompact, UserPromptSubmit, PreToolUse, PostToolUse, PostToolUseFailure).`);
   console.log(`Skill installed: ${skill} (use /brain in Claude Code).`);
   if (!fs.existsSync(P.vault)) console.log(`Vault not found at ${P.vault}: run "hippo init" first.`);
   console.log(`\nOptional, after you review it: add these lines to ~/.claude/CLAUDE.md so every session knows the vault exists:\n

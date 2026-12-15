@@ -1,4 +1,5 @@
 // Review queue for auto-generated candidates (inbox/auto/*.md). Decisions are logged (audit + acceptance-rate metric).
+// Accepting a [known-error] candidate adds its line to known-errors.md; every other kind is drafted with the user.
 // Usage: hippo candidates list | show <id> | accept <id> [--page <name>] [--note ...] | reject <id> [--note ...] | stats
 "use strict";
 const fs = require("fs");
@@ -45,8 +46,14 @@ function run(argv) {
     const x = c.find((y) => y.id === id);
     if (!x) { console.error("candidate not found:", id); process.exit(1); }
     if (x.decision) { console.error("already decided:", JSON.stringify(x.decision)); process.exit(1); }
+    let added = "";
+    if (cmd === "accept" && x.kind === "known-error") { // the one kind that is a single line: accepting files it
+      const e = x.body.match(/^error: (.+)$/m), f = x.body.match(/^fix: (.+)$/m);
+      if (!e || !f) { console.error("candidate has no error/fix lines; nothing recorded"); process.exit(1); }
+      added = require("./errors").add(P, e[1], f[1]) ? " Added to known-errors.md." : " Already in known-errors.md.";
+    }
     L.appendJsonl(P.decisions, { id, decision: cmd === "accept" ? "accepted" : "rejected", ts: new Date().toISOString(), page: page || undefined, note: note || undefined, kind: x.kind });
-    console.log(`${id}: ${cmd}ed${page ? " -> " + page : ""}. (Recording a decision edits no page; /brain inbox drafts the page or loop with you.)`);
+    console.log(`${id}: ${cmd}ed${page ? " -> " + page : ""}.${added || " (Recording a decision edits no page; /brain inbox drafts the page or loop with you.)"}`);
   } else if (cmd === "stats") {
     console.log(JSON.stringify(stats(P)));
   } else { console.error("usage: hippo candidates list|show <id>|accept <id>|reject <id>|stats"); process.exit(2); }

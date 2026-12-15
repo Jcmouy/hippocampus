@@ -4,6 +4,8 @@
 .sleep.lock
 .sleep-cwd/
 .lint-report.txt
+.hook-seen.json
+.map.html
 memory/*.lock
 # editors and OS
 .obsidian/workspace*.json

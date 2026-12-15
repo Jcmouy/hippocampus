@@ -37,7 +37,7 @@ test("plugin manifest, marketplace and hooks are valid and point at real files",
   assert.strictEqual(market.plugins[0].name, plugin.name);
   assert.strictEqual(market.plugins[0].source, "./");
   for (const dir of plugin.skills) assert.ok(fs.existsSync(path.join(ROOT, dir, "brain", "SKILL.md")));
-  for (const ev of ["SessionStart", "SessionEnd", "PreCompact", "UserPromptSubmit"]) {
+  for (const ev of ["SessionStart", "SessionEnd", "PreCompact", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure"]) {
     const h = hooks[ev][0].hooks[0];
     assert.strictEqual(h.command, "node");
     const file = h.args[0].replace("${CLAUDE_PLUGIN_ROOT}", ROOT);

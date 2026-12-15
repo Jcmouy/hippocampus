@@ -11,14 +11,19 @@ function build(P, cwd) {
   const base = path.basename(cwd || "").toLowerCase();
   const lines = [];
 
-  const loops = L.openLoops(P);
-  const rel = (l) => (base && l.toLowerCase().includes(base) ? 0 : 1);
+  // A loop with "@when:<word or path>" waits for its trigger: here, the project folder; later, a prompt, command or file.
+  const all = L.openLoops(P);
+  const here = (l) => L.loopTriggers(l).some((t) => L.triggerMatches(t, cwd || "") || (base && L.triggerMatches(t, base)));
+  const waiting = all.filter((l) => L.loopTriggers(l).length && !here(l)).length;
+  const loops = all.filter((l) => !L.loopTriggers(l).length || here(l)).map((l) => ({ l, hit: here(l) }));
+  const rel = (x) => (x.hit ? 0 : base && x.l.toLowerCase().includes(base) ? 1 : 2);
   loops.sort((a, b) => rel(a) - rel(b));
   if (loops.length) {
     lines.push(`Open loops (${loops.length}):`);
-    for (const l of loops.slice(0, cfg.cue.loops)) lines.push(`  - ${L.stripInvisible(L.redact(l)).slice(0, 140)}`);
+    for (const x of loops.slice(0, cfg.cue.loops)) lines.push(`  - ${L.stripInvisible(L.redact(L.loopText(x.l))).slice(0, 140)}`);
     if (loops.length > cfg.cue.loops) lines.push(`  - ...and ${loops.length - cfg.cue.loops} more in open-loops.md`);
   }
+  if (waiting) lines.push(`Reminders waiting for their trigger: ${waiting} (shown when the prompt, a command or a file mentions it)`);
 
   const eps = L.walk(P.episodes).filter((f) => f.endsWith(".md")).map((f) => ({ f, fm: L.fmOf(fs.readFileSync(f, "utf8")).fm }))
     .sort((a, b) => String(b.fm.date).localeCompare(String(a.fm.date)));

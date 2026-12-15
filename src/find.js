@@ -26,16 +26,11 @@ function docs(P, archive) {
   });
 }
 
-function search(P, terms, { max = 8, archive = false } = {}) {
-  const q = [...new Set(L.tokenize(terms.join(" ")))];
-  if (!q.length) return [];
-  const pages = docs(P, archive);
+/** BM25 over prepared docs ({tf, len}); returns [{d, s, hits}] with a positive score. */
+function rank(pages, q) {
   const N = pages.length || 1;
   const avg = pages.reduce((a, p) => a + p.len, 0) / N || 1;
   const df = new Map(q.map((t) => [t, pages.filter((p) => p.tf.has(t)).length]));
-  const strength = L.readStrength(P).lessons, boost = L.config(P).lessons.boost;
-  const backlinks = {};
-  for (const p of pages) for (const l of new Set(p.links)) (backlinks[l] ||= []).push(p.name);
   return pages.map((p) => {
     let s = 0, hits = 0;
     for (const t of q) {
@@ -45,11 +40,42 @@ function search(P, terms, { max = 8, archive = false } = {}) {
       const idf = Math.log(1 + (N - df.get(t) + 0.5) / (df.get(t) + 0.5));
       s += idf * (f * (K1 + 1)) / (f + K1 * (1 - B + B * p.len / avg));
     }
+    return { d: p, s, hits };
+  }).filter((r) => r.s > 0);
+}
+
+function search(P, terms, { max = 8, archive = false } = {}) {
+  const q = [...new Set(L.tokenize(terms.join(" ")))];
+  if (!q.length) return [];
+  const pages = docs(P, archive);
+  const strength = L.readStrength(P).lessons, boost = L.config(P).lessons.boost;
+  const backlinks = {};
+  for (const p of pages) for (const l of new Set(p.links)) (backlinks[l] ||= []).push(p.name);
+  return rank(pages, q).map(({ d: p, s, hits }) => {
     const hitsSeen = p.fm.type === "lesson" && strength[p.name] ? strength[p.name].hits : 0;
     if (hitsSeen) s *= 1 + boost * Math.min(hitsSeen, 5);
     return { name: p.name, file: path.relative(P.vault, p.f).replace(/\\/g, "/"), type: p.fm.type, status: p.fm.status, tldr: L.stripInvisible(String(p.fm.tldr || "")),
       score: +s.toFixed(2), matched: `${hits}/${q.length}`, backlinks: (backlinks[p.name] || []).slice(0, 5) };
-  }).filter((r) => r.score > 0).sort((a, b) => b.score - a.score).slice(0, max);
+  }).sort((a, b) => b.score - a.score).slice(0, max);
+}
+
+/** Past sessions that look like this one: BM25 over episode title, topics, summary, actions and decisions. */
+function searchEpisodes(P, terms, { max = 3 } = {}) {
+  const q = [...new Set(L.tokenize(terms.join(" ")))];
+  if (!q.length || !fs.existsSync(P.episodes)) return [];
+  const eps = L.walk(P.episodes).filter((f) => f.endsWith(".md")).map((f) => {
+    const { fm, body } = L.fmOf(fs.readFileSync(f, "utf8"));
+    const tf = new Map();
+    let len = 0;
+    const add = (text, w) => { for (const t of L.tokenize(text)) { tf.set(t, (tf.get(t) || 0) + w); len += w; } };
+    add(fm.title, 3); add(Array.isArray(fm.topics) ? fm.topics.join(" ") : fm.topics, 2); add(fm.summary, 2);
+    add(body.split(/^## Open-loop candidates/m)[0], 1); // what happened + decisions; candidates are unreviewed
+    return { f, fm, tf, len };
+  });
+  return rank(eps, q).map(({ d, s, hits }) => ({
+    file: path.relative(P.vault, d.f).replace(/\\/g, "/"), date: String(d.fm.date || ""), project: String(d.fm.project || ""),
+    title: L.stripInvisible(String(d.fm.title || "")), summary: L.stripInvisible(String(d.fm.summary || "")), score: +s.toFixed(2), matched: `${hits}/${q.length}`,
+  })).sort((a, b) => b.score - a.score || b.date.localeCompare(a.date)).slice(0, max);
 }
 
 function run(argv) {
@@ -66,5 +92,5 @@ function run(argv) {
     console.log(`    ${r.file}${r.backlinks.length ? " | linked from: " + r.backlinks.map((x) => `[[${x}]]`).join(" ") : ""}`);
   }
 }
-module.exports = { search, run };
+module.exports = { search, searchEpisodes, rank, run };
 if (require.main === module) run(process.argv.slice(2));

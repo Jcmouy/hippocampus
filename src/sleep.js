@@ -76,9 +76,11 @@ Return ONLY one JSON object (no prose, no code fences) with exactly these keys:
  "lessons": [{"title":"short","text":"one or two sentences, reusable beyond this session","evidence":"short quote or paraphrase from the transcript","kind":"mistake|preference|environment|process"}],
  "wiki_proposals": [{"title":"short page title","type":"synthesis|concept|entity|comparison","tldr":"one sentence","outline":["3-6 bullets of what the page would contain"]}],
  "corrections": [{"page":"name of a page in <vault_pages>","claim":"what the page says now","correction":"what this session showed instead","evidence":"short quote or paraphrase from the transcript"}],
- "reinforced": [{"lesson":"name of a lesson in <vault_lessons>","evidence":"short quote or paraphrase showing the lesson was applied or proved right"}]}
+ "reinforced": [{"lesson":"name of a lesson in <vault_lessons>","evidence":"short quote or paraphrase showing the lesson was applied or proved right"}],
+ "known_errors": [{"error":"the stable part of an error message that appeared","fix":"what fixed it, in one sentence"}]}
 wiki_proposals are PROPOSALS for the user to approve, never finished pages: give at most 2, and only when the session produced durable knowledge worth a page of its own; the default is an empty array.
 corrections are only for a page in <vault_pages> that this session clearly contradicts or makes out of date (a changed version, command, decision or fact); at most 3, and the default is an empty array. Do not "correct" a page just because the session did not mention something.
+known_errors are only for an error this session hit AND fixed, where the transcript shows both the message and the fix; at most 3, and the default is an empty array. Keep the error to its stable message (no timestamps, ids or personal paths).
 reinforced is only for a lesson in <vault_lessons> that this session clearly applied, repeated or proved right; the default is an empty array. Do not also list it under lessons.
 Rules: be factual, no invention; never include secrets, tokens, URLs with credentials or personal data (names, emails, addresses); skip trivia; at most 5 lessons and only ones that would change future behavior; empty arrays are fine.
 
@@ -176,8 +178,11 @@ function writeOutputs(P, tr, j, reviewed = [], shownLessons = []) {
   const corrections = (Array.isArray(j.corrections) ? j.corrections : []).slice(0, 3).map((x) => ({
     page: clean(x && x.page, 80), claim: clean(x && x.claim, 250), correction: clean(x && x.correction, 250), evidence: clean(x && x.evidence, 200),
   })).filter((x) => shown.has(x.page) && x.claim && x.correction); // only pages the model was actually shown
+  const knownErr = require("./errors");
+  const errors = (Array.isArray(j.known_errors) ? j.known_errors : []).slice(0, 3).map((x) => ({ error: clean(x && x.error, 240), fix: clean(x && x.fix, 300) }))
+    .filter((x) => x.error && x.fix && knownErr.signature(x.error).length >= 2 && !knownErr.match(P, x.error, 1)); // already listed: drop
   const flagged = [title, summary, ...lessons.map((l) => l.text), ...confirmed.values(), ...loops, ...proposals.flatMap((x) => [x.tldr, ...x.outline]),
-    ...corrections.flatMap((x) => [x.claim, x.correction])].some(L.suspicious);
+    ...corrections.flatMap((x) => [x.claim, x.correction]), ...errors.flatMap((x) => [x.error, x.fix])].some(L.suspicious);
 
   fs.mkdirSync(P.episodes, { recursive: true });
   const epFile = path.join(P.episodes, `${date}-${sid8}-${L.slug(title)}.md`);
@@ -211,6 +216,9 @@ ${list([...confirmed].map(([n, ev]) => `[[${n}]]: ${ev}`))}
 ## Page proposals
 ${list(proposals.map((x) => `${x.title} (${x.type}): ${x.tldr}`))}
 
+## Known-error candidates
+${list(errors.map((x) => `${x.error} -> ${x.fix}`))}
+
 ## Corrections to existing pages
 ${list(corrections.map((x) => `[[${x.page}]]: says "${x.claim}", session showed "${x.correction}"`))}
 
@@ -221,7 +229,7 @@ ${flagged ? "\n> WARNING: instruction-like or invisible text was detected in thi
   let candFile = "";
   const when = tr.end || tr.start || new Date().toISOString();
   for (const n of confirmed.keys()) L.reinforce(P, n, when);
-  if (newLessons.length || loops.length || proposals.length || corrections.length) {
+  if (newLessons.length || loops.length || proposals.length || corrections.length || errors.length) {
     fs.mkdirSync(P.auto, { recursive: true });
     candFile = path.join(P.auto, `${date}-${sid8}.md`);
     let n = 0;
@@ -229,12 +237,13 @@ ${flagged ? "\n> WARNING: instruction-like or invisible text was detected in thi
     const blocks = [
       ...newLessons.map((l) => `### ${sid8}-C${++n} [lesson/${l.kind}] ${l.title}\n${l.text}\nevidence: ${l.evidence}\n${dupNote(l.dup)}`),
       ...loops.map((x) => `### ${sid8}-C${++n} [open-loop] ${x.slice(0, 80)}\n${x}\nevidence: end-of-session follow-up\n`),
+      ...errors.map((x) => `### ${sid8}-C${++n} [known-error] ${x.error.slice(0, 80)}\nerror: ${x.error}\nfix: ${x.fix}\nevidence: error and fix seen in the session; accepting adds this line to known-errors.md\n`),
       ...corrections.map((x) => `### ${sid8}-C${++n} [correction] [[${x.page}]] may be out of date\npage says: ${x.claim}\nsession showed: ${x.correction}\nevidence: ${x.evidence}\nverify against the current state before editing the page; if both can be true, add a ## Contradictions note instead\n`),
       ...proposals.map((x) => `### ${sid8}-C${++n} [wiki-page/${x.type}] ${x.title}\n${x.tldr}\noutline: ${x.outline.join("; ") || "(none)"}\n${dupNote(x.dup)}evidence: proposed by sleep; the user decides and /brain inbox drafts it with the user\n`),
     ];
     fs.writeFileSync(candFile, `---\nstatus: candidate\nsession: ${tr.session}\ncreated: ${L.today()}\nepisode: ${path.basename(epFile)}\n---\n# Candidates from session ${sid8} (${date})\nAuto-generated and UNREVIEWED. Not loaded anywhere. Review with: hippo candidates list\n\n${blocks.join("\n")}`);
   }
-  return { epFile, candFile, lessons: newLessons.length, confirmed: confirmed.size, loops: loops.length, proposals: proposals.length, corrections: corrections.length, reviewed: reviewed.length, flagged };
+  return { epFile, candFile, lessons: newLessons.length, confirmed: confirmed.size, loops: loops.length, proposals: proposals.length, corrections: corrections.length, errors: errors.length, reviewed: reviewed.length, flagged };
 }
 
 function run(argv) {

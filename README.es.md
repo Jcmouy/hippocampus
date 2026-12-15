@@ -27,6 +27,15 @@ Como el hipocampo del cerebro, **consolida mientras "duerme"**: al terminar una 
 - **`/compact` conserva lo importante**: un hook PreCompact le pide al resumen que mantenga decisiones, correcciones y pendientes.
 - `hippo metrics` muestra el costo real, para comprobarlo en vez de creerlo.
 
+## Habla en el momento justo (nuevo en 0.4.0)
+La memoria que hay que pedir es memoria que te olvidás de pedir. Esto corre como hooks, no llama a ningún modelo, muestra cada cosa una vez por sesión y nunca bloquea nada:
+- **Antes de repetir un error:** antes de un comando, una lección cuyos `triggers:` aparecen en él (por ejemplo `triggers: [git push --force]`), o que coincide mucho, se nombra con su resumen de una línea.
+- **Un error conocido trae su arreglo:** anotá los errores resueltos en `known-errors.md` (`- error: ... | fix: ...`, o `hippo errors add`). Cuando un comando falla con uno de ellos, se le recuerda a Claude qué lo arregló. Se ignoran números, rutas y comillas, así que el mismo error en otro puerto también coincide. El "sueño" propone nuevos como candidatos `[known-error]`.
+- **Recordatorios con disparador:** un pendiente con `@when:nginx` (una palabra), `@when:"deploy prod"` (una frase) o `@when:src/cache.js` (una ruta) no aparece en la pista hasta que la carpeta del proyecto, tu mensaje, un comando o un archivo editado lo menciona.
+- **"Ya resolviste algo parecido":** con las pistas de mensaje activadas, un mensaje que se parece a una sesión pasada agrega una línea con la fecha, el título y cómo terminó.
+- **Paquetes de lecciones:** `hippo pack export` guarda tus lecciones en un JSON sin texto privado, secretos, emails ni rutas de tu carpeta personal (las lecciones con `share: false` no salen). `hippo pack import` pone las lecciones de otra persona en tu cola de revisión, nunca directo en tu wiki.
+- **Un mapa:** `hippo map` escribe una página HTML sin conexión con todas las páginas y enlaces, y lista huérfanas, centrales, enlaces rotos y páginas demasiado grandes.
+
 ## Por qué es seguro que aprenda
 La memoria que se carga en cada sesión es una superficie de ataque (una nota envenenada se vuelve una instrucción permanente). Por eso:
 - **Nada generado automáticamente se carga ni se promueve solo.** Los candidatos quedan en cuarentena hasta que decidís.
@@ -34,6 +43,7 @@ La memoria que se carga en cada sesión es una superficie de ataque (una nota en
 - Los transcripts se leen **sin las entradas ni salidas de herramientas** (donde viven la mayoría de los secretos y el texto web no confiable) y se **censuran** (tokens, claves, URLs de bases de datos, emails) antes de que los vea un modelo.
 - El modelo que consolida corre **sin herramientas y sin guardar sesión**, y su salida se revisa en busca de texto con forma de instrucción o caracteres invisibles.
 - `raw/` solo admite agregar archivos (hook pre-commit de git), y `hippo lint` / `hippo scan` buscan secretos y Unicode oculto.
+- Los paquetes de lecciones importados se tratan como cualquier texto no confiable: quedan en cuarentena como candidatos, se saltean los duplicados y se marca el texto con forma de instrucción.
 - Olvidar **archiva, nunca borra**: una página por vez, con tu aprobación y con forma de deshacerlo. El único caso automático es una lección que ninguna sesión confirmó en `lessons.archiveDays`: queda en el log, se avisa en la pista siguiente y se recupera con `hippo decay --restore <nombre>` (o poné `lessons.autoArchive` en false).
 
 ## Requisitos
@@ -84,7 +94,7 @@ claude mcp add hippocampus -- node /ruta/a/hippocampus/bin/hippo.js mcp --vault 
 El servidor MCP es **solo lectura**: `memory_find`, `memory_read_page`, `memory_recall`, `memory_open_loops`.
 
 ## Comandos
-Los mismos que en el [README en inglés](README.md#commands): `init`, `install`, `uninstall`, `doctor`, `find`, `recall`, `candidates`, `lint`, `decay`, `metrics`, `sleep`, `scan`, `mcp`, `bench`. Todos aceptan `--vault <carpeta>` (por defecto `HIPPO_HOME`, después la opción Vault folder del plugin, si no `~/brain`). `hippo lint --fix-links` arregla los enlaces rotos que tienen una página con nombre casi igual.
+Los mismos que en el [README en inglés](README.md#commands): `init`, `install`, `uninstall`, `doctor`, `find`, `recall`, `candidates`, `lint`, `decay`, `metrics`, `sleep`, `scan`, `mcp`, `bench`, `errors`, `pack`, `map`. Todos aceptan `--vault <carpeta>` (por defecto `HIPPO_HOME`, después la opción Vault folder del plugin, si no `~/brain`). `hippo lint --fix-links` arregla los enlaces rotos que tienen una página con nombre casi igual.
 
 ## Configuración
 Archivo opcional `<bóveda>/.hippocampus.json`; los valores y su significado están en el [README en inglés](README.md#configuration). El trabajo de "sueño" usa `claude -p`, o sea la misma cuenta que usa tu Claude Code (uso de la suscripción o crédito de API). Con `"sleep": { "enabled": false }` el aprendizaje se apaga, y con `"reviewPages": 0` solo se apaga el repaso de páginas.

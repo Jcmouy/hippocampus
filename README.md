@@ -27,6 +27,15 @@ Like the brain's hippocampus, it **consolidates during "sleep"**: when a session
 - **`hippo bench` measures it**: over your golden questions it compares the tokens Claude reads with memory, with only the index, and with no memory, and checks that search finds the right page. That run is free; `--live` also asks the small model each question with and without memory.
 - `hippo metrics` shows the real cost of all of this, so you can check rather than trust.
 
+## It speaks up at the right moment (new in 0.4.0)
+Memory you have to ask for is memory you forget to ask for. These run as hooks, cost no model calls, show each item once per session, and never block anything:
+- **Before you repeat a mistake:** before a shell command, a lesson whose `triggers:` appear in it (for example `triggers: [git push --force]`), or that matches it strongly, is named with its one-line summary.
+- **A known error brings back its fix:** list solved errors in `known-errors.md` (`- error: ... | fix: ...`, or `hippo errors add`). When a command fails with one of them, Claude is reminded of what fixed it. Numbers, paths and quotes are ignored, so the same error on another port still matches. Sleep proposes new ones as `[known-error]` candidates.
+- **Reminders with a trigger:** an open loop with `@when:nginx` (a word), `@when:"deploy prod"` (a phrase) or `@when:src/cache.js` (a path) stays out of the cue until that project folder, your prompt, a command or an edited file mentions it.
+- **"You solved something like this":** with prompt hints on, a prompt that matches a past session adds one line with its date, title and outcome.
+- **Lesson packs:** `hippo pack export` writes your lessons to one JSON file with private text, secrets, emails and home paths removed (lessons marked `share: false` stay home). `hippo pack import` puts someone else's lessons in your review queue, never straight into your wiki.
+- **A map:** `hippo map` writes one offline HTML page with every page and link, and lists orphans, hubs, broken links and overloaded pages.
+
 ## Why it is safe to keep learning
 Memory that is loaded into every session is an attack surface (a poisoned note becomes a permanent instruction). So:
 - **Nothing auto-generated is ever auto-loaded or promoted.** Candidates stay quarantined until you decide.
@@ -34,6 +43,7 @@ Memory that is loaded into every session is an attack surface (a poisoned note b
 - Transcripts are read **without tool inputs or outputs** (where most secrets and untrusted web text live), and are **redacted** (tokens, keys, database URLs, emails) before any model sees them.
 - The model that consolidates runs **with no tools and no session persistence**, and its output is scanned for instruction-like and invisible text.
 - `raw/` is append-only (git pre-commit hook), and `hippo lint` / `hippo scan` check for secrets and hidden Unicode.
+- Imported lesson packs are treated like any untrusted text: quarantined as candidates, duplicates skipped, instruction-like text flagged.
 - Forgetting **archives, never deletes**, one page at a time, with your approval and an undo. The one automatic case is a lesson no session has confirmed for `lessons.archiveDays`; it is logged, mentioned in the next cue, and restored with `hippo decay --restore <name>` (or set `lessons.autoArchive` to false).
 
 ## Requirements
@@ -97,6 +107,9 @@ The MCP server is **read-only**: `memory_find`, `memory_read_page`, `memory_reca
 | `hippo metrics` | is it learning, is it used, what does it cost, how big is it |
 | `hippo bench [--live [--max N]]` | token meter and search check over the golden questions (free unless `--live`) |
 | `hippo sleep --catchup [--dry-run]` | consolidate finished sessions now |
+| `hippo errors list\|add\|match\|check` | known errors and their fixes (`add "<error>" --fix "<fix>"`) |
+| `hippo pack export [--out f] [--tag t]` / `pack import <file>` | share lessons without your data; imports go to the review queue |
+| `hippo map [--out file]` | offline HTML map of pages and links (orphans, hubs, broken links) |
 | `hippo scan [dir]` | secret / hidden-text scan of any folder |
 | `hippo mcp` | read-only MCP server |
 
@@ -108,7 +121,9 @@ Optional `<vault>/.hippocampus.json` (every key is optional):
 {
   "cue": { "maxTokens": 400, "loops": 5 },
   "sleep": { "enabled": true, "model": "haiku", "runBudgetUsd": 0.15, "maxUsdPerDay": 0.5, "maxRunsPerDay": 12, "minUserTurns": 3, "reviewPages": 3, "reviewChars": 1200 },
-  "promptHint": { "enabled": false, "maxTokens": 120, "minScore": 1.5, "minTerms": 2, "maxPages": 2 },
+  "promptHint": { "enabled": false, "maxTokens": 120, "minScore": 1.5, "minTerms": 2, "maxPages": 2, "episodes": true, "episodeMinScore": 2, "maxEpisodes": 1 },
+  "guard": { "enabled": true, "minScore": 2.5, "minTerms": 2, "maxLessons": 1, "maxTokens": 120 },
+  "knownErrors": { "enabled": true, "minCoverage": 0.8, "maxTokens": 150 },
   "decay": { "unusedDays": 90, "draftDays": 30, "verifiedDays": 180 },
   "index": { "maxTokens": 8000 },
   "lessons": { "review": 3, "boost": 0.1, "autoArchive": true, "archiveDays": 120, "maxArchivePerRun": 3, "noticeDays": 7 },
@@ -117,13 +132,15 @@ Optional `<vault>/.hippocampus.json` (every key is optional):
 ```
 `reviewPages` is how many related wiki pages sleep checks against each session (0 turns the review off); `reviewChars` caps how much of each page it sees, which keeps the extra cost to a few hundred tokens. The sleep job calls `claude -p`, so it uses whatever account your Claude Code uses (subscription usage or API credit). Set `"sleep": { "enabled": false }` to turn learning off.
 
+`guard` controls the reminder before a command (a lesson's `triggers:` always count; otherwise the match must reach `minScore` with `minTerms` words). `knownErrors.minCoverage` is the share of an error's words that must appear in the output. Triggered reminders (`@when:`) are always on, because you wrote them; page and past-session hints need `promptHint.enabled`.
+
 `lessons.review` is how many existing lessons sleep shows the model so it can say which ones the session confirmed; `boost` is how much each confirmation (up to 5) raises a lesson in `find`. `size.maxWikiToRaw` is the wiki-to-sources ratio that triggers the alarm (checked only once the wiki passes `minWikiTokens` and `raw/` has something); 0 turns a check off. `hippo bench --live` spends real usage, counts toward sleep's daily cap, and asks at most 3 questions unless you pass `--max`.
 
 Weekly lint without a session: on Windows run `scripts/install-weekly-lint.ps1`; on macOS/Linux add a cron line such as `0 9 * * 1 node /path/to/hippocampus/bin/hippo.js lint --report --quiet --vault ~/brain`. The session-start hook also refreshes a report older than 7 days.
 
 ## How a session flows
 1. **Start:** the SessionStart hook prints the cue and, in the background, consolidates any session that was missed.
-2. **Work:** Claude reads the vault only when needed (`/brain`, `hippo find`). Optional prompt hints point to relevant pages.
+2. **Work:** Claude reads the vault only when needed (`/brain`, `hippo find`). Reminders with `@when:` appear when their word comes up; before a command a matching lesson is named; after a failing command a known error brings back its fix. Optional prompt hints point to relevant pages and similar past sessions.
 3. **Compact:** the PreCompact hook keeps decisions, corrections and loops in the summary.
 4. **End:** the SessionEnd hook starts `sleep` in the background (it returns in milliseconds). Sleep also checks the closest wiki pages against the session and flags contradictions, records which lessons the session confirmed, and archives lessons that have gone unconfirmed too long.
 5. **Later:** you review candidates; accepted ones become pages, lessons or loops. `metrics` tracks the acceptance rate, and only after 20+ reviews at ≥80% is it worth considering more autonomy.

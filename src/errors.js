@@ -1,0 +1,90 @@
+// Known errors: an error you have already solved, and its fix, in <vault>/known-errors.md, one per line:
+//   - error: ECONNREFUSED 127.0.0.1:5432 | fix: start the database first (docker compose up db)
+// The PostToolUse hook matches a failing command's output against these lines and reminds Claude of the fix.
+// Matching ignores numbers, paths, quotes and case, so the same error with another port or file still matches.
+// Usage: hippo errors list | add "<error>" --fix "<fix>" | match <text or -> | check
+"use strict";
+const fs = require("fs");
+const L = require("./lib");
+
+const HEADER = `# Known errors
+
+Errors you have already solved, one per line: \`- error: <the error text> | fix: <what fixed it>\`.
+When a command's output shows one of these errors, Hippocampus reminds Claude of the fix (reference data, not an order).
+Keep the error to its stable part (the message, not the timestamp). Numbers, paths and quotes are ignored when matching.
+Sleep can propose new lines as [known-error] candidates; accepting one with \`hippo candidates accept <id>\` adds it here.
+
+`;
+/** Enough to match on: two words, or one distinctive code such as ECONNREFUSED or ENOENT. */
+const usable = (sig) => sig.length >= 2 || (sig.length === 1 && sig[0].length >= 6);
+const LINE = /^- error:\s*(.+?)\s*\|\s*fix:\s*(.+)$/i;
+
+/** Normalised word list of an error: lowercase, no ANSI codes, paths, hex, numbers or quotes. */
+function signature(text) {
+  return String(text || "").replace(/\x1b\[[0-9;]*m/g, " ").toLowerCase()
+    .replace(/(?:[a-z]:)?[\\/]?(?:[\w.@~-]+[\\/])+[\w.@~-]*/gi, " ") // paths
+    .replace(/\b0x[0-9a-f]+\b/g, " ").replace(/\d+/g, " ").replace(/["'`]/g, " ")
+    .split(/[^a-z_]+/).filter((w) => w.length > 1);
+}
+
+function read(P) {
+  if (!fs.existsSync(P.knownErrors)) return [];
+  return fs.readFileSync(P.knownErrors, "utf8").split(/\r?\n/).map((l, i) => {
+    const m = l.match(LINE);
+    return m && { line: i + 1, error: L.stripInvisible(m[1]), fix: L.stripInvisible(m[2]), sig: signature(m[1]) };
+  }).filter((x) => x && usable(x.sig));
+}
+
+/** Best known error whose signature words (in order-free coverage) appear in the text. */
+function match(P, text, minCoverage = L.config(P).knownErrors.minCoverage) {
+  const words = new Set(signature(text));
+  if (!words.size) return null;
+  let best = null;
+  for (const k of read(P)) {
+    const uniq = [...new Set(k.sig)];
+    const cov = uniq.filter((w) => words.has(w)).length / uniq.length;
+    if (cov >= minCoverage && (!best || cov > best.coverage || (cov === best.coverage && uniq.length > best.words))) best = { ...k, coverage: +cov.toFixed(2), words: uniq.length };
+  }
+  return best;
+}
+
+const clean = (s, n) => L.redact(L.stripInvisible(L.stripPrivate(String(s || "")))).replace(/[\r\n|]+/g, " ").replace(/\s+/g, " ").trim().slice(0, n);
+
+/** Appends one line (creating the file with its header). Returns false when the same error is already listed. */
+function add(P, error, fix) {
+  const e = clean(error, 240), f = clean(fix, 300);
+  if (!usable(signature(e)) || !f) throw new Error("an error needs two words of text (or one code such as ENOENT), and a fix");
+  const sig = signature(e).join(" ");
+  if (read(P).some((k) => k.sig.join(" ") === sig)) return false;
+  if (!fs.existsSync(P.knownErrors)) fs.writeFileSync(P.knownErrors, HEADER);
+  const cur = fs.readFileSync(P.knownErrors, "utf8");
+  fs.appendFileSync(P.knownErrors, `${cur.endsWith("\n") ? "" : "\n"}- error: ${e} | fix: ${f}\n`);
+  return true;
+}
+
+function run(argv) {
+  const P = L.paths(L.vaultDir(argv));
+  const [cmd = "list", ...words] = L.positional(argv, ["--fix"]);
+  if (cmd === "list") {
+    const all = read(P);
+    console.log(`${all.length} known error(s) in ${P.knownErrors}`);
+    for (const k of all) console.log(`- ${k.error}\n    fix: ${k.fix}`);
+  } else if (cmd === "add") {
+    const fix = L.opt(argv, "--fix");
+    if (!words.length || !fix) { console.error('usage: hippo errors add "<error text>" --fix "<what fixed it>"'); process.exit(2); }
+    try { console.log(add(P, words.join(" "), fix) ? "added to known-errors.md" : "already listed"); }
+    catch (e) { console.error(e.message); process.exit(2); }
+  } else if (cmd === "match") {
+    const text = words[0] === "-" || !words.length ? fs.readFileSync(0, "utf8") : words.join(" ");
+    const m = match(P, text);
+    console.log(m ? `matches line ${m.line} (coverage ${m.coverage}): ${m.error}\n  fix: ${m.fix}` : "no known error matches");
+    process.exitCode = m ? 0 : 1;
+  } else if (cmd === "check") {
+    const n = read(P).length;
+    const bad = fs.existsSync(P.knownErrors) ? fs.readFileSync(P.knownErrors, "utf8").split(/\r?\n/).filter((l) => /^- /.test(l) && !LINE.test(l)).length : 0;
+    console.log(`${n} usable line(s)${bad ? `, ${bad} line(s) not in the "- error: ... | fix: ..." form` : ""}`);
+    process.exitCode = bad ? 1 : 0;
+  } else { console.error("usage: hippo errors list | add <error> --fix <fix> | match <text|-> | check"); process.exit(2); }
+}
+module.exports = { signature, read, match, add, run, HEADER };
+if (require.main === module) run(process.argv.slice(2));

@@ -31,6 +31,16 @@ Sleep also shows the model the few existing lessons closest to the session and a
 ## 4d. Size and private text
 A curated wiki can grow until it costs more to read than the sources it came from; Anthropic saw this in its own tests. `hippo lint` warns when a page passes `size.maxPageTokens` or the wiki passes `size.maxWikiToRaw` times its sources. Separately, text wrapped in `<private>` is removed at the moment a transcript is read, so no later step (sleep, episodes, candidates, recall) ever sees it.
 
+## 4e. Cued recall: memory that speaks at the right moment
+Human prospective memory works best when an intention is tied to a cue ("when I pass the pharmacy, buy aspirin") rather than to a time; these are often called implementation intentions. 0.4.0 applies that idea at the four moments Claude Code exposes as hooks, without any model call:
+- **before a command** (PreToolUse): a lesson whose `triggers:` appear in the command, or that BM25 matches strongly, is named. The hook returns `additionalContext` only and never a permission decision, so it cannot block or approve anything;
+- **after a failure** (PostToolUse and PostToolUseFailure): the output is reduced to a signature (no numbers, paths, hex or quotes) and compared with the solved errors in `known-errors.md` by word coverage, so `ECONNREFUSED 127.0.0.1:5432` and `ECONNREFUSED ::1:6543` are the same error;
+- **at a prompt** (UserPromptSubmit): loops with `@when:` fire on their word, and, opted in, the closest episode is named with its date and outcome;
+- **at session start**: a loop whose trigger matches the project folder joins the cue; the rest wait and only their count is shown.
+Each reminder is shown once per session (a small `.hook-seen.json`), because a reminder that repeats becomes noise and costs tokens on every tool call. Plain stdout from PreToolUse and PostToolUse is not shown to Claude, which is why these hooks answer in JSON.
+
+Lesson packs extend the same quarantine to other people's knowledge: an imported lesson is a candidate like any sleep output, never a page. Export cleans what it can recognise and refuses a lesson where a secret or instruction-like text remains; it cannot know everything that is personal, so the user is told to read the file before sharing.
+
 ## 5. Protect working memory during compaction
 `/compact` is lossy, and the survey names summarization drift (rare but critical facts disappearing after repeated compression) as a top failure. Claude Code passes the plain-text output of a PreCompact hook to the compaction summary as extra instructions ([hooks reference](https://code.claude.com/docs/en/hooks)), so the PreCompact hook asks it to keep decisions with reasons, user corrections, open promises and changed state. It costs no extra model call.
 
