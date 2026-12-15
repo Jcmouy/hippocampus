@@ -33,15 +33,17 @@ function build(P, cwd) {
     lines.push(`Last ${mine ? "session here" : "session (any project)"}: ${last.fm.date} - ${L.stripInvisible(String(last.fm.title || "")).slice(0, 80)}: ${L.stripInvisible(String(last.fm.summary || "")).slice(0, 220)}`);
   }
 
-  let pending = 0;
-  if (fs.existsSync(P.auto)) {
-    const decided = new Set(L.readJsonl(P.decisions).map((d) => d.id));
-    for (const f of fs.readdirSync(P.auto).filter((x) => x.endsWith(".md"))) {
-      const t = fs.readFileSync(path.join(P.auto, f), "utf8");
-      for (const m of t.matchAll(/^### (\S+) \[/gm)) if (!decided.has(m[1])) pending++;
-    }
+  // Nothing sleep proposes becomes knowledge until the user reviews it, so a queue left too long gets a firmer nudge:
+  // Claude offers the review once, at a natural pause, as one short exchange (it proposes, the user answers once).
+  const C = require("./candidates");
+  const pend = C.all(P).filter((x) => !x.decision);
+  if (pend.length) {
+    const age = C.oldest(pend);
+    const nudge = cfg.review.nudgeDays > 0 && age !== null && age >= cfg.review.nudgeDays;
+    lines.push(nudge
+      ? `Candidates awaiting the user's review: ${pend.length}, the oldest from ${age} days ago. Nothing becomes knowledge until it is reviewed: once this session, at a natural pause, offer a quick review ("/brain inbox", about 2 minutes: you propose a verdict for each, the user answers once)`
+      : `Candidates awaiting the user's review: ${pend.length} (the user can say "/brain inbox")`);
   }
-  if (pending) lines.push(`Candidates awaiting the user's review: ${pending} (the user can say "/brain inbox")`);
 
   const recent = L.readStrength(P).archived.filter((x) => Date.now() - Date.parse(x.at) < cfg.lessons.noticeDays * 864e5);
   if (recent.length) lines.push(`Lessons archived for lack of confirmation: ${recent.slice(-3).map((x) => x.name).join(", ")}${recent.length > 3 ? ` (+${recent.length - 3})` : ""} (tell the user; undo: hippo decay --restore <name>)`);

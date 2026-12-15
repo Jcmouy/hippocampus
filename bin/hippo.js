@@ -12,7 +12,7 @@ const COMMANDS = {
   lint: "structural + security lint of the vault",
   scan: "secret / hidden-text scan of any folder",
   sleep: "consolidate sessions: --session <id> | --catchup [--dry-run]",
-  candidates: "review queue: list | show | accept | reject | stats",
+  candidates: "review queue: list | show <id> | accept <id>... | reject <id>... | stats",
   conflicts: "find pages that give different values for the same fact (model-free)",
   decay: "report pages to re-verify or archive; --apply / --restore <page>",
   metrics: "health of the memory system",
@@ -23,10 +23,14 @@ const COMMANDS = {
   mcp: "run the read-only MCP server (stdio)",
   connect: "use this vault from Codex, Cursor, VS Code, Gemini CLI or Claude Desktop: connect <client>",
 };
+// The few commands a new user needs; the rest are listed after them.
+const START = ["init", "install", "doctor", "find", "recall", "candidates", "connect"];
 const [cmd, ...rest] = process.argv.slice(2);
 if (cmd === "--version" || cmd === "-v" || cmd === "version") { console.log(require("../package.json").version); process.exit(0); }
 if (!cmd || cmd === "help" || cmd === "--help" || !Object.prototype.hasOwnProperty.call(COMMANDS, cmd)) { // not "constructor" and the like
-  console.log(`hippo <command> [--vault dir]   (hippo --version prints the version)\n\n${Object.entries(COMMANDS).map(([k, v]) => `  ${k.padEnd(11)} ${v}`).join("\n")}`);
+  const line = (k) => `  ${k.padEnd(11)} ${COMMANDS[k]}`;
+  const more = Object.keys(COMMANDS).filter((k) => !START.includes(k));
+  console.log(`hippo <command> [--vault dir]   (hippo --version prints the version)\n\nGetting started (day to day, you talk to Claude: "/brain ..."):\n${START.map(line).join("\n")}\n\nEverything else:\n${more.map(line).join("\n")}\n\nFull reference: https://github.com/Jcmouy/hippocampus/blob/main/docs/reference.md`);
   process.exit(cmd && cmd !== "help" && cmd !== "--help" ? 2 : 0);
 }
 try {

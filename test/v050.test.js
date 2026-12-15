@@ -105,7 +105,7 @@ test("numbers that name things, like task 5.5 or step 3, are not compared", () =
 test("conflict values: versions, money, units, dates and percentages are read and normalized", () => {
   const { values } = require("../src/conflicts");
   const vs = values("Python 3.11 takes 2.5 hours, v1.2 costs $1,200, on Dec 15, 2026 and 2026-01-02 at 50%");
-  assert.deepStrictEqual(vs.map((x) => [x.kind, x.norm]), [["version", "3.11"], ["time", "9000"], ["version", "1.2"], ["money", "1200"], ["date", "dec 15 2026"], ["date", "2026-01-02"], ["percent", "50"]]);
+  assert.deepStrictEqual(vs.map((x) => [x.kind, x.norm]), [["version", "3.11"], ["time", "9000"], ["version", "1.2"], ["money-usd", "1200"], ["date", "2026-12-15"], ["date", "2026-01-02"], ["percent", "50"]]);
 });
 
 test("hippo conflicts prints a report, says when there is nothing, and has a JSON form", () => {

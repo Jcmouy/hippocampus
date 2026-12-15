@@ -8,7 +8,8 @@
 //  - value: a date, a version, an amount of money, a percentage, or a number with a unit (300s, 2 GB, 10 instances),
 //    or a bare number after a word such as "port", "timeout" or "limit".
 //  - attribute: the nearest meaningful word before the value ("version", "timeout"), or the unit word after it.
-// Values are normalized (300s equals 5 min), and sentences that describe a change ("was", "previously", "from X to Y")
+// Values are normalized (300s equals 5 min, "1,5 GB" equals "1.5 GB", "15 de diciembre de 2026" equals 2026-12-15),
+// and words in Spanish and Portuguese map to the same English keys ("puerto" is "port"). Sentences that describe a change ("was", "previously", "from X to Y")
 // are skipped, since history is not a contradiction. Only claims on two different pages are compared, and a pair that
 // one of the pages already lists under "## Contradictions" is not reported again. It is a hint for the semantic lint,
 // not a verdict: Claude (or you) decides which page is right.
@@ -17,57 +18,133 @@ const fs = require("fs");
 const path = require("path");
 const L = require("./lib");
 
-const MONTHS = "jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec";
-const UNITS = {
-  ms: ["time", 0.001], s: ["time", 1], sec: ["time", 1], secs: ["time", 1], second: ["time", 1], seconds: ["time", 1],
-  m: ["time", 60], min: ["time", 60], mins: ["time", 60], minute: ["time", 60], minutes: ["time", 60],
-  h: ["time", 3600], hr: ["time", 3600], hrs: ["time", 3600], hour: ["time", 3600], hours: ["time", 3600],
-  day: ["days", 1], days: ["days", 1], week: ["days", 7], weeks: ["days", 7], month: ["months", 1], months: ["months", 1], year: ["months", 12], years: ["months", 12],
-  b: ["bytes", 1], kb: ["bytes", 1e3], mb: ["bytes", 1e6], gb: ["bytes", 1e9], tb: ["bytes", 1e12], kib: ["bytes", 1024], mib: ["bytes", 1048576], gib: ["bytes", 1073741824],
-  tokens: ["tokens", 1], token: ["tokens", 1], k: ["count", 1e3],
+// ---- words, per language ----
+// English, Spanish and Portuguese are built in. Each list maps words of that language to one English key, so a page
+// written in Spanish ("el puerto es 5433") and one in English ("port 5432") are compared with each other. To add a
+// language, add its words to these tables; everything is matched without accents and in lowercase.
+const MONTH_NAMES = {
+  1: "jan january ene enero janeiro", 2: "feb february febrero fev fevereiro", 3: "mar march marzo marco",
+  4: "apr april abr abril", 5: "may mayo mai maio", 6: "jun june junio junho", 7: "jul july julio julho",
+  8: "aug august ago agosto", 9: "sep sept september set septiembre setiembre setembro", 10: "oct october octubre out outubro",
+  11: "nov november noviembre novembro", 12: "dec december dic diciembre dez dezembro",
 };
-// Countable unit words: "10 instances". The word itself is the attribute.
-const COUNT_WORDS = new Set("instances instance replicas replica workers worker threads thread retries retry cores core cpus cpu nodes node pages users seats requests connections shards partitions attempts".split(" "));
-// Words after which a bare number is a value: "port 5432", "limit 100".
-const BARE_OK = new Set("version port timeout limit max maximum min minimum retries replicas instances workers threads price cost budget quota ttl size capacity deadline release node python postgres java".split(" "));
-// Words that mean the sentence reports a change or the past, not a current claim.
-const HISTORY = /\b(was|were|previously|formerly|used to|no longer|deprecated|until|before|upgraded|downgraded|migrated|changed|instead of|replaced|old|older|legacy|from \S+ to)\b|->|=>|\u2192/i;
-// Attributes that number things rather than measure them ("task 5.5", "step 3", "section 2.1"): never a fact to compare.
-const ID_WORDS = new Set("task step phase stage section chapter part item figure table page line rule issue ticket pr pull commit episode round question point note row column level tier option".split(" "));
-const STOP = new Set("the a an is are be of to in on at for and or with by as it its this that these those set sets use uses using runs run has have had our we your my their its about around approx approximately roughly default currently now today per each every than then also only just".split(" "));
+const MONTH = new Map(Object.entries(MONTH_NAMES).flatMap(([n, w]) => w.split(" ").map((x) => [x, +n])));
+const MONTH_RE = [...MONTH.keys()].sort((a, b) => b.length - a.length).join("|");
+const unitList = (kind, factor, words) => words.split(" ").map((w) => [w, [kind, factor]]);
+const UNITS = Object.fromEntries([
+  ...unitList("time", 0.001, "ms milliseconds millisecond milisegundos milisegundo"),
+  ...unitList("time", 1, "s sec secs second seconds seg segundo segundos"),
+  ...unitList("time", 60, "m min mins minute minutes minuto minutos"),
+  ...unitList("time", 3600, "h hr hrs hour hours hora horas"),
+  ...unitList("days", 1, "day days dia dias"),
+  ...unitList("days", 7, "week weeks semana semanas"),
+  ...unitList("months", 1, "month months mes meses"),
+  ...unitList("months", 12, "year years ano anos"),
+  ...unitList("bytes", 1, "b bytes"), ...unitList("bytes", 1e3, "kb"), ...unitList("bytes", 1e6, "mb"), ...unitList("bytes", 1e9, "gb"),
+  ...unitList("bytes", 1e12, "tb"), ...unitList("bytes", 1024, "kib"), ...unitList("bytes", 1048576, "mib"), ...unitList("bytes", 1073741824, "gib"),
+  ...unitList("tokens", 1, "token tokens"),
+  ...unitList("distance", 1, "meter meters metro metros"), ...unitList("distance", 1000, "km"),
+]);
+// One English key for each attribute word. Words not listed are used as they are.
+const SYNONYMS = new Map(Object.entries({
+  port: "port puerto porta",
+  version: "version versao release",
+  timeout: "timeout espera",
+  limit: "limit limite tope",
+  cost: "cost costs price precio precios costo coste cuesta cuestan vale valen sale salen preco custo custa custam",
+  deadline: "deadline due plazo vencimiento vence entrega prazo",
+  size: "size tamano tamanho",
+  capacity: "capacity capacidad capacidade",
+  quota: "quota cuota cota",
+  budget: "budget presupuesto orcamento",
+  max: "max maximum maximo maxima",
+  min: "min minimum minimo minima",
+  instance: "instance instancia",
+  replica: "replica",
+  worker: "worker trabajador",
+  thread: "thread hilo",
+  retry: "retry retrie reintento tentativa",
+  core: "core nucleo",
+  node: "node nodo",
+  user: "user usuario",
+  connection: "connection conexion conexao",
+  attempt: "attempt intento",
+  seat: "seat asiento",
+  request: "request peticion solicitud requisicao",
+}).flatMap(([key, w]) => w.split(" ").map((x) => [x, key])));
+const canon = (w) => SYNONYMS.get(w) || w;
+// Countable unit words: "10 instances", "10 instancias". The word itself (in English) is the attribute.
+const COUNT_WORDS = new Set("instance replica worker thread retry core cpu node page user seat request connection shard partition attempt".split(" "));
+// Keys after which a bare number is a value: "port 5432", "puerto 5432".
+const BARE_OK = new Set("version port timeout limit max min retry replica instance worker thread cost budget quota ttl size capacity deadline node python postgres java".split(" "));
+// Words that mean the sentence reports a change or the past, not a current claim (matched without accents).
+const HISTORY = new RegExp([
+  "\\b(was|were|previously|formerly|used to|no longer|deprecated|until|before|upgraded|downgraded|migrated|changed|instead of|replaced|old|older|legacy|from \\S+ to)\\b",
+  "\\b(era|eran|fue|fueron|antes|anteriormente|ya no|hasta|migr\\w+|cambi\\w+|actualiz\\w+|en vez de|en lugar de|reemplaz\\w+|viejo|vieja|antiguo|antigua|pas\\w+ de \\S+ a)\\b",
+  "\\b(foi|foram|nao mais|ate|mud\\w+|atualiz\\w+|em vez de|substitu\\w+|velho|velha|antigo|antiga|de \\d\\S* para)\\b",
+  "\\bde \\d\\S* a \\d", "->", "=>", "\\u2192",
+].join("|"), "i");
+// Attributes that number things rather than measure them ("task 5.5", "tarea 5.5", "step 3"): never a fact to compare.
+const ID_WORDS = new Set(("task step phase stage section chapter part item figure table page line rule issue ticket pr pull commit episode round question point note row column level tier option "
+  + "tarea paso fase etapa seccion capitulo parte figura tabla pagina linea regla ronda pregunta punto nota fila columna nivel opcion "
+  + "tarefa passo secao tabela linha regra rodada pergunta ponto coluna opcao").split(" "));
+const STOP = new Set(("the a an is are be of to in on at for and or with by as it its this that these those set sets use uses using runs run has have had our we your my their about around approx approximately roughly default currently now today per each every than then also only just again still seen saw noticed observed "
+  + "el la los las lo de del un una unos unas es son esta estan ser usa usan usamos corre corren tiene tienen en con por para y o u que se su sus al como cada actualmente hoy aprox aproximadamente unos otra vez nuevamente todavia visto vimos "
+  + "o os as do da dos das um uma e sao estao usa usam em com seu sua ao cada atualmente hoje cerca novamente ainda visto vimos").split(" "));
 
 const deaccent = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036F]/g, "");
 const fold = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036F]/g, "");
 const singular = (w) => (w.length > 4 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w);
 
-/** Values in one sentence: [{ kind, norm, text, index, attrAfter }]. */
+/**
+ * A number as written: "1,200" and "1.200,5" use thousands separators, "1,5" is a decimal comma (Spanish, Portuguese).
+ * A comma followed by exactly three digits is a thousands separator; any other single comma is a decimal point.
+ */
+function parseNum(t, money = false) {
+  let x = String(t);
+  if (x.includes(",") && x.includes(".")) x = x.lastIndexOf(",") > x.lastIndexOf(".") ? x.replace(/\./g, "").replace(",", ".") : x.replace(/,/g, "");
+  else if (x.includes(",")) x = /^\d{1,3}(,\d{3})+$/.test(x) ? x.replace(/,/g, "") : x.replace(",", ".");
+  else if (money && /^\d{1,3}(\.\d{3})+$/.test(x)) x = x.replace(/\./g, ""); // "$1.200" is a price in thousands, not 1.2
+  return +x;
+}
+const NUM = "\\d+(?:[.,]\\d+)*";
+const iso = (y, m, d) => `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+
+/** Values in one sentence (already lowercase-insensitive, without accents): [{ kind, norm, text, index, attrAfter }]. */
 function values(s) {
   const out = [], taken = [];
   const free = (i, n) => !taken.some(([a, b]) => i < b && i + n > a);
   const add = (m, v) => { if (!free(m.index, m[0].length)) return; taken.push([m.index, m.index + m[0].length]); out.push({ ...v, text: m[0].trim(), index: m.index, end: m.index + m[0].length }); };
+  // Dates, all written as YYYY-MM-DD so "2026-12-15", "Dec 15, 2026" and "15 de diciembre de 2026" are the same value.
   for (const m of s.matchAll(/\b(\d{4})-(\d{2})-(\d{2})\b/g)) add(m, { kind: "date", norm: m[0] });
-  for (const m of s.matchAll(new RegExp(`\\b(\\d{1,2}) (${MONTHS})[a-z]* (\\d{4})\\b|\\b(${MONTHS})[a-z]* (\\d{1,2}),? (\\d{4})\\b`, "gi")))
-    add(m, { kind: "date", norm: fold(m[0]).replace(/,/g, "") });
-  for (const m of s.matchAll(/(?:\$|USD ?|US\$)\s?(\d+(?:,\d{3})*(?:\.\d+)?)|(\d+(?:,\d{3})*(?:\.\d+)?)\s?(?:USD|dollars)\b/g)) add(m, { kind: "money", norm: String(+String(m[1] || m[2]).replace(/,/g, "")) });
-  for (const m of s.matchAll(/(\d+(?:\.\d+)?)\s?%/g)) add(m, { kind: "percent", norm: String(+m[1]) });
-  for (const m of s.matchAll(/\b(\d+(?:,\d{3})*(?:\.\d+)?)\s?([a-z]+)\b/gi)) {
-    const n = +m[1].replace(/,/g, ""), u = m[2].toLowerCase();
-    if (UNITS[u]) add(m, { kind: UNITS[u][0], norm: String(+(n * UNITS[u][1]).toPrecision(6)) });
-    else if (COUNT_WORDS.has(u)) add(m, { kind: "count", norm: String(n), attrAfter: singular(u) });
+  for (const m of s.matchAll(new RegExp(`\\b(\\d{1,2})(?: de| of)? (${MONTH_RE})\\.?(?: de| del)?,? (\\d{4})\\b`, "gi"))) add(m, { kind: "date", norm: iso(m[3], MONTH.get(m[2].toLowerCase()), m[1]) });
+  for (const m of s.matchAll(new RegExp(`\\b(${MONTH_RE})\\.? (\\d{1,2}),? (\\d{4})\\b`, "gi"))) add(m, { kind: "date", norm: iso(m[3], MONTH.get(m[1].toLowerCase()), m[2]) });
+  // Money. "$" alone is the same kind as US dollars; other currencies are their own kind, so they are never compared.
+  const CUR = [["usd", "(?:US\\$|USD ?|\\$)\\s?", "\\s?(?:usd|dollars?|dolares?)\\b"], ["eur", "(?:\\u20AC|EUR ?)\\s?", "\\s?(?:eur|euros?)\\b"], ["pesos", "(?:UYU ?|ARS ?|MXN ?)\\s?", "\\s?pesos?\\b"], ["reais", "R\\$\\s?", "\\s?reais\\b"]];
+  for (const [cur, pre, post] of [CUR[3], ...CUR.slice(0, 3)]) {
+    for (const m of s.matchAll(new RegExp(`${pre}(${NUM})`, "gi"))) add(m, { kind: `money-${cur}`, norm: String(parseNum(m[1], true)) });
+    for (const m of s.matchAll(new RegExp(`\\b(${NUM})${post}`, "gi"))) add(m, { kind: `money-${cur}`, norm: String(parseNum(m[1], true)) });
+  }
+  for (const m of s.matchAll(new RegExp(`\\b(${NUM})\\s?(?:%|por ciento|percent|por cento)`, "gi"))) add(m, { kind: "percent", norm: String(parseNum(m[1])) });
+  for (const m of s.matchAll(new RegExp(`\\b(${NUM})\\s?([a-z]+)\\b`, "gi"))) {
+    const u = m[2].toLowerCase();
+    if (/\d\.\d+\.\d/.test(m[1])) continue; // 1.2.3 is a version, not an amount
+    if (UNITS[u]) add(m, { kind: UNITS[u][0], norm: String(+(parseNum(m[1]) * UNITS[u][1]).toPrecision(6)) });
+    else if (COUNT_WORDS.has(canon(singular(u)))) add(m, { kind: "count", norm: String(parseNum(m[1])), attrAfter: canon(singular(u)) });
   }
   for (const m of s.matchAll(/(?:^|[\s(])(v?)(\d+\.\d+(?:\.\d+)*)\b/gi)) {
     const at = m.index + m[0].length - m[1].length - m[2].length;
     add({ index: at, 0: m[1] + m[2] }, { kind: "version", norm: m[2] });
   }
-  for (const m of s.matchAll(/\b\d+(?:,\d{3})*\b/g)) if (free(m.index, m[0].length)) out.push({ kind: "bare", norm: String(+m[0].replace(/,/g, "")), text: m[0], index: m.index, end: m.index + m[0].length });
+  for (const m of s.matchAll(/\b\d+(?:,\d{3})*\b/g)) if (free(m.index, m[0].length)) out.push({ kind: "bare", norm: String(parseNum(m[0])), text: m[0], index: m.index, end: m.index + m[0].length });
   return out.sort((a, b) => a.index - b.index);
 }
 
-/** The attribute of a value: the last meaningful word in the three words before it, or the unit word after it. */
+/** The attribute of a value: the nearest meaningful word in the five words before it (Spanish and Portuguese put "de" and "es" in between), or the unit word after it. */
 function attribute(s, v, subjectWords) {
   if (v.attrAfter) return v.attrAfter;
-  const before = fold(s.slice(0, v.index)).split(/[^a-z0-9-]+/).filter(Boolean).slice(-3).reverse();
-  for (const w of before) if (w.length > 2 && !STOP.has(w) && !subjectWords.has(w) && !/^\d/.test(w)) return singular(w);
+  const before = fold(s.slice(0, v.index)).split(/[^a-z0-9-]+/).filter(Boolean).slice(-5).reverse();
+  for (const w of before) if (w.length > 2 && !STOP.has(w) && !subjectWords.has(w) && !/^\d/.test(w)) return ID_WORDS.has(w) || ID_WORDS.has(singular(w)) ? "#id" : canon(singular(w));
   return "";
 }
 
@@ -110,22 +187,23 @@ function claims(P) {
     const contra = fold((p.body.split(/^#{1,6}\s+contradictions/im)[1] || "").split(/^#{1,6}\s/m)[0]);
     p.listed = new Set([...contra.matchAll(/\[\[([^\]|#]+)/g)].map((m) => m[1].trim()));
     for (const s of sentences(p.body, p.offset)) {
-      if (HISTORY.test(s.text)) continue;
+      if (HISTORY.test(deaccent(s.text))) continue;
       const subjects = new Set([...s.text.matchAll(/\[\[([^\]|#]+)/g)].map((m) => m[1].trim()).filter((n) => byName.has(n)));
       if (namesRe) for (const m of deaccent(s.text).matchAll(namesRe)) for (const n of owners.get(m[0])) if (n !== p.name) subjects.add(n);
       if (subjects.size > 1) continue;
       const subject = subjects.size ? [...subjects][0] : p.name;
       const sp = byName.get(subject);
       const subjectWords = new Set([subject, ...sp.labels].join(" ").split(/[^a-z0-9]+/).filter(Boolean));
-      const plain = s.text.replace(/\[\[([^\]|#]+)(?:[|#][^\]]*)?\]\]/g, (m, n) => n.replace(/-/g, " "));
+      const plain = deaccent(s.text.replace(/\[\[([^\]|#]+)(?:[|#][^\]]*)?\]\]/g, (m, n) => n.replace(/-/g, " ")));
       const vs = values(plain);
       const seen = new Map();
       for (const v of vs) {
         const attr = attribute(plain, v, subjectWords);
         if (!attr) continue;
         if (v.kind === "bare" && !BARE_OK.has(attr)) continue;
-        if (ID_WORDS.has(attr)) continue;
-        const key = `${subject}|${attr}|${v.kind === "bare" ? "number" : v.kind}`;
+        if (attr === "#id" || ID_WORDS.has(attr)) continue;
+        // A version and a plain number are the same kind of value: "version 16" and "version 15.2" are compared.
+        const key = `${subject}|${attr}|${v.kind === "bare" || v.kind === "version" ? "number" : v.kind}`;
         if (seen.has(key)) { seen.set(key, null); continue; } // two values for one key in one sentence: a range or a comparison
         seen.set(key, { key, subject, attr, kind: v.kind, value: v.norm, text: v.text, page: p.name, file: p.file, line: s.line, updated: String(p.fm.updated || p.fm.created || "") });
       }

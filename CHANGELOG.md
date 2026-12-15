@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.0
+- **`hippo conflicts` reads Spanish and Portuguese notes.** Words map to the same English keys, so "el puerto es 5433" and "port 5432" are compared, and so are "espera 30 segundos" and "timeout 45s". Dates in any of the three languages and formats are compared as one date ("15 de diciembre de 2026" equals 2026-12-15), decimal commas are read ("1,5 GB" equals "1.5 GB"), prices in different currencies are never compared, and sentences about the past ("antes", "ya no", "de 14 a 16") are skipped. Other languages can be added to the word tables at the top of `src/conflicts.js`.
+- **Reviewing takes one answer.** `/brain inbox` now proposes a verdict for every candidate in one list and you answer once. `hippo candidates accept` and `reject` take several ids; if any id is unknown or already decided, nothing is recorded.
+- **A firmer reminder to review.** Once the oldest candidate has waited a week (`review.nudgeDays`), the session-start note asks Claude to offer that quick review once, at a natural pause. `hippo candidates list` shows how old the queue is.
+- **A shorter README.** It now covers what Hippocampus does, how to install it and the five things you say to it. Everything else (every command, every setting, how it stays cheap and safe) moved to `docs/reference.md`. `hippo help` lists the commands a new user needs first.
+
 ## 0.5.1
 Fixes from a review of 0.5.0.
 - `hippo conflicts` is much faster on a large wiki: page names are matched with one expression built once (500 pages went from about 20 seconds to under 1).
