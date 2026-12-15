@@ -41,8 +41,8 @@ test("the MCP server ignores a line that is not a request object instead of cras
 test("recall matches words with or without accents", () => {
   const recall = require("../src/recall");
   const v = freshVault(), P = L.paths(v);
-  fs.writeFileSync(path.join(P.episodes, "2026-01-01-aaaa-x.md"), "---\ndate: 2026-01-01\ntitle: Configuración del servidor\nsummary: se cambió la configuración\n---\n");
-  assert.strictEqual(recall.episodes(P, ["configuracion"]).length, 1);
+  fs.writeFileSync(path.join(P.episodes, "2026-01-01-aaaa-x.md"), "---\ndate: 2026-01-01\ntitle: Résumé template\nsummary: updated the café menu résumé\n---\n");
+  assert.strictEqual(recall.episodes(P, ["resume"]).length, 1);
 });
 
 test("capTokens keeps the start of one long line instead of dropping it", () => {

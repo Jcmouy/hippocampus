@@ -269,6 +269,7 @@ function overlap(a, b) {
 }
 // ---- search tokens (used by BM25 in find.js and by sleep's page review) ----
 const STOPWORDS = new Set(("the and for are but not you all any can had her was one our out has him his how its may new now old see two who did get let put say she too use this that with from have what when where which about there their would could should into your they them then than just like make need want also some more much very will been were does done here only over such these those because while please thanks "
+  // Spanish stopwords, so notes and prompts written in Spanish are searched as well as English ones.
   + "los las del que con por para una uno unos unas como pero esto esta este todo tiene hacer quiero puedes sobre cuando donde porque son fue ser hay mas muy sin les nos ese esa eso en de el la lo un al se su es no si te me mi tu ya an as at be by do if in is it of on or so to up we").split(" "));
 /** Lowercase, accent-free word tokens with a light plural strip; stopwords and 1-letter words dropped. */
 function tokenize(s) {

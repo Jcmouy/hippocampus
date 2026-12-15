@@ -356,16 +356,16 @@ function run(argv) {
     const all = L.listTranscripts(P);
     const s = state();
     const sid = L.opt(argv, "--session"), tfile = L.opt(argv, "--transcript");
-    let todo;
-    if (tfile) todo = [all.find((t) => L.norm(t.file) === L.norm(tfile)) || { file: tfile, session: path.basename(tfile, ".jsonl"), mtime: Date.now(), size: 0 }];
-    else if (sid) todo = all.filter((t) => t.session === sid);
+    let queue;
+    if (tfile) queue = [all.find((t) => L.norm(t.file) === L.norm(tfile)) || { file: tfile, session: path.basename(tfile, ".jsonl"), mtime: Date.now(), size: 0 }];
+    else if (sid) queue = all.filter((t) => t.session === sid);
     else if (L.flag(argv, "--catchup")) {
       const quiet = cfg.quietMinutes * 60 * 1000;
       const gaveUp = (t) => { const f = (s.failed || {})[t.session]; return f && f.attempts >= MAX_ATTEMPTS && t.size <= 2 * (f.size || 1); };
-      todo = all.filter((t) => Date.now() - t.mtime > quiet && Date.now() - t.mtime < 14 * 864e5 && (FORCE || ((!s.processed[t.session] || t.size > 2 * (s.processed[t.session].size || 1)) && !gaveUp(t))));
+      queue = all.filter((t) => Date.now() - t.mtime > quiet && Date.now() - t.mtime < 14 * 864e5 && (FORCE || ((!s.processed[t.session] || t.size > 2 * (s.processed[t.session].size || 1)) && !gaveUp(t))));
     } else { console.error("usage: hippo sleep --session <id> [--transcript f] | --catchup [--dry-run] [--force]"); return; }
-    log(`sleep: ${todo.length} session(s) to process${DRY ? " (dry run: no model call)" : ""}`);
-    for (const t of todo.slice(0, 3)) {
+    log(`sleep: ${queue.length} session(s) to process${DRY ? " (dry run: no model call)" : ""}`);
+    for (const t of queue.slice(0, 3)) {
       try { log(t.session.slice(0, 8), JSON.stringify(processOne(t))); } catch (e) { log("sleep error:", t.session.slice(0, 8), e.message); }
     }
     if (!DRY) { try { const gone = require("./decay").autoArchiveLessons(P); if (gone.length) log("archived unconfirmed lessons:", gone.join(", ")); } catch (e) { log("lesson archive error:", e.message); } }

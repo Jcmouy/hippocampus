@@ -2,7 +2,7 @@
 
 **A persistent memory layer for Claude Code that learns between sessions, keeps everything as plain Markdown, and loads only a few hundred tokens per session.**
 
-[Español](README.es.md) · [Design and research](docs/design.md) · [Ideas](docs/ideas.md)
+[Design and research](docs/design.md) · [Ideas](docs/ideas.md)
 
 Claude starts every session with a blank context. Hippocampus gives it a long-term memory modelled on how human memory works:
 
@@ -81,7 +81,7 @@ Your vault is yours: keep it in a **private** git repository. This repository ho
 |---|---|
 | `--auto-memory` | stores Claude Code's own auto memory inside the vault (`<vault>/memory`, via `autoMemoryDirectory`) so it is versioned too |
 | `--keep-transcripts 180` | keeps session transcripts longer (`cleanupPeriodDays`), so `recall` can search further back |
-| `--prompt-hint` | turns on just-in-time hints: when a prompt strongly matches wiki pages, one or two page names are added (≤120 tokens) |
+| `--prompt-hint` | turns on just-in-time hints: when a prompt strongly matches wiki pages, one or two page names are added (120 tokens at most) |
 | `--shell-form` | writes hooks as shell commands, for Claude Code versions without exec-form hooks |
 | `--dry-run` | prints the resulting `settings.json` without writing it |
 
@@ -144,7 +144,7 @@ Weekly lint without a session: on Windows run `scripts/install-weekly-lint.ps1`;
 2. **Work:** Claude reads the vault only when needed (`/brain`, `hippo find`). Reminders with `@when:` appear when their word comes up; before a command a matching lesson is named; after a failing command a known error brings back its fix. Optional prompt hints point to relevant pages and similar past sessions.
 3. **Compact:** the PreCompact hook keeps decisions, corrections and loops in the summary.
 4. **End:** the SessionEnd hook starts `sleep` in the background (it returns in milliseconds). Sleep also checks the closest wiki pages against the session and flags contradictions, records which lessons the session confirmed, and archives lessons that have gone unconfirmed too long.
-5. **Later:** you review candidates; accepted ones become pages, lessons or loops. `metrics` tracks the acceptance rate, and only after 20+ reviews at ≥80% is it worth considering more autonomy.
+5. **Later:** you review candidates; accepted ones become pages, lessons or loops. `metrics` tracks the acceptance rate, and only after 20+ reviews at 80% or more is it worth considering more autonomy.
 
 ## Credits
 The wiki layer follows Andrej Karpathy's [LLM Wiki pattern](https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f) (raw / wiki / schema; ingest, query, lint). The sleep, recall, open-loop and forgetting layers, and the safety model, are this project's additions. See [docs/design.md](docs/design.md).

@@ -9,6 +9,7 @@ const fs = require("fs");
 const L = require("../src/lib");
 const { readStdin } = require("./_io");
 
+// Common words that carry no topic. The last few are Spanish, so prompts written in Spanish get useful hints too.
 const STOP = new Set("this that with from have what when where which about there their would could should into your yours they them then than just like make need want also some more much very will been were does done here only over such these those because while please could thanks hola para como pero esto esta este todo tiene hacer quiero puedes sobre cuando donde porque".split(" "));
 
 function hint(P, input) {
@@ -20,7 +21,7 @@ function hint(P, input) {
     if (L.seenOnce(P, sid, "loop:" + l.text)) lines.push(`- Reminder the user left for this topic: ${L.redact(l.text).slice(0, 160)}`);
   }
   if (cfg.enabled) {
-    const terms = [...new Set(prompt.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").split(/[^a-z0-9-]+/).filter((w) => w.length > 3 && !STOP.has(w)))].slice(0, 12);
+    const terms = [...new Set(prompt.toLowerCase().normalize("NFD").replace(/[\u0300-\u036F]/g, "").split(/[^a-z0-9-]+/).filter((w) => w.length > 3 && !STOP.has(w)))].slice(0, 12);
     const find = require("../src/find");
     if (terms.length && fs.existsSync(P.wiki)) {
       const rows = find.search(P, terms, { max: cfg.maxPages }).filter((r) => r.score >= cfg.minScore && +r.matched.split("/")[0] >= cfg.minTerms);

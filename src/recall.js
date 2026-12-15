@@ -8,7 +8,7 @@ const path = require("path");
 const cp = require("child_process");
 const L = require("./lib");
 
-/** Lowercase without accents, so "configuracion" finds "configuración" (same length for ordinary accented text). */
+/** Lowercase without accents, so "resume" finds "résumé" (same length for ordinary accented text). */
 const fold = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036F]/g, "");
 function makeScorer(terms) {
   const need = terms.length <= 3 ? terms.length : Math.ceil(terms.length * 0.6); // few terms: all must match

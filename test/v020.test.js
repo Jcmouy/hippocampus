@@ -78,7 +78,7 @@ test("BM25 search ranks the focused page first, handles accents and plurals, and
   addPage(v, "concepts", "cloud-run-deploys", "concept", "Cloud Run deploys", "How we deploy containers to Cloud Run.", "Deploys use a container image.\n## Counter-arguments & gaps\nnone");
   addPage(v, "entities", "postgres", "entity", "Postgres", "The database; mentions deploy once.", "We deploy migrations before the app.");
   const find = require("../src/find");
-  const r = find.search(P, ["despliegues", "deploy", "cloud"]);
+  const r = find.search(P, ["rollouts", "deploy", "cloud"]);
   assert.strictEqual(r[0].name, "cloud-run-deploys");
   assert.ok(r[0].score > (r[1] ? r[1].score : 0));
   assert.match(r[0].matched, /^2\/3$/);
