@@ -19,8 +19,9 @@
 
 ## Lint
 1. `lint` and fix structural errors. A broken link with a "did you mean" hint can be repaired with `lint --fix-links` (show the diff). A size warning means a page should be split or condensed, or the wiki has outgrown its sources: propose merging repeated pages before adding more.
-2. Semantic pass, as a read-only report first: contradictions, claims superseded by newer sources, expired `valid_until`, concepts mentioned on 3+ pages without their own page, weak provenance, drafts older than 30 days, gaps worth a web search, next questions.
-3. Present findings ranked by importance; apply fixes only after approval; log as `lint | ...`.
+2. `conflicts` lists pages that give different values for the same fact (a version, port, price, date). Check each against its sources; a real one goes under `## Contradictions` on both pages with `status: disputed`.
+3. Semantic pass, as a read-only report first: contradictions (beyond what `conflicts` can see), claims superseded by newer sources, expired `valid_until`, concepts mentioned on 3+ pages without their own page, weak provenance, drafts older than 30 days, gaps worth a web search, next questions.
+4. Present findings ranked by importance; apply fixes only after approval; log as `lint | ...`.
 
 ## Forgetting
 `decay` reports pages to re-verify or archive, including lessons no session has confirmed. Archiving is one page at a time, after approval: `decay --apply <page>` (undo: `--restore <page>`). Nothing is deleted. With `lessons.autoArchive` on (the default), sleep archives unconfirmed lessons by itself and the next cue says which; restore any the user still wants.

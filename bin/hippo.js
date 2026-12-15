@@ -13,6 +13,7 @@ const COMMANDS = {
   scan: "secret / hidden-text scan of any folder",
   sleep: "consolidate sessions: --session <id> | --catchup [--dry-run]",
   candidates: "review queue: list | show | accept | reject | stats",
+  conflicts: "find pages that give different values for the same fact (model-free)",
   decay: "report pages to re-verify or archive; --apply / --restore <page>",
   metrics: "health of the memory system",
   bench: "token meter over the golden questions (free); --live asks the small model",
@@ -20,6 +21,7 @@ const COMMANDS = {
   pack: "share lessons: export [--out file] | import <file> (into the review queue)",
   map: "write an HTML map of the wiki's pages and links: [--out file]",
   mcp: "run the read-only MCP server (stdio)",
+  connect: "use this vault from Codex, Cursor, VS Code, Gemini CLI or Claude Desktop: connect <client>",
 };
 const [cmd, ...rest] = process.argv.slice(2);
 if (cmd === "--version" || cmd === "-v" || cmd === "version") { console.log(require("../package.json").version); process.exit(0); }

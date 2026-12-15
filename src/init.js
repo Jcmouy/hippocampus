@@ -1,5 +1,5 @@
 // Creates a new vault from the template (never overwrites existing files) and wires its git pre-commit hook.
-// Usage: hippo init [dir]   (default: --vault, HIPPO_HOME or ~/brain)
+// Usage: hippo init [dir] [--language <name>]   (default: --vault, HIPPO_HOME or ~/brain)
 "use strict";
 const fs = require("fs");
 const path = require("path");
@@ -45,10 +45,22 @@ function init(dir) {
 }
 
 function run(argv) {
-  const pos = L.positional(argv);
+  const pos = L.positional(argv, ["--language"]);
   const dir = path.resolve(L.expandHome(pos[0] || L.vaultDir(argv)));
+  const language = L.opt(argv, "--language");
+  if (L.flag(argv, "--language") && (!language || L.noteLanguage(language) !== language.trim() && !/^auto$/i.test(language.trim()))) {
+    console.error(`--language needs a language name, such as Spanish or auto (got "${language}")`);
+    process.exit(2);
+  }
   const { created, gitNote } = init(dir);
   console.log(`vault: ${dir}\n${created.length} file(s) created (existing files were left alone).${gitNote ? "\n" + gitNote : ""}`);
+  if (language) {
+    const file = path.join(dir, ".hippocampus.json");
+    if (!fs.existsSync(file)) {
+      fs.writeFileSync(file, JSON.stringify({ sleep: { language: L.noteLanguage(language) } }, null, 2) + "\n");
+      console.log(`notes will be written in: ${L.noteLanguage(language)} (saved in .hippocampus.json)`);
+    } else console.log(`.hippocampus.json already exists, so it was left alone: set "sleep": { "language": "${L.noteLanguage(language)}" } there yourself`);
+  }
   console.log(`Next: node "${path.join(__dirname, "..", "bin", "hippo.js")}" install --vault "${dir}"`);
 }
 module.exports = { init, run };

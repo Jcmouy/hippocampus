@@ -12,6 +12,11 @@ function run(argv) {
   ok(fs.existsSync(path.join(P.vault, "wiki", "index.md")), `vault at ${P.vault}`, `hippo init "${P.vault}"`);
   const cfgErr = L.config(P).error;
   if (fs.existsSync(P.config)) ok(!cfgErr, `settings file .hippocampus.json${cfgErr ? ` does not parse: ${cfgErr}` : " reads fine"}`, "fix the JSON (a trailing comma is the usual cause); until then sleep does not run and the defaults apply");
+  {
+    const raw = L.config(P).sleep.language, lang = L.noteLanguage(raw);
+    const fine = lang === "auto" ? /^\s*auto\s*$/i.test(String(raw)) || !String(raw).trim() : lang === String(raw).trim();
+    ok(fine, `notes are written in: ${lang === "auto" ? "auto (the language you write in)" : lang}`, `"sleep.language" must be "auto" or a language name such as "Spanish" (got ${JSON.stringify(raw)}); until then "auto" applies`);
+  }
   let settings = {};
   try { settings = JSON.parse(fs.readFileSync(path.join(P.claudeHome, "settings.json"), "utf8")); } catch {}
   const hooks = JSON.stringify(settings.hooks || {});

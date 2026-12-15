@@ -61,7 +61,7 @@ On older versions use two steps: `/plugin marketplace add Jcmouy/hippocampus`, t
 ```bash
 git clone https://github.com/Jcmouy/hippocampus.git
 cd hippocampus
-node bin/hippo.js init ~/brain          # creates your vault (a separate, private folder)
+node bin/hippo.js init ~/brain          # creates your vault (a separate, private folder); add --language Spanish for notes in Spanish
 node bin/hippo.js install --vault ~/brain
 node bin/hippo.js doctor --vault ~/brain
 ```
@@ -87,16 +87,18 @@ Your vault is yours: keep it in a **private** git repository. This repository ho
 
 `install` backs up `~/.claude/settings.json`, merges its hooks without touching yours, and is safe to re-run. `hippo uninstall` removes only its own hooks. It never edits a `CLAUDE.md`; it prints a 3-line snippet you can add after reading it.
 
-### Use it from Claude Desktop or other MCP clients
+### Use it from other assistants (Codex, Cursor, VS Code, Gemini CLI, Claude Desktop)
 ```bash
-claude mcp add hippocampus -- node /path/to/hippocampus/bin/hippo.js mcp --vault ~/brain
+hippo connect codex          # or cursor, vscode, gemini, claude-desktop, claude-code
 ```
+`connect` prints the exact MCP setup for that client (the command, or the config block and where it goes) with your vault's path filled in, plus a short block for the client's instructions file (`AGENTS.md`, `GEMINI.md`...) so the memory is used without asking. It writes nothing. The server also sends those instructions itself to clients that read them. There, the memory can be searched and read; learning from sessions, the session-start cue and the reminders need Claude Code's hooks. Details: [docs/other-assistants.md](docs/other-assistants.md).
+
 The MCP server is **read-only**: `memory_find`, `memory_read_page`, `memory_recall`, `memory_open_loops` (pass `context`, such as a project folder or command, to see which triggered reminders apply) and `memory_known_errors` (pass an error message to get the fix that worked before).
 
 ## Commands
 | Command | What it does |
 |---|---|
-| `hippo init [dir]` | create a vault from the template (never overwrites) |
+| `hippo init [dir] [--language name]` | create a vault from the template (never overwrites); `--language` sets the notes language |
 | `hippo install` / `uninstall` | wire / unwire hooks and the `/brain` skill |
 | `hippo doctor` | check the installation |
 | `hippo cue` | print the short reminder that loads at session start (what Claude sees, and its size) |
@@ -112,7 +114,9 @@ The MCP server is **read-only**: `memory_find`, `memory_read_page`, `memory_reca
 | `hippo pack export [--out f] [--tag t]` / `pack import <file>` | share lessons without your data; imports go to the review queue |
 | `hippo map [--out file]` | offline HTML map of pages and links (orphans, hubs, broken links) |
 | `hippo scan [dir]` | secret / hidden-text scan of any folder |
+| `hippo conflicts [--json]` | pages that give different values for the same fact (a version, port, price, date), without a model call |
 | `hippo mcp` | read-only MCP server |
+| `hippo connect <client>` | how to use the vault from Codex, Cursor, VS Code, Gemini CLI or Claude Desktop (prints, writes nothing) |
 
 All commands take `--vault <dir>` (default: `HIPPO_HOME`, then the plugin's Vault folder option, else `~/brain`). `hippo --version` prints the version.
 
@@ -121,7 +125,7 @@ Optional `<vault>/.hippocampus.json` (every key is optional):
 ```json
 {
   "cue": { "maxTokens": 400, "loops": 5 },
-  "sleep": { "enabled": true, "model": "haiku", "runBudgetUsd": 0.15, "maxUsdPerDay": 0.5, "maxRunsPerDay": 12, "minUserTurns": 3, "reviewPages": 3, "reviewChars": 1200 },
+  "sleep": { "enabled": true, "model": "haiku", "language": "auto", "runBudgetUsd": 0.15, "maxUsdPerDay": 0.5, "maxRunsPerDay": 12, "minUserTurns": 3, "reviewPages": 3, "reviewChars": 1200 },
   "promptHint": { "enabled": false, "maxTokens": 120, "minScore": 1.5, "minTerms": 2, "maxPages": 2, "episodes": true, "episodeMinScore": 2, "maxEpisodes": 1 },
   "guard": { "enabled": true, "minScore": 2.5, "minTerms": 2, "maxLessons": 1, "maxTokens": 120 },
   "knownErrors": { "enabled": true, "minCoverage": 0.8, "maxTokens": 150 },
@@ -131,7 +135,7 @@ Optional `<vault>/.hippocampus.json` (every key is optional):
   "size": { "maxWikiToRaw": 1.0, "minWikiTokens": 20000, "maxPageTokens": 3000 }
 }
 ```
-`reviewPages` is how many related wiki pages sleep checks against each session (0 turns the review off); `reviewChars` caps how much of each page it sees, which keeps the extra cost to a few hundred tokens. The sleep job calls `claude -p`, so it uses whatever account your Claude Code uses (subscription usage or API credit). It looks for `claude` in `CLAUDE_BIN`, then the native install (`~/.local/bin`), then npm's global folder on Windows, then your PATH; `hippo doctor` checks that same one. On Windows an npm install is started through its own program rather than the shell, so a run that times out is really stopped. Set `"sleep": { "enabled": false }` to turn learning off.
+`language` is the language sleep writes episodes, lessons and proposals in: `"auto"` (the default) uses the language you wrote in during the session, or name one, such as `"Spanish"`. Code, commands, page names and error messages stay as they are. `reviewPages` is how many related wiki pages sleep checks against each session (0 turns the review off); `reviewChars` caps how much of each page it sees, which keeps the extra cost to a few hundred tokens. The sleep job calls `claude -p`, so it uses whatever account your Claude Code uses (subscription usage or API credit). It looks for `claude` in `CLAUDE_BIN`, then the native install (`~/.local/bin`), then npm's global folder on Windows, then your PATH; `hippo doctor` checks that same one. On Windows an npm install is started through its own program rather than the shell, so a run that times out is really stopped. Set `"sleep": { "enabled": false }` to turn learning off.
 
 `guard` controls the reminder before a command (a lesson's `triggers:` always count; otherwise the match must reach `minScore` with `minTerms` words). `knownErrors.minCoverage` is the share of an error's words that must appear in the output. Triggered reminders (`@when:`) are always on, because you wrote them; page and past-session hints need `promptHint.enabled`.
 

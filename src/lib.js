@@ -40,7 +40,7 @@ function paths(vault = vaultDir()) {
 
 const DEFAULTS = {
   cue: { maxTokens: 400, loops: 5 },
-  sleep: { enabled: true, model: "haiku", runBudgetUsd: 0.15, maxUsdPerDay: 0.5, maxRunsPerDay: 12, minUserTurns: 3, inputChars: 48000, turnChars: 1800, quietMinutes: 20, reviewPages: 3, reviewChars: 1200 },
+  sleep: { enabled: true, model: "haiku", language: "auto", runBudgetUsd: 0.15, maxUsdPerDay: 0.5, maxRunsPerDay: 12, minUserTurns: 3, inputChars: 48000, turnChars: 1800, quietMinutes: 20, reviewPages: 3, reviewChars: 1200 },
   promptHint: { enabled: false, maxTokens: 120, minScore: 1.5, minTerms: 2, maxPages: 2, episodes: true, episodeMinScore: 2, maxEpisodes: 1 },
   guard: { enabled: true, minScore: 2.5, minTerms: 2, maxLessons: 1, maxTokens: 120 },
   knownErrors: { enabled: true, minCoverage: 0.8, maxTokens: 150 },
@@ -49,6 +49,16 @@ const DEFAULTS = {
   lessons: { review: 3, boost: 0.1, autoArchive: true, archiveDays: 120, maxArchivePerRun: 3, noticeDays: 7 },
   size: { maxWikiToRaw: 1.0, minWikiTokens: 20000, maxPageTokens: 3000 },
 };
+/**
+ * The language sleep writes notes in: "auto" (the language the user writes in during the session) or a language name
+ * such as "Spanish" or "Brazilian Portuguese". Anything else (more than two words, digits, symbols) falls back to "auto", so the setting can
+ * only ever name a language, never add instructions to the prompt.
+ */
+function noteLanguage(v) {
+  const s = String(v == null ? "" : v).trim();
+  if (!s || /^auto$/i.test(s)) return "auto";
+  return s.length <= 30 && /^[\p{L}][\p{L}()-]*( [\p{L}()-]+)?$/u.test(s) ? s : "auto"; // one or two words
+}
 /** Optional per-vault overrides in <vault>/.hippocampus.json (shallow merge per section). */
 function config(P = paths()) {
   let user = {}, error = "";
@@ -359,7 +369,7 @@ const hookContext = (event, text) => JSON.stringify({ hookSpecificOutput: { hook
 
 module.exports = {
   tokenize, STOPWORDS, stripPrivate, stripBom, readStrength, writeStrength, reinforce,
-  expandHome, vaultDir, paths, config, DEFAULTS, redact, stripInvisible, suspicious, tokensEst, capTokens,
+  expandHome, vaultDir, paths, config, DEFAULTS, noteLanguage, redact, stripInvisible, suspicious, tokensEst, capTokens,
   SECRET_PATTERNS, INJECTION_RES, INVISIBLE_TEST, listTranscripts, readTranscript, parseFrontmatter, fmOf, walk,
   readJsonl, appendJsonl, logAccess, openLoops, wikiPages, loopTriggers, loopText, triggerMatches, triggeredLoops, seenOnce, writeAtomic, lockSleep, unlockSleep, hookContext, words, jaccard, overlap, today, norm, slug, flag, opt, positional,
 };

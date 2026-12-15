@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.0
+
+- **Notes in your language.** Sleep writes episodes, lessons and proposals in the language you wrote in during the session (`"sleep": { "language": "auto" }`, the default), or in one you name, such as `"Spanish"`. Code, commands, page names and error messages stay as they are. `hippo init --language <name>` sets it for a new vault, and `hippo doctor` shows it. Only a one- or two-word language name is accepted, so the setting can never add instructions to the prompt.
+- **`hippo conflicts`**, a model-free contradiction detector: it lists pages that give different values for the same fact (a version, port, price, limit, date or a number with a unit). Equal values in other units (30s and 0.5 min) are not reported, nor are sentences about a change ("was", "upgraded from"), code blocks, numbers that name things ("task 5.5") or pairs already recorded under `## Contradictions`. The lint workflow runs it before the semantic pass.
+- **`hippo connect <client>`** prints how to use the vault from OpenAI Codex, Cursor, VS Code with Copilot, Gemini CLI, Claude Desktop or Claude Code without the plugin: the MCP setup with your paths filled in, and a block for the client's instructions file. It writes nothing. See `docs/other-assistants.md`.
+- The MCP server sends instructions on how to use the memory when a client connects.
+
 ## 0.4.7
 
 - The repository is now English only. The Spanish README is gone (it stays in git history), and test data and comments use English examples.

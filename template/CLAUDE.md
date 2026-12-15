@@ -48,7 +48,7 @@ Body: a 2-4 line summary, then content. Concept pages end with `## Counter-argum
 - **Query:** index -> candidate pages by `tldr` -> answer with `[[citations]]`, separating `Inference:`. Offer to file reusable answers under `syntheses/`. If the wiki can't answer, say so.
 - **Recall:** `hippo find` and the index first, then `hippo recall <terms> [--repo path]`. Verify against the current state before asserting.
 - **Review candidates:** `hippo candidates list`; propose accept / reject / edit with a reason. Only the user decides.
-- **Lint:** `hippo lint`, then a semantic pass (contradictions, superseded claims, expired `valid_until`, missing pages, weak provenance). Report first, fix after approval.
+- **Lint:** `hippo lint` and `hippo conflicts` (model-free list of pages that disagree on a value), then a semantic pass (contradictions, superseded claims, expired `valid_until`, missing pages, weak provenance). Report first, fix after approval.
 - **Forget:** `hippo decay` reports; archiving one page (`--apply`) needs approval and is reversible.
 
 ## Conventions
