@@ -152,3 +152,23 @@ test("files saved with a byte-order mark (some Windows editors) read normally", 
   assert.strictEqual(L.config(P).error, "");
   assert.strictEqual(L.config(P).sleep.enabled, false);
 });
+
+test("an unknown command such as constructor prints the help instead of crashing", () => {
+  const r = hippo(["constructor"]);
+  assert.strictEqual(r.status, 2);
+  assert.match(r.stdout, /hippo <command>/);
+});
+
+test("memory_find keeps max between 1 and 20", () => {
+  const v = freshVault(), P = L.paths(v);
+  const out = require("../src/mcp").call(P, "memory_find", { query: "vault", max: -3 });
+  assert.match(out, /how-this-vault-works/);
+});
+
+test("a file problem is reported in one line, not a stack trace", () => {
+  const v = freshVault();
+  const r = hippo(["map", "--vault", v, "--out", tmp()]);
+  assert.strictEqual(r.status, 1);
+  assert.match(r.stderr, /^hippo map: EISDIR/);
+  assert.ok(!/\n\s+at /.test(r.stderr));
+});

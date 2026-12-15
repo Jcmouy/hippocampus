@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.6
+Small fixes from a sixth review.
+- A file problem, such as `--out` pointing at a folder or `hippo init` on a path that is a file, is reported in one line instead of a stack trace.
+- `hippo constructor` (or another name built into JavaScript objects) prints the help instead of crashing.
+- The MCP `memory_find` tool keeps `max` between 1 and 20, so a zero or negative value no longer hides results.
+
 ## 0.4.5
 Fixes from a fifth review, mostly for Windows editors and settings typos.
 - **A settings file with a typo no longer turns spending back on.** If `.hippocampus.json` does not parse (a trailing comma, say), Hippocampus used to fall back to the defaults silently, so `"sleep": { "enabled": false }` could be ignored. Now sleep and `bench --live` don't run until the file is fixed, and `hippo doctor` names the problem.

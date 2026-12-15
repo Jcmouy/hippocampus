@@ -23,7 +23,7 @@ const COMMANDS = {
 };
 const [cmd, ...rest] = process.argv.slice(2);
 if (cmd === "--version" || cmd === "-v" || cmd === "version") { console.log(require("../package.json").version); process.exit(0); }
-if (!cmd || cmd === "help" || cmd === "--help" || !COMMANDS[cmd]) {
+if (!cmd || cmd === "help" || cmd === "--help" || !Object.prototype.hasOwnProperty.call(COMMANDS, cmd)) { // not "constructor" and the like
   console.log(`hippo <command> [--vault dir]   (hippo --version prints the version)\n\n${Object.entries(COMMANDS).map(([k, v]) => `  ${k.padEnd(11)} ${v}`).join("\n")}`);
   process.exit(cmd && cmd !== "help" && cmd !== "--help" ? 2 : 0);
 }
@@ -32,5 +32,7 @@ try {
   else require(`../src/${cmd}`).run(rest);
 } catch (e) {
   if (/^--vault needs/.test(e.message)) { console.error(e.message); process.exit(2); }
+  // A file problem (a path that is a folder, a missing folder, no permission) is the user's to fix: one line, no stack.
+  if (/^E(EXIST|ISDIR|NOTDIR|NOENT|ACCES|PERM|ROFS|NOSPC)$/.test(e.code || "")) { console.error(`hippo ${cmd}: ${e.message}`); process.exit(1); }
   throw e;
 }

@@ -23,7 +23,7 @@ function tools() {
 function call(P, name, a = {}) {
   const q = String(a.query || "").toLowerCase().split(/\s+/).filter(Boolean);
   if (name === "memory_find") {
-    const rows = require("./find").search(P, q, { max: Math.min(+a.max || 8, 20) });
+    const rows = require("./find").search(P, q, { max: Math.max(1, Math.min(Math.floor(+a.max) || 8, 20)) });
     for (const r of rows.slice(0, 3)) L.logAccess(P, "find", { page: r.name, q: q.join(" "), via: "mcp" });
     return rows.length ? rows.map((r) => `- ${r.name} (${r.type}, ${r.status}): ${r.tldr}`).join("\n") : "No matching pages.";
   }
