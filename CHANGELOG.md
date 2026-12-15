@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.2
+Fixes from a second review of 0.4.1.
+- **Windows paths in inline lists work again.** 0.4.1 removed every backslash inside quotes, so `triggers: ["C:\proj\app"]` never matched. Now only `\"` and `\\` are unescaped.
+- **A value may start with `--`.** `hippo errors add "..." --fix "--force fixed it"` keeps its fix; only a bare word such as `--vault` counts as the next flag.
+- **Windows with an npm install:** sleep and bench start Claude's own program (the `claude.exe` that npm installs, or `cli.js` in older versions) instead of going through the shell, so a run that times out is really stopped. Without it, the shell route is kept and also tries to stop the process tree.
+- The Spanish README says where sleep looks for `claude`.
+
 ## 0.4.1
 Fixes and small improvements from a full review. No new model calls.
 - **Sleep never spends without counting it.** Every model call now counts toward the daily caps as soon as it returns, including calls that failed, timed out or answered with something unreadable (when claude reports no cost, the whole run budget is assumed). A session that fails twice is not retried until it grows, or until you pass `--force`. Before, such a session could be retried at every session start without counting toward the cap. `hippo bench --live` counts failed calls the same way.

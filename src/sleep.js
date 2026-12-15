@@ -31,10 +31,31 @@ function claudeBin() {
 }
 /** Quotes one argument for cmd.exe, so an empty value such as --tools "" survives the shell. */
 const winQuote = (a) => (/^[\w.:\/\\=@+-]+$/.test(a) ? a : `"${String(a).replace(/"/g, '""')}"`);
-/** Runs the claude CLI. On Windows a .cmd shim (npm installs) or a bare "claude" needs the shell, and then every argument is quoted. */
+/**
+ * For npm's claude.cmd shim, the real program beside it: bin/claude.exe in current versions, cli.js (run with node)
+ * in older ones. Starting it directly needs no shell, so arguments arrive intact and a timeout stops the real process.
+ */
+function npmTarget(bin) {
+  if (!/\.cmd$/i.test(bin)) return null;
+  const pkg = path.join(path.dirname(bin), "node_modules", "@anthropic-ai", "claude-code");
+  const exe = path.join(pkg, "bin", "claude.exe"), js = path.join(pkg, "cli.js");
+  if (fs.existsSync(exe)) return { file: exe, pre: [] };
+  if (fs.existsSync(js)) return { file: process.execPath, pre: [js] };
+  return null;
+}
+/**
+ * Runs the claude CLI. On Windows, an npm shim is resolved to its real program when possible. Otherwise a .cmd shim
+ * or a bare "claude" goes through the shell with every argument quoted; after a timeout we also try to stop the
+ * process tree (best effort: Windows may already have lost track of claude once cmd.exe is gone).
+ */
 function spawnClaude(bin, args, opts = {}) {
-  const shell = process.platform === "win32" && !/\.exe$/i.test(bin);
-  return cp.spawnSync(shell ? winQuote(bin) : bin, shell ? args.map(winQuote) : args, { encoding: "utf8", windowsHide: true, ...opts, shell });
+  const base = { encoding: "utf8", windowsHide: true, ...opts };
+  if (process.platform !== "win32" || /\.exe$/i.test(bin)) return cp.spawnSync(bin, args, base);
+  const t = npmTarget(bin);
+  if (t) return cp.spawnSync(t.file, [...t.pre, ...args], base);
+  const r = cp.spawnSync(winQuote(bin), args.map(winQuote), { ...base, shell: true });
+  if (r.error && r.error.code === "ETIMEDOUT" && r.pid) cp.spawnSync("taskkill", ["/pid", String(r.pid), "/T", "/F"], { windowsHide: true, timeout: 10000 });
+  return r;
 }
 function buildInput(tr, cfg) {
   let s = tr.turns.map((t) => `[${t.role}] ${L.redact(L.stripInvisible(t.text)).slice(0, cfg.turnChars)}`).join("\n\n");
@@ -355,5 +376,5 @@ function run(argv) {
     if (!DRY) { try { const gone = require("./decay").autoArchiveLessons(P); if (gone.length) log("archived unconfirmed lessons:", gone.join(", ")); } catch (e) { log("lesson archive error:", e.message); } }
   } finally { if (!DRY) unlock(); }
 }
-module.exports = { run, writeOutputs, buildInput, detectRepos, PROMPT, relatedPages, relatedLessons, runModel, claudeBin, spawnClaude, winQuote };
+module.exports = { run, writeOutputs, buildInput, detectRepos, PROMPT, relatedPages, relatedLessons, runModel, claudeBin, spawnClaude, winQuote, npmTarget };
 if (require.main === module) run(process.argv.slice(2));

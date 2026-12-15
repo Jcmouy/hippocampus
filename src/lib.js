@@ -9,7 +9,7 @@ const expandHome = (p) => (p && p.startsWith("~") ? path.join(os.homedir(), p.sl
 /** Vault location: --vault <dir>, then HIPPO_HOME, then the plugin's "vault" option, then ~/brain. */
 function vaultDir(argv = process.argv) {
   const i = argv.indexOf("--vault");
-  if (i > -1 && (argv[i + 1] === undefined || argv[i + 1].startsWith("--"))) throw new Error("--vault needs a folder, for example --vault ~/brain");
+  if (i > -1 && (argv[i + 1] === undefined || /^--[a-z][\w-]*$/i.test(argv[i + 1]))) throw new Error("--vault needs a folder, for example --vault ~/brain");
   const v = (i > -1 && argv[i + 1]) || process.env.HIPPO_HOME || process.env.CLAUDE_PLUGIN_OPTION_VAULT || path.join(os.homedir(), "brain");
   return path.resolve(expandHome(v));
 }
@@ -185,7 +185,8 @@ function readTranscript(file) {
 function splitList(s) {
   const out = [];
   for (const m of s.matchAll(/\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^']|'')*)'|([^,]*?))\s*(?:,|$)/g)) {
-    const val = m[1] !== undefined ? m[1].replace(/\\(.)/g, "$1") : m[2] !== undefined ? m[2].replace(/''/g, "'") : (m[3] || "").trim();
+    // Only \" and \\ are unescaped, so a Windows path such as "C:\proj\app" keeps its backslashes.
+    const val = m[1] !== undefined ? m[1].replace(/\\(["\\])/g, "$1") : m[2] !== undefined ? m[2].replace(/''/g, "'") : (m[3] || "").trim();
     if (val) out.push(val);
     if (m.index + m[0].length >= s.length) break;
   }
@@ -283,13 +284,14 @@ const today = () => new Date().toISOString().slice(0, 10);
 const norm = (p) => String(p || "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
 const slug = (s) => String(s).normalize("NFD").replace(/[\u0300-\u036F]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
 const flag = (argv, n) => argv.includes(n);
-/** Value of --name, or d when the flag is missing or has no value (the next word is another --flag). */
-const opt = (argv, n, d = "") => { const i = argv.indexOf(n); return i > -1 && argv[i + 1] !== undefined && !argv[i + 1].startsWith("--") ? argv[i + 1] : d; };
+const isFlag = (a) => /^--[a-z][\w-]*$/i.test(String(a));
+/** Value of --name, or d when the flag is missing or has no value (the next word is another bare --flag). */
+const opt = (argv, n, d = "") => { const i = argv.indexOf(n); return i > -1 && argv[i + 1] !== undefined && !isFlag(argv[i + 1]) ? argv[i + 1] : d; };
 /** Positional args, skipping --flags and their values. */
 function positional(argv, valued = []) {
   const out = [];
   for (let i = 0; i < argv.length; i++) {
-    if (argv[i].startsWith("--")) { if ((valued.includes(argv[i]) || argv[i] === "--vault") && argv[i + 1] !== undefined && !argv[i + 1].startsWith("--")) i++; continue; }
+    if (argv[i].startsWith("--")) { if ((valued.includes(argv[i]) || argv[i] === "--vault") && argv[i + 1] !== undefined && !isFlag(argv[i + 1])) i++; continue; }
     out.push(argv[i]);
   }
   return out;
