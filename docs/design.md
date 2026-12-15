@@ -25,6 +25,12 @@ Hippocampus therefore:
 ## 4b. Reconsolidation: sleep also reviews what is already known
 In people, recalling a memory makes it editable again, which is how old memories get updated. Hippocampus copies the useful part: during sleep, BM25 picks the few wiki pages closest to the session (`reviewPages`, default 3), and a capped excerpt of each (`reviewChars`) goes to the model as marked reference data. If the session clearly contradicts one of those pages, the model may file a `[correction]` candidate; corrections for pages it was not shown are dropped. The page itself is never edited: you verify and decide in `/brain inbox`. Anthropic reports that a consolidation ("dreaming") step raised accuracy over long runs and that a curated wiki plus search beat search alone while using fewer tokens ([components of agent memory](https://anthropic.com/engineering/components-of-agent-memory)); the same write-up notes that unchecked wikis grow and drift, which is why corrections stay candidates.
 
+## 4c. Reinforcement: lessons have to keep earning their place
+Sleep also shows the model the few existing lessons closest to the session and asks which ones the session applied or proved right; a lesson the session re-learns from scratch counts too, found by word overlap at no token cost. Each confirmation is recorded in `.lesson-strength.json` (never in the page), gives the lesson a small boost in `find`, and resets its clock. A lesson nobody confirms for `lessons.archiveDays` is archived, reversibly and with a log entry and a cue notice. This follows the reinforcement-and-pruning results in [RSPM](https://arxiv.org/pdf/2610.25561) (about 30% less memory and fewer repeated failures), keeping their warning in mind: pruning too hard lost useful knowledge, so archiving is slow, capped per run and undoable.
+
+## 4d. Size and private text
+A curated wiki can grow until it costs more to read than the sources it came from; Anthropic saw this in its own tests. `hippo lint` warns when a page passes `size.maxPageTokens` or the wiki passes `size.maxWikiToRaw` times its sources. Separately, text wrapped in `<private>` is removed at the moment a transcript is read, so no later step (sleep, episodes, candidates, recall) ever sees it.
+
 ## 5. Protect working memory during compaction
 `/compact` is lossy, and the survey names summarization drift (rare but critical facts disappearing after repeated compression) as a top failure. Claude Code passes the plain-text output of a PreCompact hook to the compaction summary as extra instructions ([hooks reference](https://code.claude.com/docs/en/hooks)), so the PreCompact hook asks it to keep decisions with reasons, user corrections, open promises and changed state. It costs no extra model call.
 
@@ -42,6 +48,9 @@ Pattern matching only catches crude attacks; a human diff review before each com
 
 ## 8. Measure instead of trusting
 The survey recommends evaluating effectiveness, memory quality, efficiency and governance together, and keeping ground-truth regression tests. Hippocampus ships two cheap versions: `hippo metrics` (cue size, sleep cost, retrieval use, acceptance rate) and **golden questions**, a list of question/page/keyword lines that `hippo lint` re-checks so an edit that drops a key fact fails loudly.
+
+## Measuring it
+`hippo bench` turns the "cheap" claim into numbers over the golden questions: tokens on the memory route (cue + search results + one page) versus the index route and versus reading everything, plus whether search ranks the expected page first. `--live` adds a small-model check of answers with and without memory.
 
 ## Known limits
 - Search is BM25 over words, so it still misses synonyms; `aliases` help, and adding embeddings is the next step for large vaults.

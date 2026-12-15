@@ -115,6 +115,12 @@ function lint(P) {
   for (const dir of [P.episodes, path.join(P.vault, "inbox"), path.join(P.vault, "memory")]) for (const f of L.walk(dir)) if (/\.(md|jsonl)$/i.test(f)) scan(f, fs.readFileSync(f, "utf8"));
   for (const f of [P.loops, path.join(P.vault, "inbox.md"), path.join(P.vault, "CLAUDE.md")]) if (fs.existsSync(f)) scan(f, fs.readFileSync(f, "utf8"));
 
+  // Size alarm: a wiki that outgrows its sources is drifting into copies and repetition.
+  const size = sizes(P);
+  if (cfg.size.maxPageTokens) for (const p of size.pages) if (p.tokens > cfg.size.maxPageTokens) warn(p.f, `page is ~${p.tokens} tokens (limit ${cfg.size.maxPageTokens}): split it or move detail back to raw/`);
+  if (cfg.size.maxWikiToRaw && size.raw > 0 && size.wiki >= cfg.size.minWikiTokens && size.wiki > size.raw * cfg.size.maxWikiToRaw)
+    warn(P.wiki, `wiki is ~${size.wiki} tokens, ${(size.wiki / size.raw).toFixed(1)}x its sources in raw/ (~${size.raw}): condense repeated pages before adding more (size.maxWikiToRaw ${cfg.size.maxWikiToRaw})`);
+
   // Golden questions: deterministic knowledge regression test.
   // Line format in wiki/syntheses/golden-questions.md:  - Q: question | page: page-name | expect: keyword; keyword
   let golden = 0;
@@ -131,6 +137,18 @@ function lint(P) {
     }
   }
   return { pages: pages.length, errors, warnings, golden, fixes };
+}
+
+const TEXT_RE = /\.(md|txt|html?|json|csv|tsv|xml|ya?ml|rst|org|tex)$/i;
+/** Approximate token size of the wiki pages and of the sources in raw/ (a PDF or other binary counts as if a quarter of its bytes were text). */
+function sizes(P) {
+  const pages = L.wikiPages(P).map((f) => ({ f, tokens: L.tokensEst(fs.readFileSync(f, "utf8")) }));
+  let raw = 0;
+  for (const f of L.walk(P.raw)) {
+    if (/[\\/]assets[\\/]/.test(f) || /\.gitkeep$/.test(f)) continue;
+    try { raw += TEXT_RE.test(f) ? L.tokensEst(fs.readFileSync(f, "utf8")) : Math.ceil(fs.statSync(f).size / 16); } catch {}
+  }
+  return { pages, wiki: pages.reduce((a, p) => a + p.tokens, 0), raw };
 }
 
 /** Applies the unambiguous link repairs found by lint(). Only touches the [[link]] text itself. */
@@ -158,5 +176,5 @@ function run(argv) {
   console.log(summary);
   process.exitCode = r.errors.length ? 1 : 0;
 }
-module.exports = { lint, run, closestName, fixLinks };
+module.exports = { lint, run, closestName, fixLinks, sizes };
 if (require.main === module) run(process.argv.slice(2));

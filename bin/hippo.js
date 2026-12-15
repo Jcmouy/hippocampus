@@ -15,6 +15,7 @@ const COMMANDS = {
   candidates: "review queue: list | show | accept | reject | stats",
   decay: "report pages to re-verify or archive; --apply / --restore <page>",
   metrics: "health of the memory system",
+  bench: "token meter over the golden questions (free); --live asks the small model",
   mcp: "run the read-only MCP server (stdio)",
 };
 const [cmd, ...rest] = process.argv.slice(2);

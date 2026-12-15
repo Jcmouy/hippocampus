@@ -1,5 +1,6 @@
 // Retrieval over the wiki beyond the index: BM25 ranking (no dependencies) with field weights
 // (name, title and aliases count most, then tags and tldr, then body); shows backlinks.
+// Lessons that sessions keep confirming rank a little higher (config lessons.boost per confirmation, up to 5).
 // Usage: hippo find <terms...> [--max 8] [--archive] [--json]
 "use strict";
 const fs = require("fs");
@@ -32,6 +33,7 @@ function search(P, terms, { max = 8, archive = false } = {}) {
   const N = pages.length || 1;
   const avg = pages.reduce((a, p) => a + p.len, 0) / N || 1;
   const df = new Map(q.map((t) => [t, pages.filter((p) => p.tf.has(t)).length]));
+  const strength = L.readStrength(P).lessons, boost = L.config(P).lessons.boost;
   const backlinks = {};
   for (const p of pages) for (const l of new Set(p.links)) (backlinks[l] ||= []).push(p.name);
   return pages.map((p) => {
@@ -43,6 +45,8 @@ function search(P, terms, { max = 8, archive = false } = {}) {
       const idf = Math.log(1 + (N - df.get(t) + 0.5) / (df.get(t) + 0.5));
       s += idf * (f * (K1 + 1)) / (f + K1 * (1 - B + B * p.len / avg));
     }
+    const hitsSeen = p.fm.type === "lesson" && strength[p.name] ? strength[p.name].hits : 0;
+    if (hitsSeen) s *= 1 + boost * Math.min(hitsSeen, 5);
     return { name: p.name, file: path.relative(P.vault, p.f).replace(/\\/g, "/"), type: p.fm.type, status: p.fm.status, tldr: L.stripInvisible(String(p.fm.tldr || "")),
       score: +s.toFixed(2), matched: `${hits}/${q.length}`, backlinks: (backlinks[p.name] || []).slice(0, 5) };
   }).filter((r) => r.score > 0).sort((a, b) => b.score - a.score).slice(0, max);

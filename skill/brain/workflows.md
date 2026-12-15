@@ -18,12 +18,12 @@
 `candidates list`, then `candidates show <id>` as needed. For each: accept (as which page, lesson or loop), reject (duplicate, trivial, wrong) or edit, with a reason. A candidate marked `possible duplicate of [[x]]` usually means: update page x instead. A `[correction]` candidate says a session contradicted page x: check the current state (code, docs, site) first; if the session is right, update the page (bump `updated:`), if both can be true add a `## Contradictions` note and set `status: disputed`, and if the page is right, reject the candidate. After the user decides, draft the page or loop with them, record it (`candidates accept <id> --page <name>` or `reject <id> --note ...`), lint, show the diff.
 
 ## Lint
-1. `lint` and fix structural errors. A broken link with a "did you mean" hint can be repaired with `lint --fix-links` (show the diff).
+1. `lint` and fix structural errors. A broken link with a "did you mean" hint can be repaired with `lint --fix-links` (show the diff). A size warning means a page should be split or condensed, or the wiki has outgrown its sources: propose merging repeated pages before adding more.
 2. Semantic pass, as a read-only report first: contradictions, claims superseded by newer sources, expired `valid_until`, concepts mentioned on 3+ pages without their own page, weak provenance, drafts older than 30 days, gaps worth a web search, next questions.
 3. Present findings ranked by importance; apply fixes only after approval; log as `lint | ...`.
 
 ## Forgetting
-`decay` reports pages to re-verify or archive. Archiving is one page at a time, after approval: `decay --apply <page>` (undo: `--restore <page>`). Nothing is deleted.
+`decay` reports pages to re-verify or archive, including lessons no session has confirmed. Archiving is one page at a time, after approval: `decay --apply <page>` (undo: `--restore <page>`). Nothing is deleted. With `lessons.autoArchive` on (the default), sleep archives unconfirmed lessons by itself and the next cue says which; restore any the user still wants.
 
 ## Capture during work
 When the user corrects you or a hard-won lesson appears, offer to add it to `inbox.md` or `wiki/lessons/` as `status: draft`. Promoting it into any instruction file needs the user's approval.

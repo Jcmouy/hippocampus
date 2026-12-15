@@ -28,11 +28,15 @@ test("sleep output goes to episodes and quarantine, deduped and flagged", () => 
   assert.ok(fs.existsSync(res.epFile));
   assert.ok(res.flagged, "injection-like lesson must be flagged");
   const cand = fs.readFileSync(res.candFile, "utf8");
-  assert.match(cand, /possible duplicate of \[\[lesson-verify-memory-before-asserting\]\]/);
+  // a lesson the vault already has is a confirmation of it, not a new candidate
+  assert.doesNotMatch(cand, /Verify memory before asserting/);
+  assert.strictEqual(res.confirmed, 1);
+  assert.strictEqual(L.readStrength(P).lessons["lesson-verify-memory-before-asserting"].hits, 1);
   assert.doesNotMatch(cand, /\[open-loop\] Ingest a first source/, "an already tracked loop is dropped");
   assert.match(cand, /\[open-loop\] Rotate the old API token/);
   const ep = fs.readFileSync(res.epFile, "utf8");
   assert.match(ep, /status: unreviewed/);
+  assert.match(ep, /## Lessons confirmed\n- \[\[lesson-verify-memory-before-asserting\]\]/);
   // nothing auto-generated touches the wiki or CLAUDE.md
   assert.deepStrictEqual(require("../src/lint").lint(P).errors, []);
 });

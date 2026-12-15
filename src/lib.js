@@ -30,6 +30,7 @@ function paths(vault = vaultDir()) {
     decisions: path.join(vault, "inbox", "auto", ".decisions.jsonl"),
     lintReport: path.join(vault, ".lint-report.txt"),
     config: path.join(vault, ".hippocampus.json"),
+    strength: path.join(vault, ".lesson-strength.json"),
   };
 }
 
@@ -39,6 +40,8 @@ const DEFAULTS = {
   promptHint: { enabled: false, maxTokens: 120, minScore: 1.5, minTerms: 2, maxPages: 2 },
   decay: { unusedDays: 90, draftDays: 30, verifiedDays: 180 },
   index: { maxTokens: 8000 },
+  lessons: { review: 3, boost: 0.1, autoArchive: true, archiveDays: 120, maxArchivePerRun: 3, noticeDays: 7 },
+  size: { maxWikiToRaw: 1.0, minWikiTokens: 20000, maxPageTokens: 3000 },
 };
 /** Optional per-vault overrides in <vault>/.hippocampus.json (shallow merge per section). */
 function config(P = paths()) {
@@ -99,6 +102,13 @@ function redact(text) {
   return t;
 }
 const stripInvisible = (s) => String(s).replace(INVISIBLE_RE, "");
+/** Removes <private>...</private> blocks. An unclosed <private> hides everything after it (safer than leaking). */
+const PRIVATE_NOTE = "[private]";
+function stripPrivate(s) {
+  return String(s == null ? "" : s)
+    .replace(/<\s*private\s*>[\s\S]*?<\s*\/\s*private\s*>/gi, PRIVATE_NOTE)
+    .replace(/<\s*private\s*>[\s\S]*$/i, PRIVATE_NOTE);
+}
 const suspicious = (s) => INVISIBLE_TEST.test(s) || INJECTION_RES.some((re) => re.test(s));
 const tokensEst = (s) => Math.ceil(String(s).length / 4);
 /** Cut text to a token budget on a line boundary. */
@@ -155,6 +165,7 @@ function readTranscript(file) {
     let text = "";
     if (typeof c === "string") text = c;
     else if (Array.isArray(c)) text = c.filter((b) => b && b.type === "text" && b.text).map((b) => b.text).join("\n");
+    text = stripPrivate(text); // <private> never reaches sleep, recall or any file Hippocampus writes
     text = o.type === "user" ? cleanUserText(text) : text.trim();
     if (!text) continue;
     if (o.timestamp) { if (!meta.start) meta.start = o.timestamp; meta.end = o.timestamp; }
@@ -239,6 +250,19 @@ function tokenize(s) {
     .split(/[^a-z0-9]+/).filter((w) => w.length > 1 && !STOPWORDS.has(w))
     .map((w) => (w.length > 4 && w.endsWith("es") && !w.endsWith("ses") ? w.slice(0, -2) : w.length > 3 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w));
 }
+// ---- lesson strength (sidecar file; sleep never edits a lesson page to record it) ----
+function readStrength(P) {
+  try { const s = JSON.parse(fs.readFileSync(P.strength, "utf8")); return { lessons: s.lessons || {}, archived: s.archived || [] }; } catch { return { lessons: {}, archived: [] }; }
+}
+function writeStrength(P, s) { fs.writeFileSync(P.strength, JSON.stringify(s, null, 1)); }
+/** Records that a session confirmed a lesson. Returns the new count. */
+function reinforce(P, name, when = new Date().toISOString()) {
+  const s = readStrength(P);
+  const e = (s.lessons[name] ||= { hits: 0, first: when.slice(0, 10) });
+  e.hits++; e.last = when.slice(0, 10);
+  writeStrength(P, s);
+  return e.hits;
+}
 const today = () => new Date().toISOString().slice(0, 10);
 const norm = (p) => String(p || "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
 const slug = (s) => String(s).normalize("NFD").replace(/[\u0300-\u036F]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
@@ -255,7 +279,7 @@ function positional(argv, valued = []) {
 }
 
 module.exports = {
-  tokenize, STOPWORDS,
+  tokenize, STOPWORDS, stripPrivate, readStrength, writeStrength, reinforce,
   expandHome, vaultDir, paths, config, DEFAULTS, redact, stripInvisible, suspicious, tokensEst, capTokens,
   SECRET_PATTERNS, INJECTION_RES, INVISIBLE_TEST, listTranscripts, readTranscript, parseFrontmatter, fmOf, walk,
   readJsonl, appendJsonl, logAccess, openLoops, wikiPages, words, jaccard, overlap, today, norm, slug, flag, opt, positional,

@@ -22,15 +22,19 @@ Like the brain's hippocampus, it **consolidates during "sleep"**: when a session
 - **Deduplication is deterministic** (word overlap against existing pages and loops), so no tokens are spent on it.
 - **Search is built in and costs no tokens**: `hippo find` ranks pages with BM25 (field-weighted, accent- and plural-tolerant), so Claude opens one or two pages instead of reading many.
 - **`/compact` keeps what matters**: a PreCompact hook tells the summarizer to keep decisions, corrections and open loops.
+- **Lessons earn their place**: each time a session applies or re-learns a lesson it gets a confirmation (and ranks higher in `find`); lessons no session confirms for 120 days are archived, so the memory stays small.
+- **A size alarm**: `hippo lint` warns when a page passes ~3,000 tokens or the wiki grows bigger than its sources in `raw/`.
+- **`hippo bench` measures it**: over your golden questions it compares the tokens Claude reads with memory, with only the index, and with no memory, and checks that search finds the right page. That run is free; `--live` also asks the small model each question with and without memory.
 - `hippo metrics` shows the real cost of all of this, so you can check rather than trust.
 
 ## Why it is safe to keep learning
 Memory that is loaded into every session is an attack surface (a poisoned note becomes a permanent instruction). So:
 - **Nothing auto-generated is ever auto-loaded or promoted.** Candidates stay quarantined until you decide.
+- Anything you write between **`<private>` and `</private>`** is removed when a transcript is read, so it never reaches the consolidating model, an episode, a candidate or `recall` (an unclosed `<private>` hides the rest of that message). The PreCompact hook also asks the summary to leave it out.
 - Transcripts are read **without tool inputs or outputs** (where most secrets and untrusted web text live), and are **redacted** (tokens, keys, database URLs, emails) before any model sees them.
 - The model that consolidates runs **with no tools and no session persistence**, and its output is scanned for instruction-like and invisible text.
 - `raw/` is append-only (git pre-commit hook), and `hippo lint` / `hippo scan` check for secrets and hidden Unicode.
-- Forgetting **archives, never deletes**, one page at a time, with your approval and an undo.
+- Forgetting **archives, never deletes**, one page at a time, with your approval and an undo. The one automatic case is a lesson no session has confirmed for `lessons.archiveDays`; it is logged, mentioned in the next cue, and restored with `hippo decay --restore <name>` (or set `lessons.autoArchive` to false).
 
 ## Requirements
 - [Claude Code](https://code.claude.com) and Node.js 18 or newer. No npm dependencies.
@@ -90,7 +94,8 @@ The MCP server is **read-only**: `memory_find`, `memory_read_page`, `memory_reca
 | `hippo candidates list\|show\|accept\|reject\|stats` | the review queue |
 | `hippo lint [--report] [--fix-links]` | structure, links (with "did you mean" repair), index budget, secrets, hidden text, golden questions |
 | `hippo decay [--apply\|--restore page]` | what to re-verify or archive |
-| `hippo metrics` | is it learning, is it used, what does it cost |
+| `hippo metrics` | is it learning, is it used, what does it cost, how big is it |
+| `hippo bench [--live [--max N]]` | token meter and search check over the golden questions (free unless `--live`) |
 | `hippo sleep --catchup [--dry-run]` | consolidate finished sessions now |
 | `hippo scan [dir]` | secret / hidden-text scan of any folder |
 | `hippo mcp` | read-only MCP server |
@@ -105,10 +110,14 @@ Optional `<vault>/.hippocampus.json` (every key is optional):
   "sleep": { "enabled": true, "model": "haiku", "runBudgetUsd": 0.15, "maxUsdPerDay": 0.5, "maxRunsPerDay": 12, "minUserTurns": 3, "reviewPages": 3, "reviewChars": 1200 },
   "promptHint": { "enabled": false, "maxTokens": 120, "minScore": 1.5, "minTerms": 2, "maxPages": 2 },
   "decay": { "unusedDays": 90, "draftDays": 30, "verifiedDays": 180 },
-  "index": { "maxTokens": 8000 }
+  "index": { "maxTokens": 8000 },
+  "lessons": { "review": 3, "boost": 0.1, "autoArchive": true, "archiveDays": 120, "maxArchivePerRun": 3, "noticeDays": 7 },
+  "size": { "maxWikiToRaw": 1.0, "minWikiTokens": 20000, "maxPageTokens": 3000 }
 }
 ```
 `reviewPages` is how many related wiki pages sleep checks against each session (0 turns the review off); `reviewChars` caps how much of each page it sees, which keeps the extra cost to a few hundred tokens. The sleep job calls `claude -p`, so it uses whatever account your Claude Code uses (subscription usage or API credit). Set `"sleep": { "enabled": false }` to turn learning off.
+
+`lessons.review` is how many existing lessons sleep shows the model so it can say which ones the session confirmed; `boost` is how much each confirmation (up to 5) raises a lesson in `find`. `size.maxWikiToRaw` is the wiki-to-sources ratio that triggers the alarm (checked only once the wiki passes `minWikiTokens` and `raw/` has something); 0 turns a check off. `hippo bench --live` spends real usage, counts toward sleep's daily cap, and asks at most 3 questions unless you pass `--max`.
 
 Weekly lint without a session: on Windows run `scripts/install-weekly-lint.ps1`; on macOS/Linux add a cron line such as `0 9 * * 1 node /path/to/hippocampus/bin/hippo.js lint --report --quiet --vault ~/brain`. The session-start hook also refreshes a report older than 7 days.
 
@@ -116,7 +125,7 @@ Weekly lint without a session: on Windows run `scripts/install-weekly-lint.ps1`;
 1. **Start:** the SessionStart hook prints the cue and, in the background, consolidates any session that was missed.
 2. **Work:** Claude reads the vault only when needed (`/brain`, `hippo find`). Optional prompt hints point to relevant pages.
 3. **Compact:** the PreCompact hook keeps decisions, corrections and loops in the summary.
-4. **End:** the SessionEnd hook starts `sleep` in the background (it returns in milliseconds). Sleep also checks the closest wiki pages against the session and flags contradictions.
+4. **End:** the SessionEnd hook starts `sleep` in the background (it returns in milliseconds). Sleep also checks the closest wiki pages against the session and flags contradictions, records which lessons the session confirmed, and archives lessons that have gone unconfirmed too long.
 5. **Later:** you review candidates; accepted ones become pages, lessons or loops. `metrics` tracks the acceptance rate, and only after 20+ reviews at ≥80% is it worth considering more autonomy.
 
 ## Credits

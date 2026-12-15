@@ -31,7 +31,7 @@ function call(P, name, a = {}) {
     const f = L.wikiPages(P).find((x) => path.basename(x, ".md") === n);
     if (!f) return `No page named ${n}.`;
     L.logAccess(P, "find", { page: n, via: "mcp" });
-    return L.stripInvisible(fs.readFileSync(f, "utf8"));
+    return L.stripInvisible(L.stripPrivate(fs.readFileSync(f, "utf8")));
   }
   if (name === "memory_recall") {
     const eps = require("./recall").episodes(P, q, 6);

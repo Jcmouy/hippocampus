@@ -28,7 +28,63 @@ function report(P) {
     if (idle > cfg.unusedDays && fm.type !== "decision") reasons.push(`unused for ${idle} days (no update, no retrieval): archive candidate`);
     if (reasons.length) rows.push({ name, reasons });
   }
+  for (const w of weakLessons(P)) {
+    const row = rows.find((r) => r.name === w.name) || (rows.push({ name: w.name, reasons: [] }), rows[rows.length - 1]);
+    row.reasons.push(`lesson not confirmed by any session for ${w.idle} days (confirmations so far: ${w.hits})${w.hits ? "" : ": sleep archives it when lessons.autoArchive is on"}`);
+  }
   return rows;
+}
+
+/** Moves one page to wiki/archive/, updates the index and logs why. Reversible with --restore. */
+function archivePage(P, f, name, why) {
+  const idx = path.join(P.wiki, "index.md");
+  let t = fs.existsSync(idx) ? fs.readFileSync(idx, "utf8") : "# Index\n";
+  const dest = path.join(P.wiki, "archive", path.basename(f));
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  fs.renameSync(f, dest);
+  t = t.replace(new RegExp(`^- \\[\\[${name}\\]\\].*\\r?\\n?`, "m"), "");
+  if (!/## Archive/.test(t)) t = t.trimEnd() + "\n\n## Archive\n";
+  t = t.trimEnd() + `\n- [[${name}]] - archived ${L.today()} (restore with: hippo decay --restore ${name})\n`;
+  fs.writeFileSync(idx, t);
+  fs.appendFileSync(path.join(P.wiki, "log.md"), `\n## [${L.today()}] archive | ${name}\nMoved to wiki/archive/ (accessibility lowered, content kept). ${why} Undo: hippo decay --restore ${name}\n`);
+}
+
+/** Lessons that no session has confirmed for lessons.archiveDays (counting edits, retrievals and confirmations). */
+function weakLessons(P) {
+  const cfg = L.config(P).lessons;
+  const strength = L.readStrength(P).lessons;
+  const lastAccess = {};
+  for (const a of L.readJsonl(P.access)) if (a.page) lastAccess[a.page] = a.ts.slice(0, 10);
+  const out = [];
+  for (const f of L.wikiPages(P)) {
+    const { fm } = L.fmOf(fs.readFileSync(f, "utf8"));
+    if (fm.type !== "lesson") continue;
+    const name = path.basename(f, ".md");
+    const st = strength[name] || { hits: 0 };
+    const dates = [fm.created, fm.updated, st.last, st.restored, lastAccess[name]].filter((d) => d && !isNaN(Date.parse(d)));
+    const idle = dates.length ? Math.min(...dates.map(daysSince)) : null;
+    if (idle === null || idle < cfg.archiveDays) continue;
+    if (st.last && daysSince(st.last) < cfg.archiveDays) continue;
+    out.push({ f, name, hits: st.hits, idle });
+  }
+  return out.sort((a, b) => a.hits - b.hits || b.idle - a.idle);
+}
+/** Called by sleep: archives up to maxArchivePerRun unconfirmed lessons when lessons.autoArchive is on. */
+function autoArchiveLessons(P) {
+  const cfg = L.config(P).lessons;
+  if (!cfg.autoArchive) return [];
+  const done = [];
+  for (const w of weakLessons(P).filter((x) => x.hits === 0).slice(0, cfg.maxArchivePerRun)) {
+    archivePage(P, w.f, w.name, `Automatic: no session confirmed this lesson in ${w.idle} days (lessons.autoArchive).`);
+    done.push(w.name);
+  }
+  if (done.length) {
+    const s = L.readStrength(P);
+    for (const n of done) s.archived.push({ name: n, at: L.today() });
+    s.archived = s.archived.slice(-50);
+    L.writeStrength(P, s);
+  }
+  return done;
 }
 
 function run(argv) {
@@ -47,14 +103,7 @@ function run(argv) {
     const lineRe = new RegExp(`^- \\[\\[${name}\\]\\].*\\r?\\n?`, "m");
     const { fm } = L.fmOf(fs.readFileSync(f, "utf8"));
     if (apply) {
-      const dest = path.join(P.wiki, "archive", path.basename(f));
-      fs.mkdirSync(path.dirname(dest), { recursive: true });
-      fs.renameSync(f, dest);
-      t = t.replace(lineRe, "");
-      if (!/## Archive/.test(t)) t = t.trimEnd() + "\n\n## Archive\n";
-      t = t.trimEnd() + `\n- [[${name}]] - archived ${L.today()} (restore with: hippo decay --restore ${name})\n`;
-      fs.writeFileSync(idx, t);
-      logEntry("archive", name, `Moved to wiki/archive/ (accessibility lowered, content kept). Approved by the user. Undo: hippo decay --restore ${name}`);
+      archivePage(P, f, name, "Approved by the user.");
       console.log(`archived [[${name}]] -> wiki/archive/. Undo: hippo decay --restore ${name}`);
     } else {
       const folder = folderOf(fm.type);
@@ -68,6 +117,7 @@ function run(argv) {
       t = hre.test(t) ? t.replace(hre, `$1${entry}`) : t.trimEnd() + `\n\n## ${heading}\n${entry}`;
       fs.writeFileSync(idx, t);
       logEntry("refactor", `restore ${name}`, "Restored from wiki/archive/ by the user.");
+      if (fm.type === "lesson") { const st = L.readStrength(P); (st.lessons[name] ||= { hits: 0 }).restored = L.today(); st.archived = st.archived.filter((x) => x.name !== name); L.writeStrength(P, st); }
       console.log(`restored [[${name}]] -> wiki/${folder}/ and re-added to the index`);
     }
     return;
@@ -77,7 +127,7 @@ function run(argv) {
   console.log(`decay report. Thresholds: unused ${cfg.unusedDays}d, draft ${cfg.draftDays}d, verified ${cfg.verifiedDays}d.`);
   if (!rows.length) console.log("nothing to review.");
   for (const r of rows) console.log(`- [[${r.name}]]\n    ${r.reasons.join("\n    ")}`);
-  console.log("\nThis report changes nothing. Archiving is per page and needs the user's approval: hippo decay --apply <page>");
+  console.log("\nThis report changes nothing. Archiving is per page and needs the user's approval: hippo decay --apply <page>. The one exception: with lessons.autoArchive on, sleep archives lessons that no session confirmed (undo with --restore).");
 }
-module.exports = { report, run };
+module.exports = { report, run, archivePage, weakLessons, autoArchiveLessons };
 if (require.main === module) run(process.argv.slice(2));

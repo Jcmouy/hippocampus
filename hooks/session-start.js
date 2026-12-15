@@ -7,6 +7,7 @@ const L = require("../src/lib");
 const { readStdin, detached } = require("./_io");
 
 try {
+  if (process.env.HIPPO_SLEEP === "1") process.exit(0); // headless runs started by sleep or bench get no memory
   const argv = process.argv.slice(2);
   const input = readStdin();
   const P = L.paths(L.vaultDir(argv));

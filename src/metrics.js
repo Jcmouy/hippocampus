@@ -30,6 +30,12 @@ function collect(P) {
   m.cueTokensApprox = L.tokensEst(require("./cue").build(P, P.vault));
   const idx = path.join(P.wiki, "index.md");
   m.indexTokensApprox = fs.existsSync(idx) ? L.tokensEst(fs.readFileSync(idx, "utf8")) : 0;
+  const sz = require("./lint").sizes(P);
+  m.size = { wikiTokensApprox: sz.wiki, rawTokensApprox: sz.raw, wikiToRaw: sz.raw ? +(sz.wiki / sz.raw).toFixed(2) : null };
+  const strength = L.readStrength(P);
+  const lessonPages = pages.filter((f) => L.fmOf(fs.readFileSync(f, "utf8")).fm.type === "lesson").map((f) => path.basename(f, ".md"));
+  const conf = lessonPages.map((n) => (strength.lessons[n] ? strength.lessons[n].hits : 0));
+  m.lessons = { total: lessonPages.length, confirmed: conf.filter((h) => h > 0).length, confirmations: conf.reduce((a, b) => a + b, 0), autoArchived: strength.archived.length };
   const tr = L.listTranscripts(P);
   m.transcripts = { count: tr.length, oldest: tr.length ? new Date(Math.min(...tr.map((t) => t.mtime))).toISOString().slice(0, 10) : null };
   return m;
@@ -44,6 +50,8 @@ function run(argv) {
   console.log(`Candidates: ${m.candidates.pending} pending, ${m.candidates.accepted} accepted, ${m.candidates.rejected} rejected, acceptance ${m.candidates.acceptanceRate ?? "n/a"} -> ${m.candidates.autonomyHint}`);
   console.log(`Sleep: ${m.sleep.sessionsConsolidated} sessions consolidated, $${m.sleep.totalUsd} total ($${m.sleep.avgUsd} avg)`);
   console.log(`Retrieval: recall ${m.retrieval.recallCalls} (${m.retrieval.recallWithHits} with hits), find ${m.retrieval.findCalls}, prompt hints ${m.retrieval.promptHints}`);
+  console.log(`Lessons: ${m.lessons.total} (${m.lessons.confirmed} confirmed by a session, ${m.lessons.confirmations} confirmations) | auto-archived: ${m.lessons.autoArchived}`);
+  console.log(`Size: wiki ~${m.size.wikiTokensApprox} tokens, raw sources ~${m.size.rawTokensApprox} tokens${m.size.wikiToRaw !== null ? ` (wiki is ${m.size.wikiToRaw}x its sources)` : ""}`);
   console.log(`Always-loaded cost: cue ~${m.cueTokensApprox} tokens | index (read on demand) ~${m.indexTokensApprox} tokens | transcripts kept: ${m.transcripts.count} (oldest ${m.transcripts.oldest})`);
 }
 module.exports = { collect, run };

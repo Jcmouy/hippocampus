@@ -21,16 +21,20 @@ Como el hipocampo del cerebro, **consolida mientras "duerme"**: al terminar una 
 - **La consolidación corre una vez por sesión, con el modelo más chico y con topes** (por defecto USD 0,15 por corrida, USD 0,50 y 12 corridas por día). Las sesiones con menos de 3 mensajes se saltean.
 - **La deduplicación es determinista** (superposición de palabras contra páginas y pendientes existentes): no gasta tokens.
 - **El buscador viene incluido y no gasta tokens**: `hippo find` ordena las páginas con BM25 (por campos, sin importar tildes ni plurales), así Claude abre una o dos páginas en vez de leer muchas.
+- **Las lecciones se ganan su lugar**: cada vez que una sesión aplica o vuelve a aprender una lección, suma una confirmación (y sube en `find`); las que ninguna sesión confirma en 120 días se archivan, así la memoria queda chica.
+- **Alarma de tamaño**: `hippo lint` avisa si una página pasa los ~3.000 tokens o si la wiki crece más que sus fuentes en `raw/`.
+- **`hippo bench` lo mide**: con tus preguntas de prueba compara los tokens que lee Claude con memoria, solo con el índice y sin memoria, y revisa que el buscador encuentre la página correcta. Esa corrida es gratis; `--live` además le pregunta al modelo chico con y sin memoria.
 - **`/compact` conserva lo importante**: un hook PreCompact le pide al resumen que mantenga decisiones, correcciones y pendientes.
 - `hippo metrics` muestra el costo real, para comprobarlo en vez de creerlo.
 
 ## Por qué es seguro que aprenda
 La memoria que se carga en cada sesión es una superficie de ataque (una nota envenenada se vuelve una instrucción permanente). Por eso:
 - **Nada generado automáticamente se carga ni se promueve solo.** Los candidatos quedan en cuarentena hasta que decidís.
+- Lo que escribas entre **`<private>` y `</private>`** se borra al leer el transcript, así que nunca llega al modelo que consolida, a un episodio, a un candidato ni a `recall` (un `<private>` sin cerrar oculta el resto de ese mensaje). El hook PreCompact también le pide al resumen que lo deje afuera.
 - Los transcripts se leen **sin las entradas ni salidas de herramientas** (donde viven la mayoría de los secretos y el texto web no confiable) y se **censuran** (tokens, claves, URLs de bases de datos, emails) antes de que los vea un modelo.
 - El modelo que consolida corre **sin herramientas y sin guardar sesión**, y su salida se revisa en busca de texto con forma de instrucción o caracteres invisibles.
 - `raw/` solo admite agregar archivos (hook pre-commit de git), y `hippo lint` / `hippo scan` buscan secretos y Unicode oculto.
-- Olvidar **archiva, nunca borra**: una página por vez, con tu aprobación y con forma de deshacerlo.
+- Olvidar **archiva, nunca borra**: una página por vez, con tu aprobación y con forma de deshacerlo. El único caso automático es una lección que ninguna sesión confirmó en `lessons.archiveDays`: queda en el log, se avisa en la pista siguiente y se recupera con `hippo decay --restore <nombre>` (o poné `lessons.autoArchive` en false).
 
 ## Requisitos
 - [Claude Code](https://code.claude.com) y Node.js 18 o superior. Sin dependencias de npm.
@@ -80,7 +84,7 @@ claude mcp add hippocampus -- node /ruta/a/hippocampus/bin/hippo.js mcp --vault 
 El servidor MCP es **solo lectura**: `memory_find`, `memory_read_page`, `memory_recall`, `memory_open_loops`.
 
 ## Comandos
-Los mismos que en el [README en inglés](README.md#commands): `init`, `install`, `uninstall`, `doctor`, `find`, `recall`, `candidates`, `lint`, `decay`, `metrics`, `sleep`, `scan`, `mcp`. Todos aceptan `--vault <carpeta>` (por defecto `HIPPO_HOME`, después la opción Vault folder del plugin, si no `~/brain`). `hippo lint --fix-links` arregla los enlaces rotos que tienen una página con nombre casi igual.
+Los mismos que en el [README en inglés](README.md#commands): `init`, `install`, `uninstall`, `doctor`, `find`, `recall`, `candidates`, `lint`, `decay`, `metrics`, `sleep`, `scan`, `mcp`, `bench`. Todos aceptan `--vault <carpeta>` (por defecto `HIPPO_HOME`, después la opción Vault folder del plugin, si no `~/brain`). `hippo lint --fix-links` arregla los enlaces rotos que tienen una página con nombre casi igual.
 
 ## Configuración
 Archivo opcional `<bóveda>/.hippocampus.json`; los valores y su significado están en el [README en inglés](README.md#configuration). El trabajo de "sueño" usa `claude -p`, o sea la misma cuenta que usa tu Claude Code (uso de la suscripción o crédito de API). Con `"sleep": { "enabled": false }` el aprendizaje se apaga, y con `"reviewPages": 0` solo se apaga el repaso de páginas.
