@@ -49,11 +49,10 @@ function plan(settings, { vault, autoMemory, keepTranscripts, shellForm }) {
 function copySkill(claudeHome, dry) {
   const src = path.join(ROOT, "skill", "brain");
   const dest = path.join(claudeHome, "skills", "brain");
-  const cli = path.join(ROOT, "bin", "hippo.js");
   if (dry) return dest;
   fs.mkdirSync(dest, { recursive: true });
   for (const f of fs.readdirSync(src)) {
-    const t = fs.readFileSync(path.join(src, f), "utf8").replace(/\{\{HIPPO\}\}/g, `node "${cli}"`);
+    const t = fs.readFileSync(path.join(src, f), "utf8").split("${CLAUDE_PLUGIN_ROOT}").join(ROOT); // the plugin gets this from Claude Code; a manual install fills it in
     fs.writeFileSync(path.join(dest, f), t);
   }
   return dest;

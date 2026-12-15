@@ -22,6 +22,9 @@ Hippocampus therefore:
 - writes lessons, loops and page proposals only to `inbox/auto/` (the probation buffer), deduplicated against existing pages and loops without spending tokens;
 - promotes only by human decision, logs every decision, and tracks the acceptance rate. An "autonomy ladder" allows considering automatic drafts on a branch only after 20+ reviews at 80%+ acceptance. Anything auto-loaded (CLAUDE.md, MEMORY.md, rules, skills) never changes automatically.
 
+## 4b. Reconsolidation: sleep also reviews what is already known
+In people, recalling a memory makes it editable again, which is how old memories get updated. Hippocampus copies the useful part: during sleep, BM25 picks the few wiki pages closest to the session (`reviewPages`, default 3), and a capped excerpt of each (`reviewChars`) goes to the model as marked reference data. If the session clearly contradicts one of those pages, the model may file a `[correction]` candidate; corrections for pages it was not shown are dropped. The page itself is never edited: you verify and decide in `/brain inbox`. Anthropic reports that a consolidation ("dreaming") step raised accuracy over long runs and that a curated wiki plus search beat search alone while using fewer tokens ([components of agent memory](https://anthropic.com/engineering/components-of-agent-memory)); the same write-up notes that unchecked wikis grow and drift, which is why corrections stay candidates.
+
 ## 5. Protect working memory during compaction
 `/compact` is lossy, and the survey names summarization drift (rare but critical facts disappearing after repeated compression) as a top failure. Claude Code passes the plain-text output of a PreCompact hook to the compaction summary as extra instructions ([hooks reference](https://code.claude.com/docs/en/hooks)), so the PreCompact hook asks it to keep decisions with reasons, user corrections, open promises and changed state. It costs no extra model call.
 
@@ -41,7 +44,7 @@ Pattern matching only catches crude attacks; a human diff review before each com
 The survey recommends evaluating effectiveness, memory quality, efficiency and governance together, and keeping ground-truth regression tests. Hippocampus ships two cheap versions: `hippo metrics` (cue size, sleep cost, retrieval use, acceptance rate) and **golden questions**, a list of question/page/keyword lines that `hippo lint` re-checks so an edit that drops a key fact fails loudly.
 
 ## Known limits
-- Keyword search misses synonyms; `aliases` help, and a hybrid search engine is the next step for large vaults.
+- Search is BM25 over words, so it still misses synonyms; `aliases` help, and adding embeddings is the next step for large vaults.
 - Episode quality depends on a small model; episodes stay `unreviewed`.
 - The redaction and injection patterns are heuristics.
 - The sleep job needs the `claude` CLI and an account with usage available.

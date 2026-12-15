@@ -6,10 +6,10 @@ const os = require("os");
 
 const expandHome = (p) => (p && p.startsWith("~") ? path.join(os.homedir(), p.slice(1)) : p);
 
-/** Vault location: --vault <dir>, then HIPPO_HOME, then ~/brain. */
+/** Vault location: --vault <dir>, then HIPPO_HOME, then the plugin's "vault" option, then ~/brain. */
 function vaultDir(argv = process.argv) {
   const i = argv.indexOf("--vault");
-  const v = (i > -1 && argv[i + 1]) || process.env.HIPPO_HOME || path.join(os.homedir(), "brain");
+  const v = (i > -1 && argv[i + 1]) || process.env.HIPPO_HOME || process.env.CLAUDE_PLUGIN_OPTION_VAULT || path.join(os.homedir(), "brain");
   return path.resolve(expandHome(v));
 }
 
@@ -35,8 +35,8 @@ function paths(vault = vaultDir()) {
 
 const DEFAULTS = {
   cue: { maxTokens: 400, loops: 5 },
-  sleep: { enabled: true, model: "haiku", runBudgetUsd: 0.15, maxUsdPerDay: 0.5, maxRunsPerDay: 12, minUserTurns: 3, inputChars: 48000, turnChars: 1800, quietMinutes: 20 },
-  promptHint: { enabled: false, maxTokens: 120, minScore: 8, maxPages: 2 },
+  sleep: { enabled: true, model: "haiku", runBudgetUsd: 0.15, maxUsdPerDay: 0.5, maxRunsPerDay: 12, minUserTurns: 3, inputChars: 48000, turnChars: 1800, quietMinutes: 20, reviewPages: 3, reviewChars: 1200 },
+  promptHint: { enabled: false, maxTokens: 120, minScore: 1.5, minTerms: 2, maxPages: 2 },
   decay: { unusedDays: 90, draftDays: 30, verifiedDays: 180 },
   index: { maxTokens: 8000 },
 };
@@ -230,6 +230,15 @@ function overlap(a, b) {
   for (const w of A) if (B.has(w)) n++;
   return n / Math.min(A.size, B.size);
 }
+// ---- search tokens (used by BM25 in find.js and by sleep's page review) ----
+const STOPWORDS = new Set(("the and for are but not you all any can had her was one our out has him his how its may new now old see two who did get let put say she too use this that with from have what when where which about there their would could should into your they them then than just like make need want also some more much very will been were does done here only over such these those because while please thanks "
+  + "los las del que con por para una uno unos unas como pero esto esta este todo tiene hacer quiero puedes sobre cuando donde porque son fue ser hay mas muy sin les nos ese esa eso en de el la lo un al se su es no si te me mi tu ya an as at be by do if in is it of on or so to up we").split(" "));
+/** Lowercase, accent-free word tokens with a light plural strip; stopwords and 1-letter words dropped. */
+function tokenize(s) {
+  return String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036F]/g, "")
+    .split(/[^a-z0-9]+/).filter((w) => w.length > 1 && !STOPWORDS.has(w))
+    .map((w) => (w.length > 4 && w.endsWith("es") && !w.endsWith("ses") ? w.slice(0, -2) : w.length > 3 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w));
+}
 const today = () => new Date().toISOString().slice(0, 10);
 const norm = (p) => String(p || "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
 const slug = (s) => String(s).normalize("NFD").replace(/[\u0300-\u036F]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
@@ -246,6 +255,7 @@ function positional(argv, valued = []) {
 }
 
 module.exports = {
+  tokenize, STOPWORDS,
   expandHome, vaultDir, paths, config, DEFAULTS, redact, stripInvisible, suspicious, tokensEst, capTokens,
   SECRET_PATTERNS, INJECTION_RES, INVISIBLE_TEST, listTranscripts, readTranscript, parseFrontmatter, fmOf, walk,
   readJsonl, appendJsonl, logAccess, openLoops, wikiPages, words, jaccard, overlap, today, norm, slug, flag, opt, positional,

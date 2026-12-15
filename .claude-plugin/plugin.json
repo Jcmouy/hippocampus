@@ -1,0 +1,20 @@
+{
+  "name": "hippocampus",
+  "displayName": "Hippocampus",
+  "version": "0.2.0",
+  "description": "Persistent, self-consolidating memory for Claude Code: a plain-Markdown vault, a tiny always-loaded cue, learning after each session with human review.",
+  "author": { "name": "Jcmouy", "url": "https://github.com/Jcmouy" },
+  "homepage": "https://github.com/Jcmouy/hippocampus",
+  "repository": "https://github.com/Jcmouy/hippocampus",
+  "license": "MIT",
+  "keywords": ["memory", "knowledge-base", "second-brain", "wiki", "agent-memory"],
+  "skills": ["./skill/"],
+  "userConfig": {
+    "vault": {
+      "type": "string",
+      "title": "Vault folder",
+      "description": "Folder of your memory vault. Leave empty for ~/brain. Create it once with: /hippocampus:brain set up my vault",
+      "default": ""
+    }
+  }
+}

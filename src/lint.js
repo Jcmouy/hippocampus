@@ -1,6 +1,8 @@
 // Deterministic structural lint for the vault (no LLM, no dependencies). Exit 1 on any ERROR; warnings never fail.
 // Semantic checks (contradictions, stale claims, missing concepts) are done by Claude via "/brain lint".
-// Usage: hippo lint [--quiet] [--report]   (--report also writes .lint-report.txt for the session-start cue)
+// Usage: hippo lint [--quiet] [--report] [--fix-links]
+//   --report     also writes .lint-report.txt for the session-start cue
+//   --fix-links  rewrites a broken [[link]] to the one existing page whose name is clearly closest (git shows the change)
 "use strict";
 const fs = require("fs");
 const path = require("path");
@@ -11,11 +13,33 @@ const STATUSES = new Set(["draft", "verified", "disputed", "stale"]);
 const NEEDS_SOURCES = new Set(["source", "entity", "concept", "comparison", "synthesis"]);
 const LOG_OPS = "ingest|query|lint|capture|decision|refactor|init|archive";
 const LINK_RE = /\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]/g;
+/** Edit distance, capped: enough to catch typos and renamed pages like [[cortx-memory]] -> [[cortex-memory]]. */
+function distance(a, b) {
+  if (Math.abs(a.length - b.length) > 4) return 99;
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[b.length];
+}
+/** The single clearly-closest page name, or "" when none is close or two are equally close. */
+function closestName(link, names) {
+  const target = L.slug(link) || link.toLowerCase();
+  const limit = Math.max(2, Math.floor(target.length / 5));
+  let best = "", bestD = 99, tie = false;
+  for (const n of names) {
+    const d = n === target ? 0 : distance(target, n);
+    if (d < bestD) { best = n; bestD = d; tie = false; } else if (d === bestD) tie = true;
+  }
+  return bestD <= limit && !tie ? best : "";
+}
 const stripCode = (s) => s.replace(/```[\s\S]*?```/g, "").replace(/`[^`\n]*`/g, "");
 
 function lint(P) {
   const cfg = L.config(P);
-  const errors = [], warnings = [];
+  const errors = [], warnings = [], fixes = [];
   const rel = (f) => path.relative(P.vault, f).replace(/\\/g, "/");
   const err = (f, m) => errors.push(`ERROR  ${rel(f)}: ${m}`);
   const warn = (f, m) => warnings.push(`WARN   ${rel(f)}: ${m}`);
@@ -56,7 +80,11 @@ function lint(P) {
     if (fm.type === "concept" && !/^##\s+Counter-arguments/im.test(body)) warn(f, "concept page lacks a '## Counter-arguments & gaps' section");
     for (const m of stripCode(body).matchAll(LINK_RE)) {
       const l = m[1].trim();
-      if (!byName.has(l)) err(f, `broken wikilink [[${l}]]`);
+      if (!byName.has(l)) {
+        const near = closestName(l, [...byName.keys()]);
+        err(f, `broken wikilink [[${l}]]${near ? ` (did you mean [[${near}]]? hippo lint --fix-links repairs it)` : ""}`);
+        if (near) fixes.push({ file: f, from: l, to: near });
+      }
       else if (l !== path.basename(f, ".md")) inbound.set(l, inbound.get(l) + 1);
     }
   }
@@ -102,12 +130,27 @@ function lint(P) {
       for (const kw of m[3].split(";").map((s) => s.trim().toLowerCase()).filter(Boolean)) if (!body.includes(kw)) err(gfile, `golden regression: '${m[2]}' no longer contains '${kw}' (${m[1].slice(0, 50)})`);
     }
   }
-  return { pages: pages.length, errors, warnings, golden };
+  return { pages: pages.length, errors, warnings, golden, fixes };
+}
+
+/** Applies the unambiguous link repairs found by lint(). Only touches the [[link]] text itself. */
+function fixLinks(P, fixes) {
+  const byFile = new Map();
+  for (const x of fixes) (byFile.get(x.file) || byFile.set(x.file, []).get(x.file)).push(x);
+  for (const [file, list] of byFile) {
+    let t = fs.readFileSync(file, "utf8");
+    const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    for (const { from, to } of list) t = t.replace(new RegExp(`\\[\\[\\s*${esc(from)}\\s*(?=[\\]|#])`, "g"), `[[${to}`);
+    fs.writeFileSync(file, t);
+    for (const { from, to } of list) console.log(`fixed ${path.relative(P.vault, file).replace(/\\/g, "/")}: [[${from}]] -> [[${to}]]`);
+  }
+  return fixes.length;
 }
 
 function run(argv) {
   const P = L.paths(L.vaultDir(argv));
-  const r = lint(P);
+  let r = lint(P);
+  if (L.flag(argv, "--fix-links") && r.fixes.length) { fixLinks(P, r.fixes); r = lint(P); }
   const lines = [...r.errors, ...r.warnings];
   const summary = `lint: ${r.pages} pages, ${r.errors.length} error(s), ${r.warnings.length} warning(s)` + (r.golden ? ` [golden: ${r.golden}]` : "");
   if (L.flag(argv, "--report")) fs.writeFileSync(P.lintReport, [...lines, summary].join("\n") + "\n");
@@ -115,5 +158,5 @@ function run(argv) {
   console.log(summary);
   process.exitCode = r.errors.length ? 1 : 0;
 }
-module.exports = { lint, run };
+module.exports = { lint, run, closestName, fixLinks };
 if (require.main === module) run(process.argv.slice(2));

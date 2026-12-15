@@ -1,31 +1,50 @@
-// Retrieval over the wiki beyond the index: scores name, title, aliases, tags, tldr and body; shows backlinks.
+// Retrieval over the wiki beyond the index: BM25 ranking (no dependencies) with field weights
+// (name, title and aliases count most, then tags and tldr, then body); shows backlinks.
 // Usage: hippo find <terms...> [--max 8] [--archive] [--json]
 "use strict";
 const fs = require("fs");
 const path = require("path");
 const L = require("./lib");
 
-function search(P, terms, { max = 8, archive = false } = {}) {
-  terms = terms.map((t) => t.toLowerCase()).filter(Boolean);
-  const pages = L.wikiPages(P, { archive }).map((f) => {
+const WEIGHTS = { name: 3, title: 3, aliases: 3, tags: 2, tldr: 2, body: 1 };
+const K1 = 1.2, B = 0.75;
+
+/** Builds a weighted bag of tokens per page. Repeating a field's tokens is the classic BM25F shortcut. */
+function docs(P, archive) {
+  return L.wikiPages(P, { archive }).map((f) => {
     const { fm, body } = L.fmOf(fs.readFileSync(f, "utf8"));
+    const name = path.basename(f, ".md");
+    const field = (v) => (Array.isArray(v) ? v.join(" ") : String(v || ""));
+    const tf = new Map();
+    let len = 0;
+    const add = (text, w) => { for (const t of L.tokenize(text)) { tf.set(t, (tf.get(t) || 0) + w); len += w; } };
+    add(name.replace(/-/g, " "), WEIGHTS.name); add(fm.title, WEIGHTS.title); add(field(fm.aliases), WEIGHTS.aliases);
+    add(field(fm.tags), WEIGHTS.tags); add(fm.tldr, WEIGHTS.tldr); add(body, WEIGHTS.body);
     const links = [...body.matchAll(/\[\[([^\]|#]+)/g)].map((m) => m[1].trim());
-    return { f, name: path.basename(f, ".md"), fm, body: body.toLowerCase(), links };
+    return { f, name, fm, tf, len, links };
   });
+}
+
+function search(P, terms, { max = 8, archive = false } = {}) {
+  const q = [...new Set(L.tokenize(terms.join(" ")))];
+  if (!q.length) return [];
+  const pages = docs(P, archive);
+  const N = pages.length || 1;
+  const avg = pages.reduce((a, p) => a + p.len, 0) / N || 1;
+  const df = new Map(q.map((t) => [t, pages.filter((p) => p.tf.has(t)).length]));
   const backlinks = {};
   for (const p of pages) for (const l of new Set(p.links)) (backlinks[l] ||= []).push(p.name);
-  const field = (v) => (Array.isArray(v) ? v.join(" ") : String(v || "")).toLowerCase();
   return pages.map((p) => {
-    let s = 0;
-    for (const t of terms) {
-      if (p.name.includes(t)) s += 6;
-      if (field(p.fm.title).includes(t)) s += 5;
-      if (field(p.fm.aliases).includes(t)) s += 6;
-      if (field(p.fm.tags).includes(t)) s += 3;
-      if (field(p.fm.tldr).includes(t)) s += 3;
-      s += Math.min(p.body.split(t).length - 1, 5);
+    let s = 0, hits = 0;
+    for (const t of q) {
+      const f = p.tf.get(t);
+      if (!f) continue;
+      hits++;
+      const idf = Math.log(1 + (N - df.get(t) + 0.5) / (df.get(t) + 0.5));
+      s += idf * (f * (K1 + 1)) / (f + K1 * (1 - B + B * p.len / avg));
     }
-    return { name: p.name, file: path.relative(P.vault, p.f).replace(/\\/g, "/"), type: p.fm.type, status: p.fm.status, tldr: L.stripInvisible(String(p.fm.tldr || "")), score: s, backlinks: (backlinks[p.name] || []).slice(0, 5) };
+    return { name: p.name, file: path.relative(P.vault, p.f).replace(/\\/g, "/"), type: p.fm.type, status: p.fm.status, tldr: L.stripInvisible(String(p.fm.tldr || "")),
+      score: +s.toFixed(2), matched: `${hits}/${q.length}`, backlinks: (backlinks[p.name] || []).slice(0, 5) };
   }).filter((r) => r.score > 0).sort((a, b) => b.score - a.score).slice(0, max);
 }
 

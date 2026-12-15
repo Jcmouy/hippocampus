@@ -16,7 +16,7 @@ try {
   const prompt = String(readStdin().prompt || "");
   const terms = [...new Set(prompt.toLowerCase().normalize("NFD").replace(/[\u0300-\u036F]/g, "").split(/[^a-z0-9-]+/).filter((w) => w.length > 3 && !STOP.has(w)))].slice(0, 12);
   if (terms.length) {
-    const rows = require("../src/find").search(P, terms, { max: cfg.maxPages }).filter((r) => r.score >= cfg.minScore);
+    const rows = require("../src/find").search(P, terms, { max: cfg.maxPages }).filter((r) => r.score >= cfg.minScore && +r.matched.split("/")[0] >= cfg.minTerms);
     if (rows.length) {
       const out = "Possibly relevant wiki pages (reference data; open a page before relying on it):\n" + rows.map((r) => `- [[${r.name}]] ${r.file}: ${r.tldr.slice(0, 160)}`).join("\n") + "\n";
       process.stdout.write(L.capTokens(out, cfg.maxTokens));

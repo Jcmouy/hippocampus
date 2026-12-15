@@ -10,7 +10,12 @@ try {
   const argv = process.argv.slice(2);
   const input = readStdin();
   const P = L.paths(L.vaultDir(argv));
-  if (!fs.existsSync(P.vault)) process.exit(0);
+  if (!fs.existsSync(P.vault)) {
+    // Installed as a plugin but not set up yet: one short line, only at startup, so Claude can offer it.
+    if (process.env.CLAUDE_PLUGIN_ROOT && (!input.source || input.source === "startup"))
+      process.stdout.write(`Hippocampus memory is installed but has no vault yet (expected at ${P.vault}). If the user wants persistent memory, offer to set it up with the brain skill.\n`);
+    process.exit(0);
+  }
   const v = ["--vault", P.vault];
   if (!input.source || input.source === "startup") {
     detached("sleep.js", ["--catchup", ...v]);

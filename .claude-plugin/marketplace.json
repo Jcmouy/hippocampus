@@ -1,0 +1,14 @@
+{
+  "name": "hippocampus",
+  "description": "Hippocampus: persistent, self-consolidating memory for Claude Code.",
+  "owner": { "name": "Jcmouy", "url": "https://github.com/Jcmouy" },
+  "plugins": [
+    {
+      "name": "hippocampus",
+      "source": "./",
+      "description": "Persistent memory for Claude Code that learns across sessions without costing many tokens.",
+      "category": "productivity",
+      "tags": ["memory", "knowledge-base", "wiki"]
+    }
+  ]
+}

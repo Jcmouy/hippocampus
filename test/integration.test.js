@@ -46,7 +46,7 @@ test("prompt hint is silent by default and helpful when enabled", () => {
   const input = JSON.stringify({ prompt: "how does this vault store episodes and the memory model?" });
   const off = node([path.join(ROOT, "hooks/prompt-hint.js"), "--vault", v], { input });
   assert.strictEqual(off.stdout, "");
-  fs.writeFileSync(path.join(v, ".hippocampus.json"), JSON.stringify({ promptHint: { enabled: true, minScore: 5 } }));
+  fs.writeFileSync(path.join(v, ".hippocampus.json"), JSON.stringify({ promptHint: { enabled: true, minScore: 1.5 } }));
   const on = node([path.join(ROOT, "hooks/prompt-hint.js"), "--vault", v], { input });
   assert.match(on.stdout, /how-this-vault-works/);
 });

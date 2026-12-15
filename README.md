@@ -14,12 +14,13 @@ Claude starts every session with a blank context. Hippocampus gives it a long-te
 | Procedural | how you like to work | your `CLAUDE.md`, rules and skills (changed only with your approval) |
 | Working | the current conversation | the context window (protected during `/compact`) |
 
-Like the brain's hippocampus, it **consolidates during "sleep"**: when a session ends, a small model reads a redacted copy of it and writes a short episode plus *candidate* lessons, to-dos and page proposals into a quarantine. You review them (`/brain inbox`) and only what you accept becomes knowledge.
+Like the brain's hippocampus, it **consolidates during "sleep"**: when a session ends, a small model reads a redacted copy of it and writes a short episode plus *candidate* lessons, to-dos and page proposals into a quarantine. It also **reviews what you already know**: the few wiki pages closest to the session are checked against it, and any page the session contradicts becomes a *correction* candidate. You review them (`/brain inbox`) and only what you accept becomes knowledge.
 
 ## Why it is cheap
 - **Only a tiny cue is loaded automatically** (open loops, your last session in this project, pending reviews): about 100-300 tokens, hard-capped. The wiki is read on demand, one-line summary (`tldr`) first.
 - **Consolidation runs once per session, on the smallest model, with caps** (default $0.15 per run, $0.50 and 12 runs per day). Sessions with fewer than 3 prompts are skipped.
 - **Deduplication is deterministic** (word overlap against existing pages and loops), so no tokens are spent on it.
+- **Search is built in and costs no tokens**: `hippo find` ranks pages with BM25 (field-weighted, accent- and plural-tolerant), so Claude opens one or two pages instead of reading many.
 - **`/compact` keeps what matters**: a PreCompact hook tells the summarizer to keep decisions, corrections and open loops.
 - `hippo metrics` shows the real cost of all of this, so you can check rather than trust.
 
@@ -36,6 +37,13 @@ Memory that is loaded into every session is an attack surface (a poisoned note b
 - Windows, macOS and Linux. Git is recommended (versioning and the pre-commit hook).
 
 ## Quick start
+**As a Claude Code plugin (recommended).** Inside Claude Code:
+```
+/plugin install hippocampus --marketplace Jcmouy/hippocampus
+```
+On older versions use two steps: `/plugin marketplace add Jcmouy/hippocampus`, then `/plugin install hippocampus@hippocampus`. Restart Claude Code and say "set up my memory vault": the `brain` skill creates the vault (default `~/brain`). To keep it elsewhere, set the plugin's **Vault folder** option in `/config`. With the plugin the skill is `/hippocampus:brain`; updates come with `/plugin update`.
+
+**Manual install** (no plugin system, or to hack on the code):
 ```bash
 git clone https://github.com/Jcmouy/hippocampus.git
 cd hippocampus
@@ -43,7 +51,7 @@ node bin/hippo.js init ~/brain          # creates your vault (a separate, privat
 node bin/hippo.js install --vault ~/brain
 node bin/hippo.js doctor --vault ~/brain
 ```
-On Windows (PowerShell) use `$HOME\brain` instead of `~/brain`. Restart Claude Code. Optional: `npm link` inside the repo gives you a `hippo` command.
+On Windows (PowerShell) use `$HOME\brain` instead of `~/brain`. Restart Claude Code. Optional: `npm link` inside the repo gives you a `hippo` command. Use one install method, not both (`hippo doctor` warns if both are active).
 
 Then, in any Claude Code session:
 - `/brain query how did we deploy the API?`
@@ -77,30 +85,30 @@ The MCP server is **read-only**: `memory_find`, `memory_read_page`, `memory_reca
 | `hippo init [dir]` | create a vault from the template (never overwrites) |
 | `hippo install` / `uninstall` | wire / unwire hooks and the `/brain` skill |
 | `hippo doctor` | check the installation |
-| `hippo find <terms>` | search the wiki (name, aliases, tags, tldr, body) |
+| `hippo find <terms>` | BM25 search over the wiki (name, title, aliases, tags, tldr, body) |
 | `hippo recall <terms> [--repo path]` | search episodes, past transcripts and git history |
 | `hippo candidates list\|show\|accept\|reject\|stats` | the review queue |
-| `hippo lint [--report]` | structure, links, index budget, secrets, hidden text, golden questions |
+| `hippo lint [--report] [--fix-links]` | structure, links (with "did you mean" repair), index budget, secrets, hidden text, golden questions |
 | `hippo decay [--apply\|--restore page]` | what to re-verify or archive |
 | `hippo metrics` | is it learning, is it used, what does it cost |
 | `hippo sleep --catchup [--dry-run]` | consolidate finished sessions now |
 | `hippo scan [dir]` | secret / hidden-text scan of any folder |
 | `hippo mcp` | read-only MCP server |
 
-All commands take `--vault <dir>` (default: `HIPPO_HOME`, else `~/brain`).
+All commands take `--vault <dir>` (default: `HIPPO_HOME`, then the plugin's Vault folder option, else `~/brain`).
 
 ## Configuration
 Optional `<vault>/.hippocampus.json` (every key is optional):
 ```json
 {
   "cue": { "maxTokens": 400, "loops": 5 },
-  "sleep": { "enabled": true, "model": "haiku", "runBudgetUsd": 0.15, "maxUsdPerDay": 0.5, "maxRunsPerDay": 12, "minUserTurns": 3 },
-  "promptHint": { "enabled": false, "maxTokens": 120, "minScore": 8, "maxPages": 2 },
+  "sleep": { "enabled": true, "model": "haiku", "runBudgetUsd": 0.15, "maxUsdPerDay": 0.5, "maxRunsPerDay": 12, "minUserTurns": 3, "reviewPages": 3, "reviewChars": 1200 },
+  "promptHint": { "enabled": false, "maxTokens": 120, "minScore": 1.5, "minTerms": 2, "maxPages": 2 },
   "decay": { "unusedDays": 90, "draftDays": 30, "verifiedDays": 180 },
   "index": { "maxTokens": 8000 }
 }
 ```
-The sleep job calls `claude -p`, so it uses whatever account your Claude Code uses (subscription usage or API credit). Set `"sleep": { "enabled": false }` to turn learning off.
+`reviewPages` is how many related wiki pages sleep checks against each session (0 turns the review off); `reviewChars` caps how much of each page it sees, which keeps the extra cost to a few hundred tokens. The sleep job calls `claude -p`, so it uses whatever account your Claude Code uses (subscription usage or API credit). Set `"sleep": { "enabled": false }` to turn learning off.
 
 Weekly lint without a session: on Windows run `scripts/install-weekly-lint.ps1`; on macOS/Linux add a cron line such as `0 9 * * 1 node /path/to/hippocampus/bin/hippo.js lint --report --quiet --vault ~/brain`. The session-start hook also refreshes a report older than 7 days.
 
@@ -108,7 +116,7 @@ Weekly lint without a session: on Windows run `scripts/install-weekly-lint.ps1`;
 1. **Start:** the SessionStart hook prints the cue and, in the background, consolidates any session that was missed.
 2. **Work:** Claude reads the vault only when needed (`/brain`, `hippo find`). Optional prompt hints point to relevant pages.
 3. **Compact:** the PreCompact hook keeps decisions, corrections and loops in the summary.
-4. **End:** the SessionEnd hook starts `sleep` in the background (it returns in milliseconds).
+4. **End:** the SessionEnd hook starts `sleep` in the background (it returns in milliseconds). Sleep also checks the closest wiki pages against the session and flags contradictions.
 5. **Later:** you review candidates; accepted ones become pages, lessons or loops. `metrics` tracks the acceptance rate, and only after 20+ reviews at ≥80% is it worth considering more autonomy.
 
 ## Credits

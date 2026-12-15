@@ -15,10 +15,10 @@
 4. If the vault cannot answer, say so and suggest what to ingest. Do not invent.
 
 ## Review candidates
-`candidates list`, then `candidates show <id>` as needed. For each: accept (as which page, lesson or loop), reject (duplicate, trivial, wrong) or edit, with a reason. A candidate marked `possible duplicate of [[x]]` usually means: update page x instead. After the user decides, draft the page or loop with them, record it (`candidates accept <id> --page <name>` or `reject <id> --note ...`), lint, show the diff.
+`candidates list`, then `candidates show <id>` as needed. For each: accept (as which page, lesson or loop), reject (duplicate, trivial, wrong) or edit, with a reason. A candidate marked `possible duplicate of [[x]]` usually means: update page x instead. A `[correction]` candidate says a session contradicted page x: check the current state (code, docs, site) first; if the session is right, update the page (bump `updated:`), if both can be true add a `## Contradictions` note and set `status: disputed`, and if the page is right, reject the candidate. After the user decides, draft the page or loop with them, record it (`candidates accept <id> --page <name>` or `reject <id> --note ...`), lint, show the diff.
 
 ## Lint
-1. `lint` and fix structural errors.
+1. `lint` and fix structural errors. A broken link with a "did you mean" hint can be repaired with `lint --fix-links` (show the diff).
 2. Semantic pass, as a read-only report first: contradictions, claims superseded by newer sources, expired `valid_until`, concepts mentioned on 3+ pages without their own page, weak provenance, drafts older than 30 days, gaps worth a web search, next questions.
 3. Present findings ranked by importance; apply fixes only after approval; log as `lint | ...`.
 

@@ -14,10 +14,17 @@ function run(argv) {
   let settings = {};
   try { settings = JSON.parse(fs.readFileSync(path.join(P.claudeHome, "settings.json"), "utf8")); } catch {}
   const hooks = JSON.stringify(settings.hooks || {});
-  for (const h of ["session-start.js", "session-end.js", "pre-compact.js"]) ok(hooks.includes(h), `hook ${h} registered`, "hippo install");
-  const m = hooks.match(/"--vault","([^"]+)"|--vault \\"([^\\"]+)\\"/);
-  if (m) ok(path.resolve(JSON.parse(`"${m[1] || m[2]}"`)) === P.vault, `hooks point at this vault`, "re-run hippo install with the right --vault");
-  ok(fs.existsSync(path.join(P.claudeHome, "skills", "brain", "SKILL.md")), "skill /brain installed", "hippo install");
+  const plugin = Object.entries(settings.enabledPlugins || {}).some(([k, v]) => /^hippocampus@/.test(k) && v) || !!process.env.CLAUDE_PLUGIN_ROOT;
+  const manual = ["session-start.js", "session-end.js", "pre-compact.js"].some((h) => hooks.includes(h));
+  if (plugin) {
+    console.log("ok   installed as a Claude Code plugin (hooks and the brain skill come from the plugin)");
+    ok(!manual, "no duplicate manual install", "hooks were also added by hippo install: run hippo uninstall so they don't run twice");
+  } else {
+    for (const h of ["session-start.js", "session-end.js", "pre-compact.js"]) ok(hooks.includes(h), `hook ${h} registered`, "install the plugin (see README) or run hippo install");
+    const m = hooks.match(/"--vault","([^"]+)"|--vault \\"([^\\"]+)\\"/);
+    if (m) ok(path.resolve(JSON.parse(`"${m[1] || m[2]}"`)) === P.vault, `hooks point at this vault`, "re-run hippo install with the right --vault");
+    ok(fs.existsSync(path.join(P.claudeHome, "skills", "brain", "SKILL.md")), "skill /brain installed", "hippo install");
+  }
   const claude = cp.spawnSync(process.platform === "win32" ? "claude.exe" : "claude", ["--version"], { encoding: "utf8" });
   ok(claude.status === 0 || !!process.env.CLAUDE_BIN, `claude CLI reachable for the sleep job${claude.stdout ? " (" + claude.stdout.trim() + ")" : ""}`, "put claude on PATH or set CLAUDE_BIN");
   if (fs.existsSync(P.wiki)) {
