@@ -26,5 +26,10 @@ if (!cmd || cmd === "help" || cmd === "--help" || !COMMANDS[cmd]) {
   console.log(`hippo <command> [--vault dir]\n\n${Object.entries(COMMANDS).map(([k, v]) => `  ${k.padEnd(11)} ${v}`).join("\n")}`);
   process.exit(cmd && cmd !== "help" && cmd !== "--help" ? 2 : 0);
 }
-if (cmd === "uninstall") require("../src/install").run(rest, { uninstall: true });
-else require(`../src/${cmd}`).run(rest);
+try {
+  if (cmd === "uninstall") require("../src/install").run(rest, { uninstall: true });
+  else require(`../src/${cmd}`).run(rest);
+} catch (e) {
+  if (/^--vault needs/.test(e.message)) { console.error(e.message); process.exit(2); }
+  throw e;
+}

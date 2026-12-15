@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.1
+Fixes and small improvements from a full review. No new model calls.
+- **Sleep never spends without counting it.** Every model call now counts toward the daily caps as soon as it returns, including calls that failed, timed out or answered with something unreadable (when claude reports no cost, the whole run budget is assumed). A session that fails twice is not retried until it grows, or until you pass `--force`. Before, such a session could be retried at every session start without counting toward the cap. `hippo bench --live` counts failed calls the same way.
+- **Windows with an npm install of Claude Code.** Sleep and bench now quote arguments when they start `claude.cmd` through the shell, so `--tools ""` is no longer lost; they also look in npm's global folder. An explicit `CLAUDE_BIN` is always used as given.
+- **`hippo doctor` checks the same claude that sleep runs**, started the same way, and shows its path.
+- **Known errors are checked for secrets and instructions.** `hippo lint` scans `known-errors.md`, and a line that looks like a secret or an instruction is never shown to Claude (`hippo errors check` lists it).
+- **MCP:** new `memory_known_errors` tool, and `memory_open_loops` takes an optional `context` to show which triggered reminders apply.
+- Smaller fixes: an imported or proposed line that starts with `###` can no longer fake a candidate header; the once-per-session reminder file is written atomically; uninstall only removes hooks that run our own scripts (not any hook mentioning the word "hippocampus"); `--max` or `--vault` with no value no longer swallows the next flag; inline lists such as `triggers: ["a, b", c]` keep commas inside quotes; the edit reminder also fires before `NotebookEdit`.
+- CI tests Node 20 and 22 on Linux, Windows and macOS, plus Node 18 on Linux.
+
 ## 0.4.0
 Memory that speaks up at the right moment. All of it is local code: no model calls, each item at most once per session, and no hook ever blocks a tool.
 - **Reminder before repeating a mistake.** New PreToolUse hook: before a shell command, a lesson whose `triggers:` appear in it, or that matches it strongly, is named with its tldr (`guard` settings).

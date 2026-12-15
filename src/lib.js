@@ -9,6 +9,7 @@ const expandHome = (p) => (p && p.startsWith("~") ? path.join(os.homedir(), p.sl
 /** Vault location: --vault <dir>, then HIPPO_HOME, then the plugin's "vault" option, then ~/brain. */
 function vaultDir(argv = process.argv) {
   const i = argv.indexOf("--vault");
+  if (i > -1 && (argv[i + 1] === undefined || argv[i + 1].startsWith("--"))) throw new Error("--vault needs a folder, for example --vault ~/brain");
   const v = (i > -1 && argv[i + 1]) || process.env.HIPPO_HOME || process.env.CLAUDE_PLUGIN_OPTION_VAULT || path.join(os.homedir(), "brain");
   return path.resolve(expandHome(v));
 }
@@ -180,6 +181,16 @@ function readTranscript(file) {
 }
 
 // ---- small utilities ----
+/** Splits an inline YAML list on commas, keeping commas inside quotes: ["a, b", c] -> ["a, b", "c"]. */
+function splitList(s) {
+  const out = [];
+  for (const m of s.matchAll(/\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^']|'')*)'|([^,]*?))\s*(?:,|$)/g)) {
+    const val = m[1] !== undefined ? m[1].replace(/\\(.)/g, "$1") : m[2] !== undefined ? m[2].replace(/''/g, "'") : (m[3] || "").trim();
+    if (val) out.push(val);
+    if (m.index + m[0].length >= s.length) break;
+  }
+  return out;
+}
 function parseFrontmatter(text) {
   const m = String(text).match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?/);
   if (!m) return null;
@@ -190,7 +201,7 @@ function parseFrontmatter(text) {
     if (kv) {
       key = kv[1];
       const v = kv[2].trim();
-      if (v.startsWith("[") && v.endsWith("]")) fm[key] = v.slice(1, -1).split(",").map((s) => s.trim().replace(/^["']|["']$/g, "")).filter(Boolean);
+      if (v.startsWith("[") && v.endsWith("]")) fm[key] = splitList(v.slice(1, -1));
       else if (v === "") fm[key] = [];
       else fm[key] = v.replace(/^["']|["']$/g, "");
     } else if (key && /^\s*-\s+/.test(line) && Array.isArray(fm[key])) {
@@ -272,12 +283,13 @@ const today = () => new Date().toISOString().slice(0, 10);
 const norm = (p) => String(p || "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
 const slug = (s) => String(s).normalize("NFD").replace(/[\u0300-\u036F]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
 const flag = (argv, n) => argv.includes(n);
-const opt = (argv, n, d = "") => { const i = argv.indexOf(n); return i > -1 && argv[i + 1] !== undefined ? argv[i + 1] : d; };
+/** Value of --name, or d when the flag is missing or has no value (the next word is another --flag). */
+const opt = (argv, n, d = "") => { const i = argv.indexOf(n); return i > -1 && argv[i + 1] !== undefined && !argv[i + 1].startsWith("--") ? argv[i + 1] : d; };
 /** Positional args, skipping --flags and their values. */
 function positional(argv, valued = []) {
   const out = [];
   for (let i = 0; i < argv.length; i++) {
-    if (argv[i].startsWith("--")) { if (valued.includes(argv[i]) || argv[i] === "--vault") i++; continue; }
+    if (argv[i].startsWith("--")) { if ((valued.includes(argv[i]) || argv[i] === "--vault") && argv[i + 1] !== undefined && !argv[i + 1].startsWith("--")) i++; continue; }
     out.push(argv[i]);
   }
   return out;
@@ -301,6 +313,12 @@ function triggerMatches(trigger, haystack) {
 function triggeredLoops(P, text) {
   return openLoops(P).filter((l) => loopTriggers(l).some((t) => triggerMatches(t, text))).map((l) => ({ line: l, text: loopText(l) }));
 }
+/** Write via a temp file and rename, so a parallel hook never reads half a file (best effort, never throws). */
+function writeAtomic(file, text) {
+  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+  try { fs.writeFileSync(tmp, text); fs.renameSync(tmp, file); }
+  catch { try { fs.unlinkSync(tmp); } catch {} try { fs.writeFileSync(file, text); } catch {} }
+}
 /** Hooks remind once per session per item: true the first time a key is seen in a session. */
 function seenOnce(P, session, key) {
   if (!session) return true;
@@ -311,7 +329,7 @@ function seenOnce(P, session, key) {
   e.keys.push(key); e.ts = Date.now();
   s[session] = e;
   const keep = Object.entries(s).sort((a, b) => b[1].ts - a[1].ts).slice(0, 30);
-  try { fs.writeFileSync(P.hookSeen, JSON.stringify(Object.fromEntries(keep))); } catch {}
+  writeAtomic(P.hookSeen, JSON.stringify(Object.fromEntries(keep)));
   return true;
 }
 /** Hook output that adds context without blocking (PreToolUse, PostToolUse, PostToolUseFailure). */
@@ -321,5 +339,5 @@ module.exports = {
   tokenize, STOPWORDS, stripPrivate, readStrength, writeStrength, reinforce,
   expandHome, vaultDir, paths, config, DEFAULTS, redact, stripInvisible, suspicious, tokensEst, capTokens,
   SECRET_PATTERNS, INJECTION_RES, INVISIBLE_TEST, listTranscripts, readTranscript, parseFrontmatter, fmOf, walk,
-  readJsonl, appendJsonl, logAccess, openLoops, wikiPages, loopTriggers, loopText, triggerMatches, triggeredLoops, seenOnce, hookContext, words, jaccard, overlap, today, norm, slug, flag, opt, positional,
+  readJsonl, appendJsonl, logAccess, openLoops, wikiPages, loopTriggers, loopText, triggerMatches, triggeredLoops, seenOnce, writeAtomic, hookContext, words, jaccard, overlap, today, norm, slug, flag, opt, positional,
 };

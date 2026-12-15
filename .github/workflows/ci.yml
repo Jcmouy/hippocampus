@@ -7,7 +7,10 @@ jobs:
     strategy:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
-        node: [18, 22]
+        node: [20, 22]
+        include:
+          - os: ubuntu-latest   # Node 18 is past end of life; one job keeps the "Node 18+" promise honest
+            node: 18
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4

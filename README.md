@@ -18,7 +18,7 @@ Like the brain's hippocampus, it **consolidates during "sleep"**: when a session
 
 ## Why it is cheap
 - **Only a tiny cue is loaded automatically** (open loops, your last session in this project, pending reviews): about 100-300 tokens, hard-capped. The wiki is read on demand, one-line summary (`tldr`) first.
-- **Consolidation runs once per session, on the smallest model, with caps** (default $0.15 per run, $0.50 and 12 runs per day). Sessions with fewer than 3 prompts are skipped.
+- **Consolidation runs once per session, on the smallest model, with caps** (default $0.15 per run, $0.50 and 12 runs per day). Sessions with fewer than 3 prompts are skipped. Every model call counts toward the caps, even one whose answer was unusable, and a session that fails twice is not retried until it grows (or you pass `--force`).
 - **Deduplication is deterministic** (word overlap against existing pages and loops), so no tokens are spent on it.
 - **Search is built in and costs no tokens**: `hippo find` ranks pages with BM25 (field-weighted, accent- and plural-tolerant), so Claude opens one or two pages instead of reading many.
 - **`/compact` keeps what matters**: a PreCompact hook tells the summarizer to keep decisions, corrections and open loops.
@@ -91,7 +91,7 @@ Your vault is yours: keep it in a **private** git repository. This repository ho
 ```bash
 claude mcp add hippocampus -- node /path/to/hippocampus/bin/hippo.js mcp --vault ~/brain
 ```
-The MCP server is **read-only**: `memory_find`, `memory_read_page`, `memory_recall`, `memory_open_loops`.
+The MCP server is **read-only**: `memory_find`, `memory_read_page`, `memory_recall`, `memory_open_loops` (pass `context`, such as a project folder or command, to see which triggered reminders apply) and `memory_known_errors` (pass an error message to get the fix that worked before).
 
 ## Commands
 | Command | What it does |
@@ -130,7 +130,7 @@ Optional `<vault>/.hippocampus.json` (every key is optional):
   "size": { "maxWikiToRaw": 1.0, "minWikiTokens": 20000, "maxPageTokens": 3000 }
 }
 ```
-`reviewPages` is how many related wiki pages sleep checks against each session (0 turns the review off); `reviewChars` caps how much of each page it sees, which keeps the extra cost to a few hundred tokens. The sleep job calls `claude -p`, so it uses whatever account your Claude Code uses (subscription usage or API credit). Set `"sleep": { "enabled": false }` to turn learning off.
+`reviewPages` is how many related wiki pages sleep checks against each session (0 turns the review off); `reviewChars` caps how much of each page it sees, which keeps the extra cost to a few hundred tokens. The sleep job calls `claude -p`, so it uses whatever account your Claude Code uses (subscription usage or API credit). It looks for `claude` in `CLAUDE_BIN`, then the native install (`~/.local/bin`), then npm's global folder on Windows, then your PATH; `hippo doctor` checks that same one. Set `"sleep": { "enabled": false }` to turn learning off.
 
 `guard` controls the reminder before a command (a lesson's `triggers:` always count; otherwise the match must reach `minScore` with `minTerms` words). `knownErrors.minCoverage` is the share of an error's words that must appear in the output. Triggered reminders (`@when:`) are always on, because you wrote them; page and past-session hints need `promptHint.enabled`.
 

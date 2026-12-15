@@ -72,7 +72,7 @@ function live(P, m, max) {
         const a = sleep.runModel(P, cfg, ask(ctx));
         res[k] = { ok: has(a.text, r.keywords), tokensIn: a.tokensIn, tokensOut: a.tokensOut, cost: a.cost };
         day.usd += a.cost; day.runs++;
-      } catch (e) { res[k] = { error: e.message.slice(0, 120) }; }
+      } catch (e) { res[k] = { error: e.message.slice(0, 120) }; if (e.ran) { day.usd += e.cost || 0; day.runs++; } }
     }
     fs.writeFileSync(stFile, JSON.stringify(s, null, 1));
     out.push({ q: r.q, expect: r.keywords, ...res });

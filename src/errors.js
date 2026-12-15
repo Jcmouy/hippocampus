@@ -31,16 +31,18 @@ function read(P) {
   if (!fs.existsSync(P.knownErrors)) return [];
   return fs.readFileSync(P.knownErrors, "utf8").split(/\r?\n/).map((l, i) => {
     const m = l.match(LINE);
-    return m && { line: i + 1, error: L.stripInvisible(m[1]), fix: L.stripInvisible(m[2]), sig: signature(m[1]) };
+    return m && { line: i + 1, error: L.stripInvisible(m[1]), fix: L.stripInvisible(m[2]), sig: signature(m[1]), unsafe: unsafe(l) };
   }).filter((x) => x && usable(x.sig));
 }
+/** A line that holds a secret or instruction-like text is never shown to Claude (hippo lint and errors check report it). */
+const unsafe = (line) => L.suspicious(line) || L.SECRET_PATTERNS.some(([re]) => re.test(line));
 
 /** Best known error whose signature words (in order-free coverage) appear in the text. */
 function match(P, text, minCoverage = L.config(P).knownErrors.minCoverage) {
   const words = new Set(signature(text));
   if (!words.size) return null;
   let best = null;
-  for (const k of read(P)) {
+  for (const k of read(P).filter((x) => !x.unsafe)) {
     const uniq = [...new Set(k.sig)];
     const cov = uniq.filter((w) => words.has(w)).length / uniq.length;
     if (cov >= minCoverage && (!best || cov > best.coverage || (cov === best.coverage && uniq.length > best.words))) best = { ...k, coverage: +cov.toFixed(2), words: uniq.length };
@@ -68,7 +70,7 @@ function run(argv) {
   if (cmd === "list") {
     const all = read(P);
     console.log(`${all.length} known error(s) in ${P.knownErrors}`);
-    for (const k of all) console.log(`- ${k.error}\n    fix: ${k.fix}`);
+    for (const k of all) console.log(`- ${k.error}\n    fix: ${k.fix}${k.unsafe ? "\n    (never shown to Claude: looks like a secret or an instruction)" : ""}`);
   } else if (cmd === "add") {
     const fix = L.opt(argv, "--fix");
     if (!words.length || !fix) { console.error('usage: hippo errors add "<error text>" --fix "<what fixed it>"'); process.exit(2); }
@@ -80,10 +82,11 @@ function run(argv) {
     console.log(m ? `matches line ${m.line} (coverage ${m.coverage}): ${m.error}\n  fix: ${m.fix}` : "no known error matches");
     process.exitCode = m ? 0 : 1;
   } else if (cmd === "check") {
-    const n = read(P).length;
+    const all = read(P), risky = all.filter((k) => k.unsafe);
     const bad = fs.existsSync(P.knownErrors) ? fs.readFileSync(P.knownErrors, "utf8").split(/\r?\n/).filter((l) => /^- /.test(l) && !LINE.test(l)).length : 0;
-    console.log(`${n} usable line(s)${bad ? `, ${bad} line(s) not in the "- error: ... | fix: ..." form` : ""}`);
-    process.exitCode = bad ? 1 : 0;
+    console.log(`${all.length - risky.length} usable line(s)${bad ? `, ${bad} line(s) not in the "- error: ... | fix: ..." form` : ""}`);
+    for (const k of risky) console.log(`line ${k.line} is never shown to Claude: it looks like a secret or an instruction. Edit or remove it.`);
+    process.exitCode = bad || risky.length ? 1 : 0;
   } else { console.error("usage: hippo errors list | add <error> --fix <fix> | match <text|-> | check"); process.exit(2); }
 }
 module.exports = { signature, read, match, add, run, HEADER };

@@ -15,7 +15,8 @@ function tools() {
     { name: "memory_find", description: "Search the user's curated wiki (titles, aliases, tags, summaries, bodies). Returns page names and one-line summaries. Use before answering questions about the user's projects, decisions or past knowledge.", inputSchema: { type: "object", properties: { query: { type: "string" }, max: { type: "number" } }, required: ["query"] } },
     { name: "memory_read_page", description: "Read one wiki page by its name (as returned by memory_find).", inputSchema: { type: "object", properties: { name: { type: "string" } }, required: ["name"] } },
     { name: "memory_recall", description: "Search session summaries (episodes) for what was worked on or decided about a topic.", inputSchema: { type: "object", properties: { query: { type: "string" } }, required: ["query"] } },
-    { name: "memory_open_loops", description: "List the user's open to-dos and promised follow-ups.", inputSchema: { type: "object", properties: {} } },
+    { name: "memory_open_loops", description: "List the user's open to-dos and promised follow-ups. Some carry a trigger (a project, file or command): pass context (the project folder, file or command at hand) to see which of them apply now.", inputSchema: { type: "object", properties: { context: { type: "string" } } } },
+    { name: "memory_known_errors", description: "Look up an error message among errors the user has already solved, and return the fix that worked. Pass the error text from a failing command.", inputSchema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } },
   ];
 }
 
@@ -40,7 +41,22 @@ function call(P, name, a = {}) {
   }
   if (name === "memory_open_loops") {
     const loops = L.openLoops(P);
-    return loops.length ? loops.map((l) => "- " + L.stripInvisible(L.redact(l))).join("\n") : "No open loops.";
+    if (!loops.length) return "No open loops.";
+    const ctx = String(a.context || "");
+    const show = (l) => L.stripInvisible(L.redact(L.loopText(l)));
+    const due = ctx ? loops.filter((l) => L.loopTriggers(l).some((t) => L.triggerMatches(t, ctx))) : [];
+    const rest = loops.filter((l) => !due.includes(l));
+    return [
+      ...(due.length ? ["Apply now (their trigger matches the context):", ...due.map((l) => "- " + show(l)), ""] : []),
+      ...(due.length ? ["Other open loops:"] : []),
+      ...rest.map((l) => { const t = L.loopTriggers(l); return "- " + show(l) + (t.length ? ` (when: ${t.join(", ")})` : ""); }),
+    ].join("\n").trim();
+  }
+  if (name === "memory_known_errors") {
+    const m = require("./errors").match(P, String(a.text || "").slice(-20000));
+    if (!m) return "No known error matches.";
+    L.logAccess(P, "errors", { line: m.line, via: "mcp" });
+    return `Known error (line ${m.line} of known-errors.md, ${Math.round(m.coverage * 100)}% of its words present): ${m.error}\nFix that worked before: ${m.fix}`;
   }
   throw new Error("unknown tool " + name);
 }

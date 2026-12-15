@@ -18,7 +18,7 @@ Como el hipocampo del cerebro, **consolida mientras "duerme"**: al terminar una 
 
 ## Por qué gasta poco
 - **Solo se carga sola una pista mínima** (pendientes, tu última sesión en este proyecto, revisiones pendientes): entre 100 y 300 tokens, con tope fijo. La wiki se lee cuando hace falta, empezando por el resumen de una línea (`tldr`) de cada página.
-- **La consolidación corre una vez por sesión, con el modelo más chico y con topes** (por defecto USD 0,15 por corrida, USD 0,50 y 12 corridas por día). Las sesiones con menos de 3 mensajes se saltean.
+- **La consolidación corre una vez por sesión, con el modelo más chico y con topes** (por defecto USD 0,15 por corrida, USD 0,50 y 12 corridas por día). Las sesiones con menos de 3 mensajes se saltean. Toda llamada al modelo cuenta para los topes, aunque su respuesta no sirva, y una sesión que falla dos veces no se reintenta hasta que crezca (o le pases `--force`).
 - **La deduplicación es determinista** (superposición de palabras contra páginas y pendientes existentes): no gasta tokens.
 - **El buscador viene incluido y no gasta tokens**: `hippo find` ordena las páginas con BM25 (por campos, sin importar tildes ni plurales), así Claude abre una o dos páginas en vez de leer muchas.
 - **Las lecciones se ganan su lugar**: cada vez que una sesión aplica o vuelve a aprender una lección, suma una confirmación (y sube en `find`); las que ninguna sesión confirma en 120 días se archivan, así la memoria queda chica.
@@ -91,7 +91,7 @@ Tu bóveda es tuya: guardala en un repositorio git **privado**. Este repositorio
 ```bash
 claude mcp add hippocampus -- node /ruta/a/hippocampus/bin/hippo.js mcp --vault ~/brain
 ```
-El servidor MCP es **solo lectura**: `memory_find`, `memory_read_page`, `memory_recall`, `memory_open_loops`.
+El servidor MCP es **solo lectura**: `memory_find`, `memory_read_page`, `memory_recall`, `memory_open_loops` (con `context`, por ejemplo la carpeta del proyecto o un comando, dice qué recordatorios con disparador aplican) y `memory_known_errors` (con un mensaje de error, devuelve el arreglo que funcionó antes).
 
 ## Comandos
 Los mismos que en el [README en inglés](README.md#commands): `init`, `install`, `uninstall`, `doctor`, `find`, `recall`, `candidates`, `lint`, `decay`, `metrics`, `sleep`, `scan`, `mcp`, `bench`, `errors`, `pack`, `map`. Todos aceptan `--vault <carpeta>` (por defecto `HIPPO_HOME`, después la opción Vault folder del plugin, si no `~/brain`). `hippo lint --fix-links` arregla los enlaces rotos que tienen una página con nombre casi igual.

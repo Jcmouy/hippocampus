@@ -113,7 +113,7 @@ function lint(P) {
 
   for (const f of L.walk(P.raw)) if (/\.(md|txt|html|json|csv)$/i.test(f)) scan(f, fs.readFileSync(f, "utf8"), { lenient: true });
   for (const dir of [P.episodes, path.join(P.vault, "inbox"), path.join(P.vault, "memory")]) for (const f of L.walk(dir)) if (/\.(md|jsonl)$/i.test(f)) scan(f, fs.readFileSync(f, "utf8"));
-  for (const f of [P.loops, path.join(P.vault, "inbox.md"), path.join(P.vault, "CLAUDE.md")]) if (fs.existsSync(f)) scan(f, fs.readFileSync(f, "utf8"));
+  for (const f of [P.loops, P.knownErrors, path.join(P.vault, "inbox.md"), path.join(P.vault, "CLAUDE.md")]) if (fs.existsSync(f)) scan(f, fs.readFileSync(f, "utf8"));
 
   // Size alarm: a wiki that outgrows its sources is drifting into copies and repetition.
   const size = sizes(P);

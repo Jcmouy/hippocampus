@@ -57,8 +57,8 @@ function importPack(P, file) {
   const blocks = [];
   let dupes = 0, flagged = 0, n = 0;
   for (const x of pack.lessons.slice(0, MAX_LESSONS)) {
-    const title = L.stripInvisible(String((x && x.title) || "")).replace(/\s+/g, " ").trim().slice(0, 100);
-    const tldr = L.stripInvisible(String((x && x.tldr) || "")).replace(/\s+/g, " ").trim().slice(0, 240);
+    const title = L.stripInvisible(String((x && x.title) || "")).replace(/\s+/g, " ").trim().replace(/^#+\s*/, "").slice(0, 100);
+    const tldr = L.stripInvisible(String((x && x.tldr) || "")).replace(/\s+/g, " ").trim().replace(/^#+\s*/, "").slice(0, 240); // a leading ### would fake a candidate header
     const body = L.redact(L.stripInvisible(String((x && x.body) || ""))).slice(0, MAX_BODY);
     const triggers = (Array.isArray(x && x.triggers) ? x.triggers : []).map((t) => L.stripInvisible(String(t)).replace(/[\r\n,]+/g, " ").trim().slice(0, 60)).filter(Boolean).slice(0, 5);
     if (!title || !tldr) continue;

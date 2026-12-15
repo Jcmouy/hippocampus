@@ -17,7 +17,11 @@ function hookEntry(script, vault, shellForm, timeout) {
     ? { type: "command", command: `node "${file}" --vault "${vault}"`, timeout }
     : { type: "command", command: process.execPath, args: [file, "--vault", vault], timeout };
 }
-const ours = (h) => { const j = JSON.stringify(h || {}); return j.includes(JSON.stringify(HOOKS).slice(1, -1)) || new RegExp(MARK, "i").test(j); };
+const SCRIPTS = ["session-start", "session-end", "pre-compact", "prompt-hint", "pre-tool", "post-tool"];
+// Ours: points into this repo's hooks folder, or (after the repo moved) at one of our script names inside a
+// folder called hippocampus. A user's own hook that merely mentions the word is left alone.
+const OURS_RE = new RegExp(`${MARK}[^"]*?hooks(?:\\\\|/)+(?:${SCRIPTS.join("|")})\\.js`, "i");
+const ours = (h) => { const j = JSON.stringify(h || {}); return j.includes(JSON.stringify(HOOKS).slice(1, -1)) || OURS_RE.test(j); };
 
 function removeOurs(settings) {
   const hooks = settings.hooks || {};
@@ -41,7 +45,7 @@ function plan(settings, { vault, autoMemory, keepTranscripts, shellForm }) {
   add("SessionEnd", "", "session-end.js", 5);
   add("PreCompact", "", "pre-compact.js", 10);
   add("UserPromptSubmit", "", "prompt-hint.js", 5); // triggered reminders always; page and episode hints when promptHint.enabled
-  add("PreToolUse", "Bash|Edit|Write|MultiEdit", "pre-tool.js", 5); // lesson and reminder before a command or edit; never blocks
+  add("PreToolUse", "Bash|Edit|Write|MultiEdit|NotebookEdit", "pre-tool.js", 5); // lesson and reminder before a command or edit; never blocks
   add("PostToolUse", "Bash", "post-tool.js", 5); // known error -> the fix that worked before
   add("PostToolUseFailure", "Bash", "post-tool.js", 5);
   if (autoMemory) s.autoMemoryDirectory = path.join(vault, "memory");

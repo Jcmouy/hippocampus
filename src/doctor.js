@@ -2,7 +2,6 @@
 "use strict";
 const fs = require("fs");
 const path = require("path");
-const cp = require("child_process");
 const L = require("./lib");
 
 function run(argv) {
@@ -26,8 +25,12 @@ function run(argv) {
     if (m) ok(path.resolve(JSON.parse(`"${m[1] || m[2]}"`)) === P.vault, `hooks point at this vault`, "re-run hippo install with the right --vault");
     ok(fs.existsSync(path.join(P.claudeHome, "skills", "brain", "SKILL.md")), "skill /brain installed", "hippo install");
   }
-  const claude = cp.spawnSync(process.platform === "win32" ? "claude.exe" : "claude", ["--version"], { encoding: "utf8" });
-  ok(claude.status === 0 || !!process.env.CLAUDE_BIN, `claude CLI reachable for the sleep job${claude.stdout ? " (" + claude.stdout.trim() + ")" : ""}`, "put claude on PATH or set CLAUDE_BIN");
+  // Check the very claude that sleep and bench will run, started the same way (no model call: --version only).
+  const sl = require("./sleep");
+  const bin = sl.claudeBin();
+  const claude = sl.spawnClaude(bin, ["--version"], { timeout: 20000 });
+  const ver = (claude.stdout || "").trim().split(/\r?\n/)[0];
+  ok(claude.status === 0, `claude CLI reachable for the sleep job: ${bin}${ver ? " (" + ver + ")" : ""}`, process.env.CLAUDE_BIN ? `CLAUDE_BIN points at ${process.env.CLAUDE_BIN}, which did not run` : "install Claude Code, or set CLAUDE_BIN to the full path of claude");
   if (fs.existsSync(P.wiki)) {
     const r = require("./lint").lint(P);
     ok(!r.errors.length, `lint: ${r.errors.length} error(s), ${r.warnings.length} warning(s)`, "hippo lint");

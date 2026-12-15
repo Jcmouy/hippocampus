@@ -18,12 +18,23 @@ const cp = require("child_process");
 const L = require("./lib");
 
 const MAX_WIKI_PROPOSALS = 2;
+const MAX_ATTEMPTS = 2; // failed model calls per session before sleep stops retrying it
 const WIKI_PROPOSAL_TYPES = ["synthesis", "concept", "entity", "comparison"];
 
+/** The claude CLI that sleep and bench run: CLAUDE_BIN, the native install, npm's global folder on Windows, then PATH. */
 function claudeBin() {
-  const exe = process.platform === "win32" ? "claude.exe" : "claude";
-  const cand = [process.env.CLAUDE_BIN, path.join(os.homedir(), ".local", "bin", exe)].filter(Boolean);
-  return cand.find((c) => fs.existsSync(c)) || "claude";
+  if (process.env.CLAUDE_BIN) return process.env.CLAUDE_BIN; // an explicit choice is never silently replaced
+  const win = process.platform === "win32";
+  const cand = [path.join(os.homedir(), ".local", "bin", win ? "claude.exe" : "claude")];
+  if (win && process.env.APPDATA) cand.push(path.join(process.env.APPDATA, "npm", "claude.cmd"));
+  return cand.filter(Boolean).find((c) => fs.existsSync(c)) || "claude";
+}
+/** Quotes one argument for cmd.exe, so an empty value such as --tools "" survives the shell. */
+const winQuote = (a) => (/^[\w.:\/\\=@+-]+$/.test(a) ? a : `"${String(a).replace(/"/g, '""')}"`);
+/** Runs the claude CLI. On Windows a .cmd shim (npm installs) or a bare "claude" needs the shell, and then every argument is quoted. */
+function spawnClaude(bin, args, opts = {}) {
+  const shell = process.platform === "win32" && !/\.exe$/i.test(bin);
+  return cp.spawnSync(shell ? winQuote(bin) : bin, shell ? args.map(winQuote) : args, { encoding: "utf8", windowsHide: true, ...opts, shell });
 }
 function buildInput(tr, cfg) {
   let s = tr.turns.map((t) => `[${t.role}] ${L.redact(L.stripInvisible(t.text)).slice(0, cfg.turnChars)}`).join("\n\n");
@@ -90,25 +101,37 @@ Project (cwd): ${tr.cwd}
 ${body}
 </transcript>${pagesBlock(pages)}${lessonsBlock(lessons)}`;
 
+/**
+ * One headless model call. Throws on failure, and the error carries .cost: what the call may have spent.
+ * When claude reports its cost we use it; when it timed out or gave no usable answer we assume the whole run budget,
+ * so the daily cap stays honest. A claude that never started (not found) costs 0.
+ */
 function runModel(P, cfg, prompt) {
   const cwd = path.join(P.vault, ".sleep-cwd");
   fs.mkdirSync(cwd, { recursive: true });
-  const bin = claudeBin();
-  const r = cp.spawnSync(bin, ["-p", "--model", cfg.model, "--tools", "", "--no-session-persistence", "--output-format", "json", "--max-turns", "1", "--max-budget-usd", String(cfg.runBudgetUsd), "--setting-sources", "project"], {
-    input: prompt, encoding: "utf8", timeout: 150000, cwd, env: { ...process.env, HIPPO_SLEEP: "1" }, maxBuffer: 20 * 1024 * 1024,
-    shell: process.platform === "win32" && bin === "claude", windowsHide: true,
+  const r = spawnClaude(claudeBin(), ["-p", "--model", cfg.model, "--tools", "", "--no-session-persistence", "--output-format", "json", "--max-turns", "1", "--max-budget-usd", String(cfg.runBudgetUsd), "--setting-sources", "project"], {
+    input: prompt, timeout: 150000, cwd, env: { ...process.env, HIPPO_SLEEP: "1" }, maxBuffer: 20 * 1024 * 1024,
   });
-  if (r.error || r.status !== 0) throw new Error("claude failed: " + (r.error ? r.error.message : (r.stderr || r.stdout || "").slice(0, 300)));
-  const out = JSON.parse(r.stdout);
+  let out = null;
+  try { out = JSON.parse(r.stdout); } catch {}
+  const reported = out && Number.isFinite(+out.total_cost_usd) ? +out.total_cost_usd : null;
+  const neverStarted = r.error && r.error.code === "ENOENT";
+  if (r.error || r.status !== 0 || !out) {
+    const e = new Error("claude failed: " + (r.error ? r.error.message : (r.stderr || r.stdout || "no output").slice(0, 300)));
+    e.cost = neverStarted ? 0 : (reported ?? (+cfg.runBudgetUsd || 0));
+    e.ran = !neverStarted;
+    throw e;
+  }
   const u = out.usage || {};
-  return { text: String(out.result || ""), cost: +out.total_cost_usd || 0, tokensIn: (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0), tokensOut: u.output_tokens || 0 };
+  return { text: String(out.result || ""), cost: reported || 0, tokensIn: (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0), tokensOut: u.output_tokens || 0 };
 }
 function parseJson(text) {
   const m = String(text).match(/\{[\s\S]*\}/);
   if (!m) throw new Error("no JSON in model output");
   return JSON.parse(m[0]);
 }
-const clean = (s, n = 400) => L.redact(L.stripInvisible(String(s || ""))).replace(/\s+/g, " ").trim().slice(0, n);
+// One line, no leading #: a model line that starts with ### would otherwise fake a candidate header.
+const clean = (s, n = 400) => L.redact(L.stripInvisible(String(s || ""))).replace(/\s+/g, " ").trim().replace(/^#+\s*/, "").slice(0, n);
 const arr = (a, n, len) => (Array.isArray(a) ? a.slice(0, n).map((x) => clean(x, len)).filter(Boolean) : []);
 
 /** Git repos the session actually touched (so the cue can match the real project, not only the launch folder). */
@@ -269,10 +292,12 @@ function run(argv) {
   function processOne(t) {
     const tr = L.readTranscript(t.file);
     const prev = state().processed[tr.session];
+    const failed = (state().failed || {})[tr.session];
     if (prev && !FORCE) {
       if (t.size <= 2 * (prev.size || 1)) return { skipped: "already consolidated" };
       if (L.readJsonl(P.decisions).some((d) => String(d.id).startsWith(tr.session.slice(0, 8) + "-"))) return { skipped: "candidates already reviewed" };
     }
+    if (failed && !FORCE && failed.attempts >= MAX_ATTEMPTS && t.size <= 2 * (failed.size || 1)) return { skipped: `gave up after ${failed.attempts} failed tries (retry with --force)` };
     const userTurns = tr.turns.filter((x) => x.role === "U").length;
     if (userTurns < cfg.minUserTurns) return { skipped: `only ${userTurns} user turns` };
     const body = buildInput(tr, cfg);
@@ -280,15 +305,32 @@ function run(argv) {
       const reviewed = relatedPages(P, tr, cfg), shownL = relatedLessons(P, tr, L.config(P).lessons.review);
       return { dry: true, session: tr.session.slice(0, 8), project: tr.cwd, turns: tr.turns.length, userTurns, approxTokens: L.tokensEst(body + pagesBlock(reviewed) + lessonsBlock(shownL)), review: reviewed.map((p) => p.name), lessons: shownL.map((p) => p.name) };
     }
-    const s = state();
-    const day = (s.days[L.today()] ||= { runs: 0, usd: 0 });
-    if (day.runs >= cfg.maxRunsPerDay || day.usd >= cfg.maxUsdPerDay) return { skipped: "daily cap reached" };
+    {
+      const s0 = state();
+      const d0 = s0.days[L.today()] || { runs: 0, usd: 0 };
+      if (d0.runs >= cfg.maxRunsPerDay || d0.usd >= cfg.maxUsdPerDay) return { skipped: "daily cap reached" };
+    }
     const reviewed = relatedPages(P, tr, cfg), shownL = relatedLessons(P, tr, L.config(P).lessons.review);
-    const { text, cost } = runModel(P, cfg, PROMPT(tr, body, reviewed, shownL));
-    const res = writeOutputs(P, tr, parseJson(text), reviewed, shownL);
-    day.runs++; day.usd += cost;
+    // Every model call counts toward the daily cap the moment it returns, whether or not its answer is usable.
+    const charge = (cost) => { const s = state(); const day = (s.days[L.today()] ||= { runs: 0, usd: 0 }); day.runs++; day.usd += cost; save(s); };
+    const fail = (e) => {
+      const s = state();
+      s.failed ||= {};
+      const f = s.failed[tr.session] && t.size <= 2 * (s.failed[tr.session].size || 1) ? s.failed[tr.session] : { attempts: 0 };
+      s.failed[tr.session] = { attempts: f.attempts + 1, size: t.size, at: new Date().toISOString(), error: String(e.message).slice(0, 160) };
+      save(s);
+      throw e;
+    };
+    let text, cost;
+    try { ({ text, cost } = runModel(P, cfg, PROMPT(tr, body, reviewed, shownL))); }
+    catch (e) { if (e.ran) charge(e.cost || 0); return fail(e); }
+    charge(cost);
+    let res;
+    try { res = writeOutputs(P, tr, parseJson(text), reviewed, shownL); } catch (e) { return fail(e); }
+    const s = state();
     if (prev && prev.episode && prev.episode !== path.basename(res.epFile)) { try { fs.unlinkSync(path.join(P.episodes, prev.episode)); } catch {} }
     s.processed[tr.session] = { mtime: t.mtime, size: t.size, at: new Date().toISOString(), cost: (prev ? prev.cost || 0 : 0) + cost, episode: path.basename(res.epFile) };
+    if (s.failed) delete s.failed[tr.session];
     save(s);
     return { ...res, cost };
   }
@@ -303,7 +345,8 @@ function run(argv) {
     else if (sid) todo = all.filter((t) => t.session === sid);
     else if (L.flag(argv, "--catchup")) {
       const quiet = cfg.quietMinutes * 60 * 1000;
-      todo = all.filter((t) => Date.now() - t.mtime > quiet && Date.now() - t.mtime < 14 * 864e5 && (FORCE || !s.processed[t.session] || t.size > 2 * (s.processed[t.session].size || 1)));
+      const gaveUp = (t) => { const f = (s.failed || {})[t.session]; return f && f.attempts >= MAX_ATTEMPTS && t.size <= 2 * (f.size || 1); };
+      todo = all.filter((t) => Date.now() - t.mtime > quiet && Date.now() - t.mtime < 14 * 864e5 && (FORCE || ((!s.processed[t.session] || t.size > 2 * (s.processed[t.session].size || 1)) && !gaveUp(t))));
     } else { console.error("usage: hippo sleep --session <id> [--transcript f] | --catchup [--dry-run] [--force]"); return; }
     log(`sleep: ${todo.length} session(s) to process${DRY ? " (dry run: no model call)" : ""}`);
     for (const t of todo.slice(0, 3)) {
@@ -312,5 +355,5 @@ function run(argv) {
     if (!DRY) { try { const gone = require("./decay").autoArchiveLessons(P); if (gone.length) log("archived unconfirmed lessons:", gone.join(", ")); } catch (e) { log("lesson archive error:", e.message); } }
   } finally { if (!DRY) unlock(); }
 }
-module.exports = { run, writeOutputs, buildInput, detectRepos, PROMPT, relatedPages, relatedLessons, runModel, claudeBin };
+module.exports = { run, writeOutputs, buildInput, detectRepos, PROMPT, relatedPages, relatedLessons, runModel, claudeBin, spawnClaude, winQuote };
 if (require.main === module) run(process.argv.slice(2));
