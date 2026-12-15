@@ -77,6 +77,7 @@ function run(argv) {
     try { console.log(add(P, words.join(" "), fix) ? "added to known-errors.md" : "already listed"); }
     catch (e) { console.error(e.message); process.exit(2); }
   } else if (cmd === "match") {
+    if (!words.length && process.stdin.isTTY) { console.error("usage: hippo errors match <text>  (or pipe the output: some-command 2>&1 | hippo errors match -)"); process.exit(2); }
     const text = words[0] === "-" || !words.length ? fs.readFileSync(0, "utf8") : words.join(" ");
     const m = match(P, text);
     console.log(m ? `matches line ${m.line} (coverage ${m.coverage}): ${m.error}\n  fix: ${m.fix}` : "no known error matches");

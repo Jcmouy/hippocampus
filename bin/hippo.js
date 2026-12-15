@@ -22,8 +22,9 @@ const COMMANDS = {
   mcp: "run the read-only MCP server (stdio)",
 };
 const [cmd, ...rest] = process.argv.slice(2);
+if (cmd === "--version" || cmd === "-v" || cmd === "version") { console.log(require("../package.json").version); process.exit(0); }
 if (!cmd || cmd === "help" || cmd === "--help" || !COMMANDS[cmd]) {
-  console.log(`hippo <command> [--vault dir]\n\n${Object.entries(COMMANDS).map(([k, v]) => `  ${k.padEnd(11)} ${v}`).join("\n")}`);
+  console.log(`hippo <command> [--vault dir]   (hippo --version prints the version)\n\n${Object.entries(COMMANDS).map(([k, v]) => `  ${k.padEnd(11)} ${v}`).join("\n")}`);
   process.exit(cmd && cmd !== "help" && cmd !== "--help" ? 2 : 0);
 }
 try {

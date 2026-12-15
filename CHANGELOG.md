@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.4.4
+Fixes from a fourth review. No new model calls.
+- **The known-error reminder looks only at real failures.** Its quick "does this look like an error?" check treated any word of four letters or more starting with "e" (else, echo, every) as an error code, so it checked every command's output. Error codes such as `ENOENT` now count only in capitals.
+- **`hippo bench --live` checks the daily budget before every call**, not once per question, so it can no longer go one call over the cap. Its cost line also counts calls that failed.
+- **Archive and restore never overwrite a page.** If a page with the same name is already where it would go, `hippo decay` stops and says so instead of replacing it.
+- **The MCP server no longer stops** when a client sends a line that is valid JSON but not a request (such as `null`).
+- **`hippo recall`** finds words with or without accents (`configuracion` finds `configuración`), and its `--repo` search treats terms as plain text, so a term like `c++` works.
+- **`hippo candidates accept|reject ... --note`** keeps only the words up to the next flag; before, it also swallowed the value of `--page`.
+- Smaller fixes: a reminder of one long line is cut to its budget instead of disappearing; sleep keeps a lesson's kind to the four known kinds, so an odd answer can't hide a candidate from the review list; the map no longer calls a link to an archived page broken (lint already accepted it); `hippo decay` no longer reports a page with no dates as unused for 9999 days; `hippo doctor` checks the vault path of a Windows `--shell-form` install; `hippo init` keeps a git hooks folder you already set; `hippo errors match` with nothing to read prints its usage instead of waiting; `hippo scan` on a missing folder says so; `~name` is no longer read as your home folder.
+- New: `hippo --version`.
+
 ## 0.4.3
 Small fixes from a third review.
 - **`hippo bench --live` and sleep no longer overwrite each other's spend.** Bench takes the same lock as sleep (and says so if sleep is running), and also stops at the daily run cap, not only the dollar cap.

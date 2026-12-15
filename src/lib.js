@@ -4,7 +4,7 @@ const fs = require("fs");
 const path = require("path");
 const os = require("os");
 
-const expandHome = (p) => (p && p.startsWith("~") ? path.join(os.homedir(), p.slice(1)) : p);
+const expandHome = (p) => (p && /^~(?=$|[\\/])/.test(p) ? path.join(os.homedir(), p.slice(1)) : p); // "~" or "~/x", not "~name"
 
 /** Vault location: --vault <dir>, then HIPPO_HOME, then the plugin's "vault" option, then ~/brain. */
 function vaultDir(argv = process.argv) {
@@ -122,7 +122,8 @@ function capTokens(text, maxTokens) {
   const max = maxTokens * 4;
   if (text.length <= max) return text;
   const cut = text.slice(0, max);
-  return cut.slice(0, Math.max(cut.lastIndexOf("\n"), 0)) + "\n(...cut to the token budget)\n";
+  const nl = cut.lastIndexOf("\n");
+  return (nl > 0 ? cut.slice(0, nl) : cut) + "\n(...cut to the token budget)\n"; // one long line is cut mid-line, not dropped
 }
 
 // ---- transcripts (episodic store kept by Claude Code) ----

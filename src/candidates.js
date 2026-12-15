@@ -32,7 +32,10 @@ function run(argv) {
   const P = L.paths(L.vaultDir(argv));
   const [cmd = "list", id] = L.positional(argv, ["--page", "--note"]);
   const ni = argv.indexOf("--note");
-  const note = ni > -1 ? argv.slice(ni + 1).filter((x) => !x.startsWith("--")).join(" ") : "";
+  // The note is every word after --note up to the next --flag, so "--note too vague --page x" keeps "too vague".
+  const after = ni > -1 ? argv.slice(ni + 1) : [];
+  const stop = after.findIndex((x) => x.startsWith("--"));
+  const note = (stop > -1 ? after.slice(0, stop) : after).join(" ");
   const page = L.opt(argv, "--page");
   const c = all(P);
   if (cmd === "list") {

@@ -34,9 +34,12 @@ function init(dir) {
     gitNote = r.status === 0 ? "git repository initialised" : "git not found: install git to version the vault";
   }
   if (fs.existsSync(path.join(dir, ".git"))) {
-    git(["config", "core.hooksPath", "githooks"]);
+    const cur = (git(["config", "--get", "core.hooksPath"]).stdout || "").trim();
     try { fs.chmodSync(path.join(dir, "githooks", "pre-commit"), 0o755); } catch {}
-    gitNote = (gitNote ? gitNote + "; " : "") + "pre-commit hook enabled (raw/ immutable, lint and secret scan)";
+    if (!cur || cur === "githooks") {
+      git(["config", "core.hooksPath", "githooks"]);
+      gitNote = (gitNote ? gitNote + "; " : "") + "pre-commit hook enabled (raw/ immutable, lint and secret scan)";
+    } else gitNote = (gitNote ? gitNote + "; " : "") + `your git hooks folder (${cur}) was kept; to use ours run: git -C "${dir}" config core.hooksPath githooks`;
   }
   return { created, gitNote };
 }

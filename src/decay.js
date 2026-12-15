@@ -23,12 +23,13 @@ function report(P) {
     const name = path.basename(f, ".md");
     const { fm } = L.fmOf(fs.readFileSync(f, "utf8"));
     const upd = daysSince(fm.updated), acc = lastAccess[name] ? daysSince(lastAccess[name]) : null;
-    const idle = Math.min(upd ?? 9999, acc ?? 9999);
+    const known = [upd, acc, daysSince(fm.created)].filter(Number.isFinite);
+    const idle = known.length ? Math.min(...known) : null; // a page with no usable date is reported by lint, not guessed here
     const reasons = [];
     if (fm.valid_until && fm.valid_until < L.today()) reasons.push(`expired valid_until ${fm.valid_until}: re-verify or mark stale`);
     if (fm.status === "draft" && upd > cfg.draftDays) reasons.push(`draft for ${upd} days: verify or discard`);
     if (fm.status === "verified" && upd > cfg.verifiedDays) reasons.push(`verified but ${upd} days old: lower confidence or re-verify`);
-    if (idle > cfg.unusedDays && fm.type !== "decision") reasons.push(`unused for ${idle} days (no update, no retrieval): archive candidate`);
+    if (idle !== null && idle > cfg.unusedDays && fm.type !== "decision") reasons.push(`unused for ${idle} days (no update, no retrieval): archive candidate`);
     if (reasons.length) rows.push({ name, reasons });
   }
   for (const w of weakLessons(P)) {
@@ -43,6 +44,7 @@ function archivePage(P, f, name, why) {
   const idx = path.join(P.wiki, "index.md");
   let t = fs.existsSync(idx) ? fs.readFileSync(idx, "utf8") : "# Index\n";
   const dest = path.join(P.wiki, "archive", path.basename(f));
+  if (fs.existsSync(dest)) throw new Error(`wiki/archive/ already has ${path.basename(f)}: rename or remove one of the two first`);
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   fs.renameSync(f, dest);
   t = t.replace(new RegExp(`^- \\[\\[${escRe(name)}\\]\\].*\\r?\\n?`, "m"), "");
@@ -78,7 +80,7 @@ function autoArchiveLessons(P) {
   if (!cfg.autoArchive) return [];
   const done = [];
   for (const w of weakLessons(P).filter((x) => x.hits === 0).slice(0, cfg.maxArchivePerRun)) {
-    archivePage(P, w.f, w.name, `Automatic: no session confirmed this lesson in ${w.idle} days (lessons.autoArchive).`);
+    try { archivePage(P, w.f, w.name, `Automatic: no session confirmed this lesson in ${w.idle} days (lessons.autoArchive).`); } catch { continue; } // name taken in archive: leave it
     done.push(w.name);
   }
   if (done.length) {
@@ -106,11 +108,12 @@ function run(argv) {
     const lineRe = new RegExp(`^- \\[\\[${escRe(name)}\\]\\].*\\r?\\n?`, "m");
     const { fm } = L.fmOf(fs.readFileSync(f, "utf8"));
     if (apply) {
-      archivePage(P, f, name, "Approved by the user.");
+      try { archivePage(P, f, name, "Approved by the user."); } catch (e) { console.error(e.message + "; nothing was moved."); process.exit(1); }
       console.log(`archived [[${name}]] -> wiki/archive/. Undo: hippo decay --restore ${name}`);
     } else {
       const folder = folderOf(fm.type);
       const dest = path.join(P.wiki, folder, path.basename(f));
+      if (fs.existsSync(dest)) { console.error(`wiki/${folder}/ already has a page named ${name}; nothing was moved. Rename one of them first.`); process.exit(1); }
       fs.mkdirSync(path.dirname(dest), { recursive: true });
       fs.renameSync(f, dest);
       t = t.replace(lineRe, "");

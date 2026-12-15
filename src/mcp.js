@@ -68,7 +68,9 @@ function run(argv) {
   rl.on("line", (line) => {
     let msg;
     try { msg = JSON.parse(line); } catch { return; }
-    const { id, method, params = {} } = msg;
+    if (!msg || typeof msg !== "object" || Array.isArray(msg)) return; // not a single request: ignore, never crash
+    const { id, method } = msg;
+    const params = msg.params && typeof msg.params === "object" ? msg.params : {};
     if (id === undefined || id === null) return; // notification
     try {
       if (method === "initialize") send({ jsonrpc: "2.0", id, result: { protocolVersion: params.protocolVersion || "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "hippocampus", version: VERSION } } });

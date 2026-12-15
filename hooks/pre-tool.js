@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // PreToolUse hook: a reminder before Claude repeats a known mistake. Never blocks and never decides a permission.
 //  - Bash: lessons whose "triggers:" appear in the command, or that match it strongly (BM25), are named with their tldr.
-//  - Bash, Edit, Write: open loops with "@when:<word or path>" that the command or file path mentions.
+//  - Bash and file edits (Edit, Write, MultiEdit, NotebookEdit): open loops with "@when:<word or path>" that the command or file path mentions.
 // Each item is shown at most once per session. Output is JSON additionalContext (plain stdout is not shown to Claude here).
 "use strict";
 const fs = require("fs");

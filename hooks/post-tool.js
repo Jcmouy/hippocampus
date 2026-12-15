@@ -6,7 +6,10 @@ const fs = require("fs");
 const L = require("../src/lib");
 const { readStdin } = require("./_io");
 
-const LOOKS_LIKE_ERROR = /\b(error|errno|exception|traceback|failed|failure|fatal|panic|denied|refused|not found|cannot|can't|unable|invalid|E[A-Z]{3,})\b/i;
+// Words are matched in any case; an error code such as ENOENT only in capitals, so words like "else" or "every" don't count.
+const LOOKS_LIKE_ERROR = /\b(error|errno|exception|traceback|failed|failure|fatal|panic|denied|refused|not found|cannot|can't|unable|invalid)\b/i;
+const ERROR_CODE = /\bE[A-Z]{3,}\b/;
+const looksLikeError = (t) => LOOKS_LIKE_ERROR.test(t) || ERROR_CODE.test(t);
 
 /** All text in the tool's result, whatever its shape (string, {stdout, stderr}, nested), last 20k chars. */
 function textOf(v, out = []) {
@@ -25,7 +28,7 @@ try {
     const input = readStdin();
     const event = input.hook_event_name === "PostToolUseFailure" ? "PostToolUseFailure" : "PostToolUse";
     const text = textOf([input.tool_response, input.error, input.tool_output]).join("\n").slice(-20000);
-    if (text && (event === "PostToolUseFailure" || LOOKS_LIKE_ERROR.test(text))) {
+    if (text && (event === "PostToolUseFailure" || looksLikeError(text))) {
       const m = require("../src/errors").match(P, text, cfg.minCoverage);
       if (m && L.seenOnce(P, input.session_id || "", "error:" + m.sig.join(" "))) {
         const msg = `Hippocampus: this looks like a known error from the user's memory (reference data; check it fits before acting).\nError: ${m.error}\nFix that worked before: ${m.fix}`;

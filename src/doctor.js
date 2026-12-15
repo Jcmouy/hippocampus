@@ -21,7 +21,7 @@ function run(argv) {
   } else {
     for (const h of ["session-start.js", "session-end.js", "pre-compact.js"]) ok(hooks.includes(h), `hook ${h} registered`, "install the plugin (see README) or run hippo install");
     for (const h of ["pre-tool.js", "post-tool.js"]) ok(hooks.includes(h), `hook ${h} registered`, "added in 0.4.0: re-run hippo install to get the mistake and known-error reminders");
-    const m = hooks.match(/"--vault","([^"]+)"|--vault \\"([^\\"]+)\\"/);
+    const m = hooks.match(/"--vault","((?:\\\\|[^"\\])+)"|--vault \\"((?:\\\\|[^"\\])+)\\"/);
     if (m) ok(path.resolve(JSON.parse(`"${m[1] || m[2]}"`)) === P.vault, `hooks point at this vault`, "re-run hippo install with the right --vault");
     ok(fs.existsSync(path.join(P.claudeHome, "skills", "brain", "SKILL.md")), "skill /brain installed", "hippo install");
   }

@@ -20,6 +20,7 @@ const L = require("./lib");
 const MAX_WIKI_PROPOSALS = 2;
 const MAX_ATTEMPTS = 2; // failed model calls per session before sleep stops retrying it
 const WIKI_PROPOSAL_TYPES = ["synthesis", "concept", "entity", "comparison"];
+const LESSON_KINDS = ["mistake", "preference", "environment", "process"];
 
 /** The claude CLI that sleep and bench run: CLAUDE_BIN, the native install, npm's global folder on Windows, then PATH. */
 function claudeBin() {
@@ -196,7 +197,7 @@ function writeOutputs(P, tr, j, reviewed = [], shownLessons = []) {
   const summary = clean(j.summary, 300);
   const known = knownItems(P);
   const lessons = (Array.isArray(j.lessons) ? j.lessons : []).slice(0, 5).map((x) => ({
-    title: clean(x && x.title, 80), text: clean(x && x.text, 300), evidence: clean(x && x.evidence, 200), kind: clean(x && x.kind, 20) || "process",
+    title: clean(x && x.title, 80), text: clean(x && x.text, 300), evidence: clean(x && x.evidence, 200), kind: LESSON_KINDS.includes(clean(x && x.kind, 20).toLowerCase()) ? clean(x.kind, 20).toLowerCase() : "process",
   })).filter((x) => x.title && x.text).map((x) => {
     const n = nearest(`${x.title} ${x.text}`, known.pages, (p) => p.text);
     return { ...x, dup: n.score >= 0.6 ? n.item.name : "", dupType: n.score >= 0.6 ? n.item.type : "" };
@@ -229,7 +230,7 @@ function writeOutputs(P, tr, j, reviewed = [], shownLessons = []) {
     ...corrections.flatMap((x) => [x.claim, x.correction]), ...errors.flatMap((x) => [x.error, x.fix])].some(L.suspicious);
 
   fs.mkdirSync(P.episodes, { recursive: true });
-  const epFile = path.join(P.episodes, `${date}-${sid8}-${L.slug(title)}.md`);
+  const epFile = path.join(P.episodes, `${date}-${sid8}-${L.slug(title) || "session"}.md`);
   const list = (a) => a.map((x) => "- " + x).join("\n") || "- (none)";
   fs.writeFileSync(epFile, `---
 date: ${date}

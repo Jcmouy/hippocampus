@@ -32,6 +32,7 @@ function scan(dir, extra = []) {
 }
 function run(argv) {
   const dir = path.resolve(L.positional(argv, ["--extra-pattern"])[0] || ".");
+  if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) { console.error(`scan: no folder at ${dir}`); process.exit(2); }
   const extra = argv.flatMap((a, i) => (a === "--extra-pattern" ? [argv[i + 1]] : [])).filter(Boolean);
   const found = scan(dir, extra);
   for (const x of found) console.log(`${x.file}:${x.line}  ${x.what}`);

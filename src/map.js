@@ -16,10 +16,11 @@ function graph(P) {
       tldr: L.stripInvisible(String(fm.tldr || "")).slice(0, 240), tokens: L.tokensEst(t), links: [...new Set([...body.matchAll(/\[\[([^\]|#]+)/g)].map((m) => m[1].trim()))] };
   });
   const ids = new Set(nodes.map((n) => n.id));
+  const archived = new Set(L.wikiPages(P, { archive: true }).map((f) => path.basename(f, ".md"))); // a link to an archived page is not broken (lint agrees)
   const edges = [], broken = [];
   for (const n of nodes) for (const l of n.links) {
     if (l === n.id) continue;
-    if (ids.has(l)) edges.push({ s: n.id, t: l }); else broken.push({ from: n.id, to: l });
+    if (ids.has(l)) edges.push({ s: n.id, t: l }); else if (!archived.has(l)) broken.push({ from: n.id, to: l });
   }
   const inDeg = {};
   for (const e of edges) inDeg[e.t] = (inDeg[e.t] || 0) + 1;
