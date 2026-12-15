@@ -8,12 +8,17 @@ const L = require("./lib");
 
 const TEMPLATE = path.join(__dirname, "..", "template");
 
-function copyTree(src, dest, created = []) {
+// keepWiki: the folder already has a wiki, so the template's sample pages are left out
+// (they would not be in its index or golden questions, and lint would fail).
+function copyTree(src, dest, created = [], keepWiki = false, skipped = []) {
   for (const e of fs.readdirSync(src, { withFileTypes: true })) {
     const s = path.join(src, e.name);
     const name = e.name === "gitignore" ? ".gitignore" : e.name === "gitattributes" ? ".gitattributes" : e.name;
     const d = path.join(dest, name);
-    if (e.isDirectory()) { fs.mkdirSync(d, { recursive: true }); copyTree(s, d, created); }
+    if (e.isDirectory()) { fs.mkdirSync(d, { recursive: true }); copyTree(s, d, created, keepWiki, skipped); }
+    else if (keepWiki && e.name.endsWith(".md") && e.name !== "log.md" && path.relative(TEMPLATE, s).split(path.sep)[0] === "wiki") {
+      if (!fs.existsSync(d)) skipped.push(d);
+    }
     else if (!fs.existsSync(d)) {
       const cli = path.join(__dirname, "..", "bin", "hippo.js").replace(/\\/g, "/");
       const t = fs.readFileSync(s, "utf8").replace(/\{\{TODAY\}\}/g, L.today()).replace(/\{\{HIPPO_CLI\}\}/g, cli);
@@ -26,7 +31,9 @@ function copyTree(src, dest, created = []) {
 
 function init(dir) {
   fs.mkdirSync(dir, { recursive: true });
-  const created = copyTree(TEMPLATE, dir);
+  const keepWiki = fs.existsSync(path.join(dir, "wiki", "index.md"));
+  const skipped = [];
+  const created = copyTree(TEMPLATE, dir, [], keepWiki, skipped);
   const git = (args) => cp.spawnSync("git", ["-C", dir, ...args], { encoding: "utf8" });
   let gitNote = "";
   if (!fs.existsSync(path.join(dir, ".git"))) {
@@ -41,7 +48,7 @@ function init(dir) {
       gitNote = (gitNote ? gitNote + "; " : "") + "pre-commit hook enabled (raw/ immutable, lint and secret scan)";
     } else gitNote = (gitNote ? gitNote + "; " : "") + `your git hooks folder (${cur}) was kept; to use ours run: git -C "${dir}" config core.hooksPath githooks`;
   }
-  return { created, gitNote };
+  return { created, skipped, gitNote };
 }
 
 function run(argv) {
@@ -52,8 +59,10 @@ function run(argv) {
     console.error(`--language needs a language name, such as Spanish or auto (got "${language}")`);
     process.exit(2);
   }
-  const { created, gitNote } = init(dir);
-  console.log(`vault: ${dir}\n${created.length} file(s) created (existing files were left alone).${gitNote ? "\n" + gitNote : ""}`);
+  const { created, skipped, gitNote } = init(dir);
+  console.log(`vault: ${dir}\n${created.length} file(s) created (existing files were left alone).`
+    + (skipped.length ? `\nthis folder already has a wiki, so the template's ${skipped.length} sample page(s) were not added` : "")
+    + (gitNote ? "\n" + gitNote : ""));
   if (language) {
     const file = path.join(dir, ".hippocampus.json");
     if (!fs.existsSync(file)) {

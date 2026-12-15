@@ -112,7 +112,7 @@ The MCP server is **read-only**: `memory_find`, `memory_read_page`, `memory_reca
 ## Commands
 | Command | What it does |
 |---|---|
-| `hippo init [dir] [--language name]` | create a vault from the template (never overwrites); `--language` sets the notes language |
+| `hippo init [dir] [--language name]` | create a vault from the template (never overwrites; in a folder that already has a wiki it adds only the missing structure, not the sample pages); `--language` sets the notes language |
 | `hippo install` / `uninstall` | wire / unwire hooks and the `/brain` skill |
 | `hippo doctor` | check the installation |
 | `hippo cue` | print the short reminder that loads at session start (what Claude sees, and its size) |

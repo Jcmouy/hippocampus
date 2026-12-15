@@ -1,7 +1,7 @@
 {
   "name": "hippocampus",
   "displayName": "Hippocampus",
-  "version": "0.6.5",
+  "version": "0.6.6",
   "description": "Persistent, self-consolidating memory for Claude Code: a plain-Markdown vault, a tiny always-loaded cue, learning after each session with human review.",
   "author": { "name": "Jcmouy", "url": "https://github.com/Jcmouy" },
   "homepage": "https://github.com/Jcmouy/hippocampus",

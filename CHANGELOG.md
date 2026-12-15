@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.6.6
+- `hippo init` on a folder that already has a wiki (for example to bring an existing vault up to date) no longer adds the template's sample pages. They were not in that wiki's index, so lint and the pre-commit check failed. It still adds the missing structure, such as `known-errors.md` and the pre-commit hook.
+
 ## 0.6.5
 - `hippo candidates undo` now also finds an auto-accepted known error whose text was cleaned when it was written (an email or a secret in the message is replaced before the line is saved, so the line did not match the original text).
 
