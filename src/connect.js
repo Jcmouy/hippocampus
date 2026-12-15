@@ -8,6 +8,12 @@ const L = require("./lib");
 
 const CLI = path.resolve(__dirname, "..", "bin", "hippo.js");
 
+/** True when this copy runs from Claude Code's plugin folder, whose path changes with every plugin update. */
+function inPluginCache(cli = CLI, env = process.env) {
+  const root = env.CLAUDE_PLUGIN_ROOT ? path.resolve(env.CLAUDE_PLUGIN_ROOT) : "";
+  return /[\\/]plugins[\\/]cache[\\/]/.test(cli) || (!!root && L.norm(cli).startsWith(L.norm(root) + "/"));
+}
+
 function server(vault) {
   // The absolute node path, because desktop apps often start servers without your shell's PATH.
   return { command: process.execPath, args: [CLI, "mcp", "--vault", vault] };
@@ -73,6 +79,8 @@ function text(client, vault) {
     "What works there: search and read the wiki, episodes, open loops and known errors. What does not: learning from sessions (sleep), the",
     "session-start cue and the mistake reminders, which come from Claude Code hooks. File locations change between versions, so if one is",
     "wrong, check that client's MCP documentation; the command and arguments above stay the same.");
+  if (inPluginCache()) out.push("", "Note: this path is inside Claude Code's plugin folder, which changes when the plugin updates. After an update, run",
+    `"/brain connect ${client}" again and replace the old setup. For a path that never changes, clone the repository and run connect from there.`);
   return out.join("\n");
 }
 
@@ -86,5 +94,5 @@ function run(argv) {
   if (!fs.existsSync(P.wiki)) console.error(`note: no vault at ${P.vault} yet (hippo init creates one)\n`);
   console.log(text(client, P.vault));
 }
-module.exports = { CLIENTS, AGENTS_BLOCK, text, server, run };
+module.exports = { CLIENTS, AGENTS_BLOCK, text, server, inPluginCache, run };
 if (require.main === module) run(process.argv.slice(2));

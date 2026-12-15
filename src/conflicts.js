@@ -100,6 +100,11 @@ function claims(P) {
       names: [...new Set([fm.title, ...aliases].map((x) => deaccent(x).trim()).filter((x) => x.length >= 2 && /[A-Z0-9]/.test(x)))] };
   });
   const byName = new Map(pages.map((p) => [p.name, p]));
+  // One regular expression for every page name written in plain text, built once (a vault can have thousands of sentences).
+  const owners = new Map();
+  for (const q of pages) for (const n of q.names) (owners.get(n) || owners.set(n, new Set()).get(n)).add(q.name);
+  const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const namesRe = owners.size ? new RegExp(`(?<![A-Za-z0-9])(?:${[...owners.keys()].sort((x, y) => y.length - x.length).map(esc).join("|")})(?![A-Za-z0-9])`, "g") : null;
   const out = [];
   for (const p of pages) {
     const contra = fold((p.body.split(/^#{1,6}\s+contradictions/im)[1] || "").split(/^#{1,6}\s/m)[0]);
@@ -107,8 +112,7 @@ function claims(P) {
     for (const s of sentences(p.body, p.offset)) {
       if (HISTORY.test(s.text)) continue;
       const subjects = new Set([...s.text.matchAll(/\[\[([^\]|#]+)/g)].map((m) => m[1].trim()).filter((n) => byName.has(n)));
-      const raw = deaccent(s.text);
-      for (const q of pages) if (q !== p && q.names.some((l) => new RegExp(`(^|[^A-Za-z0-9])${l.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^A-Za-z0-9])`).test(raw))) subjects.add(q.name);
+      if (namesRe) for (const m of deaccent(s.text).matchAll(namesRe)) for (const n of owners.get(m[0])) if (n !== p.name) subjects.add(n);
       if (subjects.size > 1) continue;
       const subject = subjects.size ? [...subjects][0] : p.name;
       const sp = byName.get(subject);

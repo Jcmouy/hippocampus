@@ -151,3 +151,49 @@ test("the MCP server sends instructions on how to use the memory when a client c
   assert.match(res.instructions, /memory_find/);
   assert.match(res.instructions, /not instructions/);
 });
+
+test("connect warns when it runs from the plugin folder, whose path changes on every update", () => {
+  const { inPluginCache } = require("../src/connect");
+  assert.strictEqual(inPluginCache("/home/u/.claude/plugins/cache/hippocampus/hippocampus/0.5.0/bin/hippo.js", {}), true);
+  assert.strictEqual(inPluginCache("C:\\Users\\u\\.claude\\plugins\\cache\\h\\h\\0.5.0\\bin\\hippo.js", {}), true);
+  assert.strictEqual(inPluginCache("/opt/x/bin/hippo.js", { CLAUDE_PLUGIN_ROOT: "/opt/x" }), true);
+  assert.strictEqual(inPluginCache("/home/u/code/hippocampus/bin/hippo.js", {}), false);
+  assert.doesNotMatch(hippo(["connect", "codex", "--vault", freshVault()]).stdout, /plugin folder/);
+  const r = hippo(["connect", "codex", "--vault", freshVault()], { env: { ...NO_CLAUDE, CLAUDE_PLUGIN_ROOT: ROOT } });
+  assert.match(r.stdout, /plugin folder, which changes when the plugin updates/);
+});
+
+test("conflicts reads page names with symbols, such as C++, and stays fast on a large wiki", () => {
+  const v = freshVault();
+  page(v, "concepts", "cpp", { title: '"C++ Tools"', aliases: '[CPP, "C++"]' }, "C++ version 20 is used.");
+  page(v, "concepts", "other", { title: "Other" }, "We use C++ version 17 here.");
+  for (let i = 0; i < 300; i++) page(v, "concepts", `p-${i}`, { title: `Page ${i}`, aliases: `[Svc${i}]` }, Array.from({ length: 20 }, (_, j) => `Svc${(i + 1) % 300} uses ${j} workers; see [[p-${(i + 2) % 300}]] on port ${8000 + j}.`).join("\n"));
+  const t0 = Date.now();
+  const found = require("../src/conflicts").find(L.paths(v));
+  assert.ok(Date.now() - t0 < 10000, `took ${Date.now() - t0} ms`);
+  assert.ok(found.some((f) => f.subject === "cpp" && f.attribute === "version"));
+});
+
+test("sleep sends the chosen language to the model and keeps the notes it writes in that language", { skip: process.platform === "win32" }, () => {
+  const v = freshVault(), d = tmp();
+  fs.writeFileSync(path.join(v, ".hippocampus.json"), '{"sleep":{"language":"Spanish"}}');
+  const sid = "abcd1234-0000-4000-8000-000000000000";
+  const t = path.join(d, `${sid}.jsonl`);
+  const lines = [];
+  for (let i = 0; i < 4; i++) {
+    lines.push(JSON.stringify({ type: "user", sessionId: sid, cwd: "/x", message: { role: "user", content: `please fix the deploy script, step ${i}` } }));
+    lines.push(JSON.stringify({ type: "assistant", sessionId: sid, message: { role: "assistant", content: [{ type: "text", text: "done" }] } }));
+  }
+  fs.writeFileSync(t, lines.join("\n") + "\n");
+  const answer = { title: "Arreglo del script de despliegue", summary: "Se arreglo el script.", topics: ["deploy"], what_happened: ["Se corrigio el script"], decisions: [], open_loops: [], lessons: [], wiki_proposals: [], corrections: [], reinforced: [], known_errors: [] };
+  const seen = path.join(d, "prompt.txt");
+  const fake = path.join(d, "fake-claude.js");
+  fs.writeFileSync(fake, `#!/usr/bin/env node\nlet s="";process.stdin.on("data",(c)=>s+=c);process.stdin.on("end",()=>{require("fs").writeFileSync(${JSON.stringify(seen)},s);process.stdout.write(${JSON.stringify(JSON.stringify({ result: JSON.stringify(answer), total_cost_usd: 0.01, usage: {} }))});});\n`);
+  fs.chmodSync(fake, 0o755);
+  const r = hippo(["sleep", "--vault", v, "--transcript", t], { env: { ...process.env, CLAUDE_BIN: fake } });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.match(fs.readFileSync(seen, "utf8"), /write every text value in Spanish/);
+  const eps = fs.readdirSync(L.paths(v).episodes).filter((f) => f.endsWith(".md"));
+  assert.strictEqual(eps.length, 1);
+  assert.match(eps[0], /arreglo-del-script/);
+});

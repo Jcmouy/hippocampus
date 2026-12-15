@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.1
+Fixes from a review of 0.5.0.
+- `hippo conflicts` is much faster on a large wiki: page names are matched with one expression built once (500 pages went from about 20 seconds to under 1).
+- `hippo connect` notes when it runs from Claude Code's plugin folder, whose path changes with each plugin update, and says to run it again after an update.
+- A test now runs sleep end to end with a fake model and checks that the chosen language reaches the prompt.
+- The session-end timing test allows for the time node takes to start, which made it fail now and then on a busy Windows CI machine.
+
 ## 0.5.0
 
 - **Notes in your language.** Sleep writes episodes, lessons and proposals in the language you wrote in during the session (`"sleep": { "language": "auto" }`, the default), or in one you name, such as `"Spanish"`. Code, commands, page names and error messages stay as they are. `hippo init --language <name>` sets it for a new vault, and `hippo doctor` shows it. Only a one- or two-word language name is accepted, so the setting can never add instructions to the prompt.

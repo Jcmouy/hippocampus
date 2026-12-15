@@ -22,6 +22,8 @@ hippo connect codex      # prints the setup for one client, with your vault's pa
 
 File locations move between versions of these apps. If one is wrong, check that client's MCP documentation: the command and its arguments stay the same.
 
+If you installed Hippocampus as a Claude Code plugin, the printed path is inside the plugin folder, which changes when the plugin updates: run `/brain connect <client>` again after an update (`connect` reminds you), or clone the repository for a path that never changes.
+
 The command uses the absolute path of your Node.js, because desktop apps often start servers without your shell's `PATH`.
 
 ## So it is used without asking
