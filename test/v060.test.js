@@ -225,3 +225,11 @@ test("auto-accept thresholds that are not sensible numbers fall back to the defa
   fs.writeFileSync(path.join(v, ".hippocampus.json"), '{"review":{"autoAccept":true,"autoMinReviews":"x","autoMinRate":"x"}}');
   assert.strictEqual(A.gate(L.paths(v)).ok, false);
 });
+
+test("undo of an auto-accepted known error works after the inbox file is gone", () => {
+  const { v, P } = trustVault();
+  require("../src/autoaccept").run(P);
+  for (const f of fs.readdirSync(P.auto)) if (f.endsWith(".md")) fs.unlinkSync(path.join(P.auto, f));
+  assert.strictEqual(hippo(["candidates", "undo", "s1-C4", "--vault", v]).status, 0);
+  assert.doesNotMatch(fs.readFileSync(P.knownErrors, "utf8"), /EADDRINUSE/);
+});

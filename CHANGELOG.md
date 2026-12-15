@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.6.3
+- `hippo candidates undo` on an auto-accepted known error now works even after the inbox file it came from was cleaned up: the error is kept in the decision log.
+
 ## 0.6.2
 Fixes from a review of 0.6.0 and 0.6.1.
 - `hippo conflicts` read "1.000 usuarios" as 1 instead of 1,000, and did not recognise Spanish plurals in "-es" such as "versiones" or "conexiones". Both are fixed.

@@ -119,7 +119,7 @@ function run(P, { dryRun = false } = {}) {
       page = writeLesson(P, x);
       if (!page) continue; // a page with that name exists: leave the candidate for the user
     }
-    L.appendJsonl(P.decisions, { id: x.id, decision: "accepted", auto: true, ts: new Date().toISOString(), page: page || undefined, kind: x.kind });
+    L.appendJsonl(P.decisions, { id: x.id, decision: "accepted", auto: true, ts: new Date().toISOString(), page: page || undefined, error: error || undefined, kind: x.kind });
     out.push({ id: x.id, kind: x.kind, title: x.title, page, error });
   }
   return out;
@@ -139,8 +139,9 @@ function undo(P, id) {
     }
     else did = `${last.page} was already moved or removed`;
   } else {
-    const x = require("./candidates").all(P).find((y) => y.id === id);
-    const e = x && (x.body.match(/^error: (.+)$/m) || [])[1];
+    // The error is kept in the decision log, so undo works even if the inbox file was cleaned up since.
+    const x = last.error ? null : require("./candidates").all(P).find((y) => y.id === id);
+    const e = last.error || (x && (x.body.match(/^error: (.+)$/m) || [])[1]);
     if (e && fs.existsSync(P.knownErrors)) {
       const E = require("./errors");
       const sig = E.signature(e).join(" ");
