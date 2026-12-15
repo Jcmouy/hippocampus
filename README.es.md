@@ -1,0 +1,84 @@
+# Hippocampus
+
+**Una capa de memoria persistente para Claude Code que aprende entre sesiones, guarda todo en Markdown plano y carga solo unos pocos cientos de tokens por sesión.**
+
+[English](README.md) · [Diseño e investigación (en inglés)](docs/design.md) · [Ideas](docs/ideas.md)
+
+Claude empieza cada sesión sin recuerdos. Hippocampus le da una memoria de largo plazo inspirada en la memoria humana:
+
+| Tipo de memoria | Qué guarda | Dónde vive |
+|---|---|---|
+| Semántica | hechos, decisiones, lecciones, fuentes | `wiki/` (páginas Markdown curadas) |
+| Episódica | qué pasó en cada sesión | `episodes/` y los transcripts de Claude Code |
+| Prospectiva | cosas pendientes de hacer | `open-loops.md` |
+| Procedimental | cómo te gusta trabajar | tu `CLAUDE.md`, reglas y skills (solo cambian con tu aprobación) |
+| De trabajo | la conversación actual | la ventana de contexto (protegida durante `/compact`) |
+
+Como el hipocampo del cerebro, **consolida mientras "duerme"**: al terminar una sesión, un modelo chico lee una copia censurada de la sesión y escribe un episodio breve más lecciones, pendientes y propuestas de páginas *candidatas* en una cuarentena. Vos las revisás (`/brain inbox`) y solo lo que aceptás se vuelve conocimiento.
+
+## Por qué gasta poco
+- **Solo se carga sola una pista mínima** (pendientes, tu última sesión en este proyecto, revisiones pendientes): entre 100 y 300 tokens, con tope fijo. La wiki se lee cuando hace falta, empezando por el resumen de una línea (`tldr`) de cada página.
+- **La consolidación corre una vez por sesión, con el modelo más chico y con topes** (por defecto USD 0,15 por corrida, USD 0,50 y 12 corridas por día). Las sesiones con menos de 3 mensajes se saltean.
+- **La deduplicación es determinista** (superposición de palabras contra páginas y pendientes existentes): no gasta tokens.
+- **`/compact` conserva lo importante**: un hook PreCompact le pide al resumen que mantenga decisiones, correcciones y pendientes.
+- `hippo metrics` muestra el costo real, para comprobarlo en vez de creerlo.
+
+## Por qué es seguro que aprenda
+La memoria que se carga en cada sesión es una superficie de ataque (una nota envenenada se vuelve una instrucción permanente). Por eso:
+- **Nada generado automáticamente se carga ni se promueve solo.** Los candidatos quedan en cuarentena hasta que decidís.
+- Los transcripts se leen **sin las entradas ni salidas de herramientas** (donde viven la mayoría de los secretos y el texto web no confiable) y se **censuran** (tokens, claves, URLs de bases de datos, emails) antes de que los vea un modelo.
+- El modelo que consolida corre **sin herramientas y sin guardar sesión**, y su salida se revisa en busca de texto con forma de instrucción o caracteres invisibles.
+- `raw/` solo admite agregar archivos (hook pre-commit de git), y `hippo lint` / `hippo scan` buscan secretos y Unicode oculto.
+- Olvidar **archiva, nunca borra**: una página por vez, con tu aprobación y con forma de deshacerlo.
+
+## Requisitos
+- [Claude Code](https://code.claude.com) y Node.js 18 o superior. Sin dependencias de npm.
+- Windows, macOS y Linux. Se recomienda git (versionado y hook pre-commit).
+
+## Inicio rápido
+```bash
+git clone https://github.com/Jcmouy/hippocampus.git
+cd hippocampus
+node bin/hippo.js init ~/brain          # crea tu bóveda (una carpeta aparte y privada)
+node bin/hippo.js install --vault ~/brain
+node bin/hippo.js doctor --vault ~/brain
+```
+En Windows (PowerShell) usá `$HOME\brain` en lugar de `~/brain`. Reiniciá Claude Code. Opcional: `npm link` dentro del repo te da el comando `hippo`.
+
+Después, en cualquier sesión de Claude Code:
+- `/brain query ¿cómo desplegamos la API?`
+- `/brain ingest https://example.org/articulo` (o un archivo)
+- `/brain recall el bug del login` (busca en sesiones pasadas)
+- `/brain inbox` (revisar lo que Claude aprendió)
+- `/brain lint`
+
+Tu bóveda es tuya: guardala en un repositorio git **privado**. Este repositorio solo tiene el código.
+
+### Opciones de instalación
+| Opción | Efecto |
+|---|---|
+| `--auto-memory` | guarda la memoria automática de Claude Code dentro de la bóveda (`<bóveda>/memory`, vía `autoMemoryDirectory`) para que también quede versionada |
+| `--keep-transcripts 180` | conserva los transcripts más tiempo (`cleanupPeriodDays`), así `recall` busca más atrás |
+| `--prompt-hint` | activa pistas en el momento: si un mensaje coincide mucho con páginas de la wiki, agrega uno o dos nombres de página (≤120 tokens) |
+| `--shell-form` | escribe los hooks como comandos de shell, para versiones de Claude Code sin hooks en forma exec |
+| `--dry-run` | muestra el `settings.json` resultante sin escribirlo |
+
+`install` hace copia de `~/.claude/settings.json`, agrega sus hooks sin tocar los tuyos y se puede correr de nuevo sin duplicar. `hippo uninstall` quita solo sus hooks. Nunca edita un `CLAUDE.md`: imprime un fragmento de 3 líneas para que lo agregues después de leerlo.
+
+### Usarlo desde Claude Desktop u otros clientes MCP
+```bash
+claude mcp add hippocampus -- node /ruta/a/hippocampus/bin/hippo.js mcp --vault ~/brain
+```
+El servidor MCP es **solo lectura**: `memory_find`, `memory_read_page`, `memory_recall`, `memory_open_loops`.
+
+## Comandos
+Los mismos que en el [README en inglés](README.md#commands): `init`, `install`, `uninstall`, `doctor`, `find`, `recall`, `candidates`, `lint`, `decay`, `metrics`, `sleep`, `scan`, `mcp`. Todos aceptan `--vault <carpeta>` (por defecto `HIPPO_HOME` o `~/brain`).
+
+## Configuración
+Archivo opcional `<bóveda>/.hippocampus.json`; los valores y su significado están en el [README en inglés](README.md#configuration). El trabajo de "sueño" usa `claude -p`, o sea la misma cuenta que usa tu Claude Code (uso de la suscripción o crédito de API). Con `"sleep": { "enabled": false }` el aprendizaje se apaga.
+
+## Créditos
+La capa wiki sigue el [patrón LLM Wiki](https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f) de Andrej Karpathy (raw / wiki / esquema; ingest, query, lint). Las capas de sueño, recuerdo, pendientes y olvido, y el modelo de seguridad, son agregados de este proyecto.
+
+## Licencia
+[MIT](LICENSE)

@@ -1,0 +1,22 @@
+name: ci
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        node: [18, 22]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm test
+      - name: Template vault lints clean
+        shell: bash
+        run: node bin/hippo.js init "$RUNNER_TEMP/vault" && node bin/hippo.js lint --vault "$RUNNER_TEMP/vault"
+      - name: No secrets in the repository
+        run: node bin/hippo.js scan .

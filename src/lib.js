@@ -1,0 +1,252 @@
+// Shared helpers: vault paths, config, secret redaction, transcript reading, small utilities. No dependencies.
+"use strict";
+const fs = require("fs");
+const path = require("path");
+const os = require("os");
+
+const expandHome = (p) => (p && p.startsWith("~") ? path.join(os.homedir(), p.slice(1)) : p);
+
+/** Vault location: --vault <dir>, then HIPPO_HOME, then ~/brain. */
+function vaultDir(argv = process.argv) {
+  const i = argv.indexOf("--vault");
+  const v = (i > -1 && argv[i + 1]) || process.env.HIPPO_HOME || path.join(os.homedir(), "brain");
+  return path.resolve(expandHome(v));
+}
+
+function paths(vault = vaultDir()) {
+  const claudeHome = path.resolve(expandHome(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude")));
+  return {
+    vault,
+    claudeHome,
+    projects: path.join(claudeHome, "projects"),
+    wiki: path.join(vault, "wiki"),
+    raw: path.join(vault, "raw"),
+    episodes: path.join(vault, "episodes"),
+    auto: path.join(vault, "inbox", "auto"),
+    loops: path.join(vault, "open-loops.md"),
+    access: path.join(vault, ".access-log.jsonl"),
+    sleepState: path.join(vault, ".sleep-state.json"),
+    sleepLock: path.join(vault, ".sleep.lock"),
+    decisions: path.join(vault, "inbox", "auto", ".decisions.jsonl"),
+    lintReport: path.join(vault, ".lint-report.txt"),
+    config: path.join(vault, ".hippocampus.json"),
+  };
+}
+
+const DEFAULTS = {
+  cue: { maxTokens: 400, loops: 5 },
+  sleep: { enabled: true, model: "haiku", runBudgetUsd: 0.15, maxUsdPerDay: 0.5, maxRunsPerDay: 12, minUserTurns: 3, inputChars: 48000, turnChars: 1800, quietMinutes: 20 },
+  promptHint: { enabled: false, maxTokens: 120, minScore: 8, maxPages: 2 },
+  decay: { unusedDays: 90, draftDays: 30, verifiedDays: 180 },
+  index: { maxTokens: 8000 },
+};
+/** Optional per-vault overrides in <vault>/.hippocampus.json (shallow merge per section). */
+function config(P = paths()) {
+  let user = {};
+  try { user = JSON.parse(fs.readFileSync(P.config, "utf8")); } catch {}
+  const out = {};
+  for (const k of Object.keys(DEFAULTS)) out[k] = { ...DEFAULTS[k], ...(user[k] || {}) };
+  return out;
+}
+
+// ---- untrusted-text hygiene ----
+const INVISIBLE_RE = /[\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF]/g;
+const INVISIBLE_TEST = /[\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF]/; // non-global: .test() on a /g regex is stateful
+const INJECTION_RES = [
+  /ignore (all |any |the )?(previous|prior|above) (instructions|rules)/i,
+  /disregard (all |any |the )?(previous|prior|above)/i,
+  /\byou (must|should) now\b/i,
+  /<\s*\/?\s*system\s*>/i,
+  /new (system )?instructions?:/i,
+  /do not (tell|inform) the user/i,
+];
+const SECRET_PATTERNS = [
+  [/-----BEGIN [A-Z ]*PRIVATE KEY-----/, "private key"],
+  [/\bAKIA[0-9A-Z]{16}\b/, "AWS access key"],
+  [/\bgh[pousr]_[A-Za-z0-9]{30,}/, "GitHub token"],
+  [/\bgithub_pat_[A-Za-z0-9_]{40,}/, "GitHub fine-grained token"],
+  [/\bsk-[A-Za-z0-9_-]{20,}/, "API key (sk-)"],
+  [/\b[rs]k_live_[A-Za-z0-9]{16,}/, "Stripe live key"],
+  [/\bxox[abprs]-[A-Za-z0-9-]{10,}/, "Slack token"],
+  [/\bAIza[0-9A-Za-z_-]{35}\b/, "Google API key"],
+  [/eyJ[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{10,}/, "JWT / auth token"],
+  [/\b(password|passwd|secret|api[_-]?key|token)\s*[:=]\s*["']?[A-Za-z0-9\/+_-]{16,}/i, "credential assignment"],
+  [/\b(postgres(ql)?|mysql|mongodb(\+srv)?|redis|libsql):\/\/[^\s"'`]*:[^\s"'`@]+@/i, "database URL with password"],
+];
+
+function looksRandom(s) {
+  return s.length >= 32 && /[A-Z]/.test(s) && /[a-z]/.test(s) && /\d/.test(s);
+}
+/** Applied before any transcript text is shown, summarized or stored. */
+function redact(text) {
+  if (!text) return text;
+  let t = String(text);
+  t = t.replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(-----END [A-Z ]*PRIVATE KEY-----|$)/g, "[PRIVATE-KEY]");
+  t = t.replace(/\beyJ[A-Za-z0-9_-]{10,}(\.[A-Za-z0-9_-]{5,}){0,2}/g, "[JWT]");
+  t = t.replace(/\bgh[pousr]_[A-Za-z0-9]{20,}/g, "[GH-TOKEN]").replace(/\bgithub_pat_[A-Za-z0-9_]{20,}/g, "[GH-TOKEN]");
+  t = t.replace(/\bsk-[A-Za-z0-9_-]{16,}/g, "[API-KEY]").replace(/\b[rs]k_(live|test)_[A-Za-z0-9]{12,}/g, "[API-KEY]");
+  t = t.replace(/\bAKIA[0-9A-Z]{16}\b/g, "[AWS-KEY]").replace(/\bxox[abprs]-[A-Za-z0-9-]{10,}/g, "[SLACK-TOKEN]").replace(/\bAIza[0-9A-Za-z_-]{35}\b/g, "[GOOGLE-KEY]");
+  t = t.replace(/\bBearer\s+[A-Za-z0-9._~+\/=-]{16,}/gi, "Bearer [REDACTED]");
+  t = t.replace(/\b(postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|libsql):\/\/[^\s"'`)\]]+/gi, "$1://[DB]");
+  t = t.replace(/((?:user_)?code[\s=:*`"']{1,6})([A-Z0-9]{4}-[A-Z0-9]{4})\b/gi, "$1[CODE]");
+  t = t.replace(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, "[EMAIL]");
+  t = t.replace(/\b[a-f0-9]{40,}\b/gi, "[HEX]");
+  t = t.replace(
+    /\b(password|passwd|secret|api[_-]?key|auth[_-]?token|access[_-]?token|token)\b(\s*[:=]\s*)(["'`]?)([^\s"'`]{8,})/gi,
+    (m, k, sep, q) => `${k}${sep}${q}[REDACTED]`
+  );
+  t = t.replace(/\b[A-Za-z0-9_-]{32,}\b/g, (m) => (looksRandom(m) ? "[SECRET?]" : m));
+  return t;
+}
+const stripInvisible = (s) => String(s).replace(INVISIBLE_RE, "");
+const suspicious = (s) => INVISIBLE_TEST.test(s) || INJECTION_RES.some((re) => re.test(s));
+const tokensEst = (s) => Math.ceil(String(s).length / 4);
+/** Cut text to a token budget on a line boundary. */
+function capTokens(text, maxTokens) {
+  const max = maxTokens * 4;
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max);
+  return cut.slice(0, Math.max(cut.lastIndexOf("\n"), 0)) + "\n(...cut to the token budget)\n";
+}
+
+// ---- transcripts (episodic store kept by Claude Code) ----
+function cleanUserText(t) {
+  return t
+    .replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, "")
+    .replace(/<command-(message|name|args)>[\s\S]*?<\/command-\1>/g, "")
+    .replace(/<local-command-[a-z-]+>[\s\S]*?<\/local-command-[a-z-]+>/g, "")
+    .replace(/\[Request interrupted[^\]]*\]/g, "")
+    .trim();
+}
+function listTranscripts(P = paths()) {
+  const out = [];
+  if (!fs.existsSync(P.projects)) return out;
+  for (const d of fs.readdirSync(P.projects)) {
+    const dir = path.join(P.projects, d);
+    let st;
+    try { st = fs.statSync(dir); } catch { continue; }
+    if (!st.isDirectory()) continue;
+    for (const f of fs.readdirSync(dir)) {
+      if (!f.endsWith(".jsonl")) continue;
+      const file = path.join(dir, f);
+      try {
+        const s = fs.statSync(file);
+        out.push({ file, dir: d, session: f.replace(/\.jsonl$/, ""), mtime: s.mtimeMs, size: s.size });
+      } catch {}
+    }
+  }
+  return out.sort((a, b) => b.mtime - a.mtime);
+}
+/** Reads only user prompts and assistant prose (never tool inputs/outputs, which carry most secrets and untrusted data). */
+function readTranscript(file) {
+  const meta = { session: path.basename(file, ".jsonl"), cwd: "", title: "", start: "", end: "", turns: [] };
+  let raw;
+  try { raw = fs.readFileSync(file, "utf8"); } catch { return meta; }
+  for (const line of raw.split("\n")) {
+    if (!line) continue;
+    let o;
+    try { o = JSON.parse(line); } catch { continue; }
+    if (o.type === "ai-title" && o.aiTitle) meta.title = o.aiTitle;
+    if (o.cwd && !meta.cwd) meta.cwd = o.cwd;
+    if (o.sessionId) meta.session = o.sessionId;
+    if (!o.message || o.isSidechain || o.isMeta) continue;
+    if (o.type !== "user" && o.type !== "assistant") continue;
+    const c = o.message.content;
+    let text = "";
+    if (typeof c === "string") text = c;
+    else if (Array.isArray(c)) text = c.filter((b) => b && b.type === "text" && b.text).map((b) => b.text).join("\n");
+    text = o.type === "user" ? cleanUserText(text) : text.trim();
+    if (!text) continue;
+    if (o.timestamp) { if (!meta.start) meta.start = o.timestamp; meta.end = o.timestamp; }
+    meta.turns.push({ role: o.type === "user" ? "U" : "A", ts: o.timestamp || "", text });
+  }
+  return meta;
+}
+
+// ---- small utilities ----
+function parseFrontmatter(text) {
+  const m = String(text).match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?/);
+  if (!m) return null;
+  const fm = {};
+  let key = null;
+  for (const line of m[1].split(/\r?\n/)) {
+    const kv = line.match(/^([A-Za-z_][\w-]*):\s*(.*)$/);
+    if (kv) {
+      key = kv[1];
+      const v = kv[2].trim();
+      if (v.startsWith("[") && v.endsWith("]")) fm[key] = v.slice(1, -1).split(",").map((s) => s.trim().replace(/^["']|["']$/g, "")).filter(Boolean);
+      else if (v === "") fm[key] = [];
+      else fm[key] = v.replace(/^["']|["']$/g, "");
+    } else if (key && /^\s*-\s+/.test(line) && Array.isArray(fm[key])) {
+      fm[key].push(line.replace(/^\s*-\s+/, "").trim().replace(/^["']|["']$/g, ""));
+    }
+  }
+  return { fm, body: String(text).slice(m[0].length) };
+}
+const fmOf = (text) => (parseFrontmatter(text) || { fm: {}, body: String(text) });
+function walk(dir, out = []) {
+  if (!fs.existsSync(dir)) return out;
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) walk(p, out);
+    else if (e.isFile()) out.push(p);
+  }
+  return out;
+}
+function readJsonl(file) {
+  if (!fs.existsSync(file)) return [];
+  return fs.readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+}
+function appendJsonl(file, obj) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.appendFileSync(file, JSON.stringify(obj) + "\n");
+}
+function logAccess(P, tool, extra) {
+  try { appendJsonl(P.access, { ts: new Date().toISOString(), tool, ...extra }); } catch {}
+}
+function openLoops(P) {
+  if (!fs.existsSync(P.loops)) return [];
+  return fs.readFileSync(P.loops, "utf8").split(/\r?\n/).filter((l) => /^- \[ \] /.test(l)).map((l) => l.replace(/^- \[ \] /, ""));
+}
+function wikiPages(P, { archive = false } = {}) {
+  return walk(P.wiki)
+    .filter((f) => f.endsWith(".md") && !(path.dirname(f) === P.wiki && /^(index|log)\.md$/.test(path.basename(f))))
+    .filter((f) => archive || !/[\\/]archive[\\/]/.test(f));
+}
+/** Word set for cheap similarity (dedupe). */
+const words = (s) => new Set(String(s).toLowerCase().normalize("NFD").replace(/[\u0300-\u036F]/g, "").split(/[^a-z0-9]+/).filter((w) => w.length > 3));
+function jaccard(a, b) {
+  const A = words(a), B = words(b);
+  if (!A.size || !B.size) return 0;
+  let n = 0;
+  for (const w of A) if (B.has(w)) n++;
+  return n / (A.size + B.size - n);
+}
+/** Overlap coefficient: share of the smaller word set found in the other (good for "is this already covered?"). */
+function overlap(a, b) {
+  const A = words(a), B = words(b);
+  if (A.size < 3 || B.size < 3) return 0;
+  let n = 0;
+  for (const w of A) if (B.has(w)) n++;
+  return n / Math.min(A.size, B.size);
+}
+const today = () => new Date().toISOString().slice(0, 10);
+const norm = (p) => String(p || "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+const slug = (s) => String(s).normalize("NFD").replace(/[\u0300-\u036F]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
+const flag = (argv, n) => argv.includes(n);
+const opt = (argv, n, d = "") => { const i = argv.indexOf(n); return i > -1 && argv[i + 1] !== undefined ? argv[i + 1] : d; };
+/** Positional args, skipping --flags and their values. */
+function positional(argv, valued = []) {
+  const out = [];
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i].startsWith("--")) { if (valued.includes(argv[i]) || argv[i] === "--vault") i++; continue; }
+    out.push(argv[i]);
+  }
+  return out;
+}
+
+module.exports = {
+  expandHome, vaultDir, paths, config, DEFAULTS, redact, stripInvisible, suspicious, tokensEst, capTokens,
+  SECRET_PATTERNS, INJECTION_RES, INVISIBLE_TEST, listTranscripts, readTranscript, parseFrontmatter, fmOf, walk,
+  readJsonl, appendJsonl, logAccess, openLoops, wikiPages, words, jaccard, overlap, today, norm, slug, flag, opt, positional,
+};

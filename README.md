@@ -1,0 +1,118 @@
+# Hippocampus
+
+**A persistent memory layer for Claude Code that learns between sessions, keeps everything as plain Markdown, and loads only a few hundred tokens per session.**
+
+[Español](README.es.md) · [Design and research](docs/design.md) · [Ideas](docs/ideas.md)
+
+Claude starts every session with a blank context. Hippocampus gives it a long-term memory modelled on how human memory works:
+
+| Memory type | What it holds | Where it lives |
+|---|---|---|
+| Semantic | facts, decisions, lessons, sources | `wiki/` (curated Markdown pages) |
+| Episodic | what happened in each session | `episodes/` + Claude Code transcripts |
+| Prospective | things to remember to do | `open-loops.md` |
+| Procedural | how you like to work | your `CLAUDE.md`, rules and skills (changed only with your approval) |
+| Working | the current conversation | the context window (protected during `/compact`) |
+
+Like the brain's hippocampus, it **consolidates during "sleep"**: when a session ends, a small model reads a redacted copy of it and writes a short episode plus *candidate* lessons, to-dos and page proposals into a quarantine. You review them (`/brain inbox`) and only what you accept becomes knowledge.
+
+## Why it is cheap
+- **Only a tiny cue is loaded automatically** (open loops, your last session in this project, pending reviews): about 100-300 tokens, hard-capped. The wiki is read on demand, one-line summary (`tldr`) first.
+- **Consolidation runs once per session, on the smallest model, with caps** (default $0.15 per run, $0.50 and 12 runs per day). Sessions with fewer than 3 prompts are skipped.
+- **Deduplication is deterministic** (word overlap against existing pages and loops), so no tokens are spent on it.
+- **`/compact` keeps what matters**: a PreCompact hook tells the summarizer to keep decisions, corrections and open loops.
+- `hippo metrics` shows the real cost of all of this, so you can check rather than trust.
+
+## Why it is safe to keep learning
+Memory that is loaded into every session is an attack surface (a poisoned note becomes a permanent instruction). So:
+- **Nothing auto-generated is ever auto-loaded or promoted.** Candidates stay quarantined until you decide.
+- Transcripts are read **without tool inputs or outputs** (where most secrets and untrusted web text live), and are **redacted** (tokens, keys, database URLs, emails) before any model sees them.
+- The model that consolidates runs **with no tools and no session persistence**, and its output is scanned for instruction-like and invisible text.
+- `raw/` is append-only (git pre-commit hook), and `hippo lint` / `hippo scan` check for secrets and hidden Unicode.
+- Forgetting **archives, never deletes**, one page at a time, with your approval and an undo.
+
+## Requirements
+- [Claude Code](https://code.claude.com) and Node.js 18 or newer. No npm dependencies.
+- Windows, macOS and Linux. Git is recommended (versioning and the pre-commit hook).
+
+## Quick start
+```bash
+git clone https://github.com/Jcmouy/hippocampus.git
+cd hippocampus
+node bin/hippo.js init ~/brain          # creates your vault (a separate, private folder)
+node bin/hippo.js install --vault ~/brain
+node bin/hippo.js doctor --vault ~/brain
+```
+On Windows (PowerShell) use `$HOME\brain` instead of `~/brain`. Restart Claude Code. Optional: `npm link` inside the repo gives you a `hippo` command.
+
+Then, in any Claude Code session:
+- `/brain query how did we deploy the API?`
+- `/brain ingest https://example.org/article` (or a file)
+- `/brain recall the login bug` (searches past sessions)
+- `/brain inbox` (review what Claude learned)
+- `/brain lint`
+
+Your vault is yours: keep it in a **private** git repository. This repository holds only the code.
+
+### Install options
+| Flag | Effect |
+|---|---|
+| `--auto-memory` | stores Claude Code's own auto memory inside the vault (`<vault>/memory`, via `autoMemoryDirectory`) so it is versioned too |
+| `--keep-transcripts 180` | keeps session transcripts longer (`cleanupPeriodDays`), so `recall` can search further back |
+| `--prompt-hint` | turns on just-in-time hints: when a prompt strongly matches wiki pages, one or two page names are added (≤120 tokens) |
+| `--shell-form` | writes hooks as shell commands, for Claude Code versions without exec-form hooks |
+| `--dry-run` | prints the resulting `settings.json` without writing it |
+
+`install` backs up `~/.claude/settings.json`, merges its hooks without touching yours, and is safe to re-run. `hippo uninstall` removes only its own hooks. It never edits a `CLAUDE.md`; it prints a 3-line snippet you can add after reading it.
+
+### Use it from Claude Desktop or other MCP clients
+```bash
+claude mcp add hippocampus -- node /path/to/hippocampus/bin/hippo.js mcp --vault ~/brain
+```
+The MCP server is **read-only**: `memory_find`, `memory_read_page`, `memory_recall`, `memory_open_loops`.
+
+## Commands
+| Command | What it does |
+|---|---|
+| `hippo init [dir]` | create a vault from the template (never overwrites) |
+| `hippo install` / `uninstall` | wire / unwire hooks and the `/brain` skill |
+| `hippo doctor` | check the installation |
+| `hippo find <terms>` | search the wiki (name, aliases, tags, tldr, body) |
+| `hippo recall <terms> [--repo path]` | search episodes, past transcripts and git history |
+| `hippo candidates list\|show\|accept\|reject\|stats` | the review queue |
+| `hippo lint [--report]` | structure, links, index budget, secrets, hidden text, golden questions |
+| `hippo decay [--apply\|--restore page]` | what to re-verify or archive |
+| `hippo metrics` | is it learning, is it used, what does it cost |
+| `hippo sleep --catchup [--dry-run]` | consolidate finished sessions now |
+| `hippo scan [dir]` | secret / hidden-text scan of any folder |
+| `hippo mcp` | read-only MCP server |
+
+All commands take `--vault <dir>` (default: `HIPPO_HOME`, else `~/brain`).
+
+## Configuration
+Optional `<vault>/.hippocampus.json` (every key is optional):
+```json
+{
+  "cue": { "maxTokens": 400, "loops": 5 },
+  "sleep": { "enabled": true, "model": "haiku", "runBudgetUsd": 0.15, "maxUsdPerDay": 0.5, "maxRunsPerDay": 12, "minUserTurns": 3 },
+  "promptHint": { "enabled": false, "maxTokens": 120, "minScore": 8, "maxPages": 2 },
+  "decay": { "unusedDays": 90, "draftDays": 30, "verifiedDays": 180 },
+  "index": { "maxTokens": 8000 }
+}
+```
+The sleep job calls `claude -p`, so it uses whatever account your Claude Code uses (subscription usage or API credit). Set `"sleep": { "enabled": false }` to turn learning off.
+
+Weekly lint without a session: on Windows run `scripts/install-weekly-lint.ps1`; on macOS/Linux add a cron line such as `0 9 * * 1 node /path/to/hippocampus/bin/hippo.js lint --report --quiet --vault ~/brain`. The session-start hook also refreshes a report older than 7 days.
+
+## How a session flows
+1. **Start:** the SessionStart hook prints the cue and, in the background, consolidates any session that was missed.
+2. **Work:** Claude reads the vault only when needed (`/brain`, `hippo find`). Optional prompt hints point to relevant pages.
+3. **Compact:** the PreCompact hook keeps decisions, corrections and loops in the summary.
+4. **End:** the SessionEnd hook starts `sleep` in the background (it returns in milliseconds).
+5. **Later:** you review candidates; accepted ones become pages, lessons or loops. `metrics` tracks the acceptance rate, and only after 20+ reviews at ≥80% is it worth considering more autonomy.
+
+## Credits
+The wiki layer follows Andrej Karpathy's [LLM Wiki pattern](https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f) (raw / wiki / schema; ingest, query, lint). The sleep, recall, open-loop and forgetting layers, and the safety model, are this project's additions. See [docs/design.md](docs/design.md).
+
+## License
+[MIT](LICENSE)

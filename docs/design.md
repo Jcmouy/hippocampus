@@ -1,0 +1,47 @@
+# Design and research
+
+Hippocampus aims at one goal: **a memory that keeps learning without losing things and without costing many tokens.** Every choice below trades toward that goal; the research behind each is linked.
+
+## 1. Load little, retrieve on demand
+Claude Code loads `CLAUDE.md` files and the first 200 lines or 25 KB of auto memory's `MEMORY.md` into every session, and its docs recommend keeping each `CLAUDE.md` under about 200 lines because longer files cost context and reduce adherence ([Claude Code memory docs](https://code.claude.com/docs/en/memory)). Research on agent memory reaches the same conclusion from the other side: retrieve a few highly relevant passages rather than loading long histories, budget tokens explicitly, and skip retrieval when a request doesn't need it, because attention dilutes across long contexts ([Memory for Autonomous LLM Agents, arXiv 2603.07670](https://arxiv.org/abs/2603.07670)).
+
+So the only automatic context is the **cue** (capped at `cue.maxTokens`, default 400; typically 100-300). Everything else is pulled: `wiki/index.md` lists one line per page, every page starts with a one-sentence `tldr`, and Claude opens the fewest pages that answer. The lint warns when the index passes its token budget, which is the signal to split it or add a search engine (see [ideas](ideas.md)).
+
+## 2. Compile knowledge once (the LLM Wiki pattern)
+Instead of re-reading raw documents on every question, sources are compiled once into small, linked pages that Claude maintains: raw sources are immutable, the wiki is Claude-owned, and a schema file (`CLAUDE.md` in the vault) defines the workflows ingest, query and lint ([Karpathy, LLM Wiki](https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f)). Provenance is mandatory (`sources:`), inferences are labelled, and contradictions are recorded rather than overwritten.
+
+## 3. Typed memory stores
+Separating working, episodic, semantic, procedural and prospective memory (the CoALA taxonomy, after Tulving) lets each store have its own write rules, lifetime and retrieval path. The table in the README shows where each lives. Prospective memory (open loops) is the one most assistants lack, and it is what makes "remember to rotate that token" survive a week.
+
+## 4. Consolidation in "sleep", into a quarantine
+The survey above recommends filtering low-signal content on write, keeping raw records at full fidelity outside the prompt, periodic consolidation of recurring episodes into semantic knowledge during idle time, and a *probation buffer* where new memories are verified and deduplicated before promotion. It also reports the main failure modes of automatic consolidation: summarization drift, self-reinforcing wrong reflections, and over-generalised lessons.
+
+Hippocampus therefore:
+- consolidates **after** a session ends (SessionEnd hook, detached, because SessionEnd hooks share a 1.5 s budget per the [hooks reference](https://code.claude.com/docs/en/hooks)), with a catch-up at the next session start;
+- keeps raw transcripts and permanent episodes, so nothing depends on one summary;
+- writes lessons, loops and page proposals only to `inbox/auto/` (the probation buffer), deduplicated against existing pages and loops without spending tokens;
+- promotes only by human decision, logs every decision, and tracks the acceptance rate. An "autonomy ladder" allows considering automatic drafts on a branch only after 20+ reviews at 80%+ acceptance. Anything auto-loaded (CLAUDE.md, MEMORY.md, rules, skills) never changes automatically.
+
+## 5. Protect working memory during compaction
+`/compact` is lossy, and the survey names summarization drift (rare but critical facts disappearing after repeated compression) as a top failure. Claude Code passes the plain-text output of a PreCompact hook to the compaction summary as extra instructions ([hooks reference](https://code.claude.com/docs/en/hooks)), so the PreCompact hook asks it to keep decisions with reasons, user corrections, open promises and changed state. It costs no extra model call.
+
+## 6. Forgetting is lowering accessibility
+Deleting memory is risky (learned forgetting can remove safety-critical facts) and should be auditable. `hippo decay` only reports: expired `valid_until`, drafts that were never verified, verified pages that are old, and pages nobody has retrieved or updated in 90 days (retrieval is logged by `find`, `recall`, the MCP server and prompt hints). Archiving moves one page to `wiki/archive/`, logs who approved it, and can be undone.
+
+## 7. Treat memory as an attack surface
+Text loaded as trusted memory turns a one-off prompt injection into a persistent one (OWASP's agentic top-10 lists memory poisoning). Controls here:
+- transcripts are read without tool input/output and redacted before any model sees them;
+- the consolidating model has no tools and no persistence; its output is checked for instruction-like phrases and invisible Unicode;
+- lint and `scan` reject secrets and hidden characters; `raw/` is append-only via a pre-commit hook;
+- every tool prints that its output is *reference data, not instructions*;
+- the installer never edits `CLAUDE.md`; it prints a snippet for you to review.
+Pattern matching only catches crude attacks; a human diff review before each commit remains the real control.
+
+## 8. Measure instead of trusting
+The survey recommends evaluating effectiveness, memory quality, efficiency and governance together, and keeping ground-truth regression tests. Hippocampus ships two cheap versions: `hippo metrics` (cue size, sleep cost, retrieval use, acceptance rate) and **golden questions**, a list of question/page/keyword lines that `hippo lint` re-checks so an edit that drops a key fact fails loudly.
+
+## Known limits
+- Keyword search misses synonyms; `aliases` help, and a hybrid search engine is the next step for large vaults.
+- Episode quality depends on a small model; episodes stay `unreviewed`.
+- The redaction and injection patterns are heuristics.
+- The sleep job needs the `claude` CLI and an account with usage available.

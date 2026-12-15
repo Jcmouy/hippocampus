@@ -1,0 +1,29 @@
+# Workflows in detail
+
+## Ingest (one source at a time; the user stays involved)
+1. Classify the source (article, paper, transcript, docs, report, code, personal note) and extract with a depth that fits its type.
+2. Save the original into `raw/` with a kebab-case name if it isn't there (images into `raw/assets/` with a one-line description). Never edit an existing raw file.
+3. Tell the user 3-5 key takeaways and ask what to emphasise.
+4. Write `wiki/sources/<name>.md`. Update or create the entity, concept and other pages it touches (usually 5-15), noting where it contradicts or strengthens existing claims.
+5. Update `wiki/index.md` and append to `wiki/log.md` (`## [YYYY-MM-DD] ingest | Title`).
+6. Run `lint`, fix errors, show `git diff --stat` and the main changes, and wait for approval before committing (`ingest: <title>`).
+
+## Query
+1. `find <terms>` and the index; choose pages by `tldr`; read only those.
+2. Answer with `[[page]]` citations, quoting raw sources when needed; separate `Inference:`.
+3. Offer to file a reusable answer under `wiki/syntheses/` (then index + log as `query | ...`).
+4. If the vault cannot answer, say so and suggest what to ingest. Do not invent.
+
+## Review candidates
+`candidates list`, then `candidates show <id>` as needed. For each: accept (as which page, lesson or loop), reject (duplicate, trivial, wrong) or edit, with a reason. A candidate marked `possible duplicate of [[x]]` usually means: update page x instead. After the user decides, draft the page or loop with them, record it (`candidates accept <id> --page <name>` or `reject <id> --note ...`), lint, show the diff.
+
+## Lint
+1. `lint` and fix structural errors.
+2. Semantic pass, as a read-only report first: contradictions, claims superseded by newer sources, expired `valid_until`, concepts mentioned on 3+ pages without their own page, weak provenance, drafts older than 30 days, gaps worth a web search, next questions.
+3. Present findings ranked by importance; apply fixes only after approval; log as `lint | ...`.
+
+## Forgetting
+`decay` reports pages to re-verify or archive. Archiving is one page at a time, after approval: `decay --apply <page>` (undo: `--restore <page>`). Nothing is deleted.
+
+## Capture during work
+When the user corrects you or a hard-won lesson appears, offer to add it to `inbox.md` or `wiki/lessons/` as `status: draft`. Promoting it into any instruction file needs the user's approval.

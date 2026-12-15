@@ -1,0 +1,12 @@
+#!/bin/sh
+# Vault pre-commit: raw/ is append-only, the wiki must lint clean, and no secrets may be committed.
+# Enabled by `hippo init` (git config core.hooksPath githooks). Bypass only knowingly: git commit --no-verify
+HIPPO="${HIPPO_CLI:-{{HIPPO_CLI}}}"
+changed_raw=$(git diff --cached --name-status -- raw/ | grep -v '^A' || true)
+if [ -n "$changed_raw" ]; then
+  echo "pre-commit: raw/ is append-only; these changes modify or delete raw files:"
+  echo "$changed_raw"
+  exit 1
+fi
+node "$HIPPO" lint --quiet --vault . || { echo "pre-commit: fix the lint errors above"; exit 1; }
+node "$HIPPO" scan . || { echo "pre-commit: possible secret found (see above)"; exit 1; }

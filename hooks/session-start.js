@@ -1,0 +1,23 @@
+#!/usr/bin/env node
+// SessionStart hook: prints the small retrieval cue (plain stdout is added to Claude's context),
+// and in the background catches up on unconsolidated sessions and refreshes a stale lint report.
+"use strict";
+const fs = require("fs");
+const L = require("../src/lib");
+const { readStdin, detached } = require("./_io");
+
+try {
+  const argv = process.argv.slice(2);
+  const input = readStdin();
+  const P = L.paths(L.vaultDir(argv));
+  if (!fs.existsSync(P.vault)) process.exit(0);
+  const v = ["--vault", P.vault];
+  if (!input.source || input.source === "startup") {
+    detached("sleep.js", ["--catchup", ...v]);
+    let age = Infinity;
+    try { age = Date.now() - fs.statSync(P.lintReport).mtimeMs; } catch {}
+    if (age > 7 * 864e5) detached("lint.js", ["--report", "--quiet", ...v]);
+  }
+  process.stdout.write(require("../src/cue").build(P, input.cwd || process.cwd()));
+} catch {}
+process.exit(0);

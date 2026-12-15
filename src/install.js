@@ -1,0 +1,104 @@
+// Wires Hippocampus into Claude Code: hooks in ~/.claude/settings.json (merged, backed up, idempotent) and the /brain skill.
+// Usage: hippo install [--vault dir] [--auto-memory] [--keep-transcripts N] [--prompt-hint] [--shell-form] [--dry-run]
+//        hippo uninstall [--dry-run]
+// Never edits any CLAUDE.md: it prints a suggested snippet instead, because instruction files deserve a human review.
+"use strict";
+const fs = require("fs");
+const path = require("path");
+const L = require("./lib");
+
+const ROOT = path.resolve(__dirname, "..");
+const HOOKS = path.join(ROOT, "hooks");
+const MARK = "hippocampus"; // entries we own are recognised by their script path
+
+function hookEntry(script, vault, shellForm, timeout) {
+  const file = path.join(HOOKS, script);
+  return shellForm
+    ? { type: "command", command: `node "${file}" --vault "${vault}"`, timeout }
+    : { type: "command", command: process.execPath, args: [file, "--vault", vault], timeout };
+}
+const ours = (h) => { const j = JSON.stringify(h || {}); return j.includes(JSON.stringify(HOOKS).slice(1, -1)) || new RegExp(MARK, "i").test(j); };
+
+function removeOurs(settings) {
+  const hooks = settings.hooks || {};
+  for (const ev of Object.keys(hooks)) {
+    hooks[ev] = (hooks[ev] || []).map((g) => ({ ...g, hooks: (g.hooks || []).filter((h) => !ours(h)) })).filter((g) => (g.hooks || []).length);
+    if (!hooks[ev].length) delete hooks[ev];
+  }
+  if (Object.keys(hooks).length) settings.hooks = hooks; else delete settings.hooks;
+  return settings;
+}
+
+function plan(settings, { vault, autoMemory, keepTranscripts, shellForm }) {
+  const s = removeOurs(JSON.parse(JSON.stringify(settings)));
+  s.hooks ||= {};
+  const add = (ev, matcher, script, timeout) => {
+    const g = { hooks: [hookEntry(script, vault, shellForm, timeout)] };
+    if (matcher) g.matcher = matcher;
+    (s.hooks[ev] ||= []).push(g);
+  };
+  add("SessionStart", "startup|resume|clear|compact", "session-start.js", 15);
+  add("SessionEnd", "", "session-end.js", 5);
+  add("PreCompact", "", "pre-compact.js", 10);
+  add("UserPromptSubmit", "", "prompt-hint.js", 5); // returns at once unless promptHint.enabled
+  if (autoMemory) s.autoMemoryDirectory = path.join(vault, "memory");
+  if (keepTranscripts) s.cleanupPeriodDays = Math.max(+keepTranscripts || 0, s.cleanupPeriodDays || 0);
+  return s;
+}
+
+function copySkill(claudeHome, dry) {
+  const src = path.join(ROOT, "skill", "brain");
+  const dest = path.join(claudeHome, "skills", "brain");
+  const cli = path.join(ROOT, "bin", "hippo.js");
+  if (dry) return dest;
+  fs.mkdirSync(dest, { recursive: true });
+  for (const f of fs.readdirSync(src)) {
+    const t = fs.readFileSync(path.join(src, f), "utf8").replace(/\{\{HIPPO\}\}/g, `node "${cli}"`);
+    fs.writeFileSync(path.join(dest, f), t);
+  }
+  return dest;
+}
+
+function run(argv, { uninstall = false } = {}) {
+  const P = L.paths(L.vaultDir(argv));
+  const dry = L.flag(argv, "--dry-run");
+  const file = path.join(P.claudeHome, "settings.json");
+  let settings = {};
+  if (fs.existsSync(file)) {
+    try { settings = JSON.parse(fs.readFileSync(file, "utf8")); }
+    catch (e) { console.error(`Cannot parse ${file} (${e.message}). Fix it first; nothing was changed.`); process.exit(1); }
+  }
+  const next = uninstall ? removeOurs(JSON.parse(JSON.stringify(settings))) : plan(settings, {
+    vault: P.vault, autoMemory: L.flag(argv, "--auto-memory"), keepTranscripts: L.opt(argv, "--keep-transcripts"), shellForm: L.flag(argv, "--shell-form"),
+  });
+  if (dry) { console.log(JSON.stringify(next, null, 2)); console.log("\n(dry run: nothing written)"); return; }
+  fs.mkdirSync(P.claudeHome, { recursive: true });
+  if (fs.existsSync(file)) {
+    const bak = `${file}.bak-${new Date().toISOString().replace(/[:.]/g, "-")}`;
+    fs.copyFileSync(file, bak);
+    console.log(`backup: ${bak}`);
+  }
+  fs.writeFileSync(file, JSON.stringify(next, null, 2) + "\n");
+  if (uninstall) {
+    console.log(`Removed Hippocampus hooks from ${file}. The /brain skill folder and your vault were left in place.`);
+    console.log(`To remove the skill too, delete ${path.join(P.claudeHome, "skills", "brain")}. Your vault is yours: nothing in it was touched.`);
+    return;
+  }
+  const skill = copySkill(P.claudeHome, false);
+  if (L.flag(argv, "--prompt-hint")) {
+    let c = {};
+    try { c = JSON.parse(fs.readFileSync(P.config, "utf8")); } catch {}
+    c.promptHint = { ...(c.promptHint || {}), enabled: true };
+    fs.writeFileSync(P.config, JSON.stringify(c, null, 2) + "\n");
+  }
+  console.log(`Hooks added to ${file} (SessionStart, SessionEnd, PreCompact, UserPromptSubmit).`);
+  console.log(`Skill installed: ${skill} (use /brain in Claude Code).`);
+  if (!fs.existsSync(P.vault)) console.log(`Vault not found at ${P.vault}: run "hippo init" first.`);
+  console.log(`\nOptional, after you review it: add these lines to ~/.claude/CLAUDE.md so every session knows the vault exists:\n
+## Memory (Hippocampus)
+- Long-term knowledge lives in ${P.vault} (wiki, episodes, open loops). Use the /brain skill to query, ingest, recall or review.
+- A memory is a claim about the past: verify it against the current code or site before asserting it.\n`);
+  console.log("Restart Claude Code so the hooks load. Check with: hippo doctor");
+}
+module.exports = { plan, removeOurs, run };
+if (require.main === module) run(process.argv.slice(2), { uninstall: process.argv.includes("--uninstall") });

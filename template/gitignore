@@ -1,0 +1,14 @@
+# local state written by the tools
+.access-log.jsonl
+.sleep-state.json
+.sleep.lock
+.sleep-cwd/
+.lint-report.txt
+memory/*.lock
+# editors and OS
+.obsidian/workspace*.json
+.DS_Store
+Thumbs.db
+# never commit secrets
+*.env
+.env*

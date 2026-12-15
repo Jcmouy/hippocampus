@@ -1,0 +1,119 @@
+// Deterministic structural lint for the vault (no LLM, no dependencies). Exit 1 on any ERROR; warnings never fail.
+// Semantic checks (contradictions, stale claims, missing concepts) are done by Claude via "/brain lint".
+// Usage: hippo lint [--quiet] [--report]   (--report also writes .lint-report.txt for the session-start cue)
+"use strict";
+const fs = require("fs");
+const path = require("path");
+const L = require("./lib");
+
+const TYPES = new Set(["source", "entity", "concept", "comparison", "synthesis", "decision", "lesson"]);
+const STATUSES = new Set(["draft", "verified", "disputed", "stale"]);
+const NEEDS_SOURCES = new Set(["source", "entity", "concept", "comparison", "synthesis"]);
+const LOG_OPS = "ingest|query|lint|capture|decision|refactor|init|archive";
+const LINK_RE = /\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]/g;
+const stripCode = (s) => s.replace(/```[\s\S]*?```/g, "").replace(/`[^`\n]*`/g, "");
+
+function lint(P) {
+  const cfg = L.config(P);
+  const errors = [], warnings = [];
+  const rel = (f) => path.relative(P.vault, f).replace(/\\/g, "/");
+  const err = (f, m) => errors.push(`ERROR  ${rel(f)}: ${m}`);
+  const warn = (f, m) => warnings.push(`WARN   ${rel(f)}: ${m}`);
+  const scan = (file, text, { lenient = false } = {}) => {
+    if (L.INVISIBLE_TEST.test(text)) (lenient ? warn : err)(file, "invisible/bidi Unicode characters (possible hidden instructions)");
+    for (const [re, name] of L.SECRET_PATTERNS) if (re.test(text)) err(file, `possible secret: ${name}`);
+    for (const re of L.INJECTION_RES) if (re.test(text)) warn(file, `instruction-like text (${re.source.slice(0, 40)}...): check it is quoted data, not obeyed`);
+  };
+  const today = L.today();
+
+  const pages = L.wikiPages(P, { archive: true });
+  const byName = new Map();
+  for (const f of pages) {
+    const n = path.basename(f, ".md");
+    if (byName.has(n)) err(f, `duplicate page name '${n}' (also ${rel(byName.get(n))}); names must be unique`);
+    else byName.set(n, f);
+    if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(n)) warn(f, "filename should be kebab-case [a-z0-9-]");
+  }
+  const inbound = new Map([...byName.keys()].map((k) => [k, 0]));
+  for (const f of pages) {
+    const text = fs.readFileSync(f, "utf8");
+    scan(f, text);
+    const parsed = L.parseFrontmatter(text);
+    if (!parsed) { err(f, "missing YAML frontmatter"); continue; }
+    const { fm, body } = parsed;
+    for (const k of ["title", "type", "status", "created", "updated", "tldr"]) if (!fm[k] || (Array.isArray(fm[k]) && !fm[k].length)) err(f, `frontmatter missing '${k}'`);
+    if (fm.type && !TYPES.has(fm.type)) err(f, `invalid type '${fm.type}' (${[...TYPES].join("|")})`);
+    if (fm.status && !STATUSES.has(fm.status)) err(f, `invalid status '${fm.status}' (${[...STATUSES].join("|")})`);
+    for (const k of ["created", "updated", "valid_until"]) if (fm[k] && !Array.isArray(fm[k]) && !/^\d{4}-\d{2}-\d{2}$/.test(fm[k])) err(f, `'${k}' must be YYYY-MM-DD`);
+    if (fm.updated && fm.created && fm.updated < fm.created) err(f, "'updated' is before 'created'");
+    if (NEEDS_SOURCES.has(fm.type)) {
+      const src = Array.isArray(fm.sources) ? fm.sources : [];
+      if (!src.length) err(f, "needs at least one entry in 'sources' (raw/... path, URL or [[wikilink]])");
+      for (const s of src) if (s.startsWith("raw/") && !fs.existsSync(path.join(P.vault, s))) err(f, `source file not found: ${s}`);
+    }
+    if (fm.valid_until && !Array.isArray(fm.valid_until) && fm.valid_until < today) warn(f, `valid_until ${fm.valid_until} has passed: re-verify`);
+    if (fm.status === "verified" && fm.updated && (Date.parse(today) - Date.parse(fm.updated)) / 864e5 > cfg.decay.verifiedDays) warn(f, `verified but not updated for over ${cfg.decay.verifiedDays} days`);
+    if (fm.type === "concept" && !/^##\s+Counter-arguments/im.test(body)) warn(f, "concept page lacks a '## Counter-arguments & gaps' section");
+    for (const m of stripCode(body).matchAll(LINK_RE)) {
+      const l = m[1].trim();
+      if (!byName.has(l)) err(f, `broken wikilink [[${l}]]`);
+      else if (l !== path.basename(f, ".md")) inbound.set(l, inbound.get(l) + 1);
+    }
+  }
+
+  const indexFile = path.join(P.wiki, "index.md");
+  if (!fs.existsSync(indexFile)) err(indexFile, "index.md missing");
+  else {
+    const itext = fs.readFileSync(indexFile, "utf8");
+    scan(indexFile, itext);
+    const indexed = new Set([...stripCode(itext).matchAll(LINK_RE)].map((m) => m[1].trim()));
+    for (const [n, f] of byName) if (!indexed.has(n) && !/[\\/]archive[\\/]/.test(f)) err(f, "page is not listed in wiki/index.md");
+    for (const n of indexed) if (!byName.has(n)) err(indexFile, `index lists missing page [[${n}]]`);
+    const tok = L.tokensEst(itext);
+    if (tok > cfg.index.maxTokens) warn(indexFile, `index is ~${tok} tokens (budget ${cfg.index.maxTokens}): split into per-category indexes or add a search engine (see docs/ideas.md)`);
+  }
+  for (const [n, c] of inbound) if (c === 0 && !/[\\/]archive[\\/]/.test(byName.get(n))) warn(byName.get(n), "orphan: no inbound links from other pages");
+
+  const logFile = path.join(P.wiki, "log.md");
+  if (!fs.existsSync(logFile)) err(logFile, "log.md missing");
+  else {
+    const ltext = fs.readFileSync(logFile, "utf8");
+    scan(logFile, ltext);
+    const re = new RegExp(`^## \\[\\d{4}-\\d{2}-\\d{2}\\] (${LOG_OPS}) \\| .+`);
+    ltext.split(/\r?\n/).forEach((line, i) => { if (/^## /.test(line) && !re.test(line)) err(logFile, `line ${i + 1}: log entry must match '## [YYYY-MM-DD] op | title'`); });
+  }
+
+  for (const f of L.walk(P.raw)) if (/\.(md|txt|html|json|csv)$/i.test(f)) scan(f, fs.readFileSync(f, "utf8"), { lenient: true });
+  for (const dir of [P.episodes, path.join(P.vault, "inbox"), path.join(P.vault, "memory")]) for (const f of L.walk(dir)) if (/\.(md|jsonl)$/i.test(f)) scan(f, fs.readFileSync(f, "utf8"));
+  for (const f of [P.loops, path.join(P.vault, "inbox.md"), path.join(P.vault, "CLAUDE.md")]) if (fs.existsSync(f)) scan(f, fs.readFileSync(f, "utf8"));
+
+  // Golden questions: deterministic knowledge regression test.
+  // Line format in wiki/syntheses/golden-questions.md:  - Q: question | page: page-name | expect: keyword; keyword
+  let golden = 0;
+  const gfile = path.join(P.wiki, "syntheses", "golden-questions.md");
+  if (fs.existsSync(gfile)) {
+    for (const line of fs.readFileSync(gfile, "utf8").split(/\r?\n/)) {
+      const m = line.match(/^- Q: (.+?) \| page: ([a-z0-9-]+) \| expect: (.+)$/);
+      if (!m) continue;
+      golden++;
+      const f = byName.get(m[2]);
+      if (!f) { err(gfile, `golden question references missing page '${m[2]}'`); continue; }
+      const body = fs.readFileSync(f, "utf8").toLowerCase();
+      for (const kw of m[3].split(";").map((s) => s.trim().toLowerCase()).filter(Boolean)) if (!body.includes(kw)) err(gfile, `golden regression: '${m[2]}' no longer contains '${kw}' (${m[1].slice(0, 50)})`);
+    }
+  }
+  return { pages: pages.length, errors, warnings, golden };
+}
+
+function run(argv) {
+  const P = L.paths(L.vaultDir(argv));
+  const r = lint(P);
+  const lines = [...r.errors, ...r.warnings];
+  const summary = `lint: ${r.pages} pages, ${r.errors.length} error(s), ${r.warnings.length} warning(s)` + (r.golden ? ` [golden: ${r.golden}]` : "");
+  if (L.flag(argv, "--report")) fs.writeFileSync(P.lintReport, [...lines, summary].join("\n") + "\n");
+  if (!L.flag(argv, "--quiet") || r.errors.length) lines.forEach((l) => console.log(l));
+  console.log(summary);
+  process.exitCode = r.errors.length ? 1 : 0;
+}
+module.exports = { lint, run };
+if (require.main === module) run(process.argv.slice(2));
