@@ -72,7 +72,8 @@ const SYNONYMS = new Map(Object.entries({
   seat: "seat asiento",
   request: "request peticion solicitud requisicao",
 }).flatMap(([key, w]) => w.split(" ").map((x) => [x, key])));
-const canon = (w) => SYNONYMS.get(w) || w;
+// Spanish and Portuguese plurals in "-es" lose only the "s" in singular(): "versiones" -> "versione" -> "version".
+const canon = (w) => SYNONYMS.get(w) || (w.endsWith("e") && SYNONYMS.get(w.slice(0, -1))) || w;
 // Countable unit words: "10 instances", "10 instancias". The word itself (in English) is the attribute.
 const COUNT_WORDS = new Set("instance replica worker thread retry core cpu node page user seat request connection shard partition attempt".split(" "));
 // Keys after which a bare number is a value: "port 5432", "puerto 5432".
@@ -100,11 +101,11 @@ const singular = (w) => (w.length > 4 && w.endsWith("s") && !w.endsWith("ss") ? 
  * A number as written: "1,200" and "1.200,5" use thousands separators, "1,5" is a decimal comma (Spanish, Portuguese).
  * A comma followed by exactly three digits is a thousands separator; any other single comma is a decimal point.
  */
-function parseNum(t, money = false) {
+function parseNum(t, money = false) { // money: also prices and counts, which are never fractions like 1.200
   let x = String(t);
   if (x.includes(",") && x.includes(".")) x = x.lastIndexOf(",") > x.lastIndexOf(".") ? x.replace(/\./g, "").replace(",", ".") : x.replace(/,/g, "");
   else if (x.includes(",")) x = /^\d{1,3}(,\d{3})+$/.test(x) ? x.replace(/,/g, "") : x.replace(",", ".");
-  else if (money && /^\d{1,3}(\.\d{3})+$/.test(x)) x = x.replace(/\./g, ""); // "$1.200" is a price in thousands, not 1.2
+  else if (money && /^\d{1,3}(\.\d{3})+$/.test(x)) x = x.replace(/\./g, ""); // "$1.200" and "1.000 usuarios" are thousands, not 1.2 and 1
   return +x;
 }
 const NUM = "\\d+(?:[.,]\\d+)*";
@@ -130,7 +131,7 @@ function values(s) {
     const u = m[2].toLowerCase();
     if (/\d\.\d+\.\d/.test(m[1])) continue; // 1.2.3 is a version, not an amount
     if (UNITS[u]) add(m, { kind: UNITS[u][0], norm: String(+(parseNum(m[1]) * UNITS[u][1]).toPrecision(6)) });
-    else if (COUNT_WORDS.has(canon(singular(u)))) add(m, { kind: "count", norm: String(parseNum(m[1])), attrAfter: canon(singular(u)) });
+    else if (COUNT_WORDS.has(canon(singular(u)))) add(m, { kind: "count", norm: String(parseNum(m[1], true)), attrAfter: canon(singular(u)) });
   }
   for (const m of s.matchAll(/(?:^|[\s(])(v?)(\d+\.\d+(?:\.\d+)*)\b/gi)) {
     const at = m.index + m[0].length - m[1].length - m[2].length;

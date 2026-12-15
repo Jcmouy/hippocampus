@@ -180,3 +180,48 @@ test("auto-accept skips a session whose output was flagged, caps each run, and h
   assert.strictEqual(done.length, 3, JSON.stringify(done));
   assert.ok(!done.some((x) => x.id === "f-C1"));
 });
+
+// ---- review fixes ----
+test("Spanish thousands separators and -es plurals are read in counts and attributes", () => {
+  assert.deepStrictEqual(C.values("Hay 1.000 usuarios").map((x) => [x.kind, x.norm, x.attrAfter]), [["count", "1000", "user"]]);
+  assert.deepStrictEqual(C.values("3 conexiones").map((x) => x.attrAfter), ["connection"]);
+  assert.strictEqual(pair("Postgres versions 16.", "Las versiones de [[postgres]] son 15.").length, 1);
+});
+
+test("an auto-accepted lesson never takes a page name already used anywhere in the wiki", () => {
+  const { P } = trustVault();
+  page(P.vault, "concepts", "lesson-run-migrations-before-seeding", { title: "Taken" }, "x");
+  const done = require("../src/autoaccept").run(P);
+  assert.ok(!done.some((x) => x.id === "s1-C1"));
+  assert.strictEqual(L.readJsonl(P.decisions).filter((d) => d.id === "s1-C1").length, 0, "left for the user");
+});
+
+test("sleep auto-accepts a new lesson from the session it just read when auto-accept is earned", { skip: process.platform === "win32" }, () => {
+  const { v, P } = trustVault();
+  const d = tmp(), sid = "ef012345-0000-4000-8000-000000000000";
+  const t = path.join(d, `${sid}.jsonl`);
+  const lines = [];
+  for (let i = 0; i < 4; i++) {
+    lines.push(JSON.stringify({ type: "user", sessionId: sid, cwd: "/x", message: { role: "user", content: `please fix the cache bug, step ${i}` } }));
+    lines.push(JSON.stringify({ type: "assistant", sessionId: sid, message: { role: "assistant", content: [{ type: "text", text: "done" }] } }));
+  }
+  fs.writeFileSync(t, lines.join("\n") + "\n");
+  const answer = { title: "Cache bug", summary: "Fixed the cache.", topics: ["cache"], what_happened: ["fixed"], decisions: [], open_loops: [], lessons: [{ title: "Clear the build cache after upgrading node", text: "Stale native modules break the build after a node upgrade.", evidence: "build failed until the cache was cleared", kind: "environment" }], wiki_proposals: [], corrections: [], reinforced: [], known_errors: [] };
+  const fake = path.join(d, "fake-claude.js");
+  fs.writeFileSync(fake, `#!/usr/bin/env node\nprocess.stdin.resume();process.stdin.on("end",()=>process.stdout.write(${JSON.stringify(JSON.stringify({ result: JSON.stringify(answer), total_cost_usd: 0.01, usage: {} }))}));\n`);
+  fs.chmodSync(fake, 0o755);
+  const r = cp.spawnSync(process.execPath, [path.join(ROOT, "bin", "hippo.js"), "sleep", "--vault", v, "--transcript", t], { encoding: "utf8", env: { ...process.env, CLAUDE_BIN: fake } });
+  assert.strictEqual(r.status, 0, r.stderr);
+  const auto = L.readJsonl(P.decisions).filter((x) => x.auto).map((x) => x.page || x.kind);
+  assert.ok(auto.includes("lesson-clear-the-build-cache-after-upgrading"), JSON.stringify(auto));
+  assert.ok(auto.length <= 3);
+});
+
+test("auto-accept thresholds that are not sensible numbers fall back to the defaults", () => {
+  const A = require("../src/autoaccept");
+  assert.deepStrictEqual(A.limits({ autoMinReviews: "x", autoMinRate: "x", autoMaxPerRun: 999 }), { minReviews: 20, minRate: 0.8, maxPerRun: 3 });
+  assert.deepStrictEqual(A.limits({ autoMinReviews: -5, autoMinRate: 0.1, autoMaxPerRun: 0 }), { minReviews: 20, minRate: 0.8, maxPerRun: 3 });
+  const { v } = trustVault({ reviews: 0, accepted: 0 });
+  fs.writeFileSync(path.join(v, ".hippocampus.json"), '{"review":{"autoAccept":true,"autoMinReviews":"x","autoMinRate":"x"}}');
+  assert.strictEqual(A.gate(L.paths(v)).ok, false);
+});

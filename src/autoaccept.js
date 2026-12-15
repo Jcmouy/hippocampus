@@ -21,12 +21,19 @@ function userRecord(P) {
   return { reviews: n, rate: n ? accepted / n : 0 };
 }
 
+/** The thresholds, with a bad value (text, a negative number, a rate under 50%) replaced by its default rather than trusted. */
+function limits(cfg) {
+  const num = (v, lo, hi, d) => (typeof v === "number" && Number.isFinite(v) && v >= lo && v <= hi ? v : d);
+  return { minReviews: Math.floor(num(cfg.autoMinReviews, 1, 1e6, 20)), minRate: num(cfg.autoMinRate, 0.5, 1, 0.8), maxPerRun: Math.floor(num(cfg.autoMaxPerRun, 1, 10, 3)) };
+}
+
 /** Whether auto-accept may run now, and why not when it may not. */
 function gate(P, cfg = L.config(P).review) {
+  const lim = limits(cfg);
   if (cfg.autoAccept !== true) return { ok: false, why: 'off (turn it on with "review": { "autoAccept": true } in .hippocampus.json)' };
   const r = userRecord(P);
-  if (r.reviews < cfg.autoMinReviews) return { ok: false, why: `waiting for trust: you have reviewed ${r.reviews} of the ${cfg.autoMinReviews} candidates it needs`, ...r };
-  if (r.rate < cfg.autoMinRate) return { ok: false, why: `waiting for trust: you accepted ${Math.round(r.rate * 100)}% of what you reviewed, below ${Math.round(cfg.autoMinRate * 100)}%`, ...r };
+  if (r.reviews < lim.minReviews) return { ok: false, why: `waiting for trust: you have reviewed ${r.reviews} of the ${lim.minReviews} candidates it needs`, ...r };
+  if (r.rate < lim.minRate) return { ok: false, why: `waiting for trust: you accepted ${Math.round(r.rate * 100)}% of what you reviewed, below ${Math.round(lim.minRate * 100)}%`, ...r };
   return { ok: true, why: `on: you accepted ${Math.round(r.rate * 100)}% of ${r.reviews} reviews`, ...r };
 }
 
@@ -42,14 +49,22 @@ function ineligible(x) {
   return "";
 }
 
-const lessonName = (title) => `lesson-${L.slug(title).replace(/^lesson-?/, "") || "untitled"}`.slice(0, 48).replace(/-+$/, "");
+/** "lesson-" and the title in kebab-case, cut at a whole word so the name stays readable (48 characters at most). */
+function lessonName(title) {
+  const words = String(title).normalize("NFD").replace(/[\u0300-\u036F]/g, "").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  if (words[0] === "lesson") words.shift();
+  let name = "lesson";
+  for (const w of words) { if (`${name}-${w}`.length > 48) break; name += `-${w}`; }
+  return name === "lesson" ? `lesson-${(words[0] || "untitled").slice(0, 41)}` : name;
+}
 
 /** Write one auto-accepted lesson as a draft page and list it in the index. Returns the page name, or "" if the name is taken. */
 function writeLesson(P, x) {
   const name = lessonName(x.title);
   const dir = path.join(P.wiki, "lessons");
   const file = path.join(dir, `${name}.md`);
-  if (fs.existsSync(file) || fs.existsSync(path.join(P.wiki, "archive", `${name}.md`))) return "";
+  // Page names are unique across the whole wiki, archive included.
+  if (L.wikiPages(P, { archive: true }).some((f) => path.basename(f, ".md") === name)) return "";
   // Plain text only: links would point at pages that may not exist, and leading YAML characters would change the value.
   const plain = (v) => String(v).replace(/\[\[([^\]|#]+)(?:[|#][^\]]*)?\]\]/g, "$1");
   const yaml = (v) => plain(v).replace(/[\r\n]+/g, " ").replace(/:/g, " -").replace(/^[\s\[\]{}"'#>|*&!%@`,-]+/, "").trim();
@@ -93,7 +108,7 @@ function run(P, { dryRun = false } = {}) {
   const C = require("./candidates");
   const out = [];
   for (const x of C.all(P).filter((y) => !y.decision && !ineligible(y))) {
-    if (out.length >= cfg.autoMaxPerRun) break;
+    if (out.length >= limits(cfg).maxPerRun) break;
     if (dryRun) { out.push({ id: x.id, kind: x.kind, title: x.title }); continue; }
     let page = "", error = "";
     if (x.kind === "known-error") {
@@ -146,4 +161,4 @@ function recent(P, days) {
   return all.filter((d) => d.auto && last.get(d.id) === d && Date.now() - Date.parse(d.ts) < days * 864e5);
 }
 
-module.exports = { gate, ineligible, run, undo, recent, userRecord, lessonName };
+module.exports = { gate, limits, ineligible, run, undo, recent, userRecord, lessonName };

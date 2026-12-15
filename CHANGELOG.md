@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.2
+Fixes from a review of 0.6.0 and 0.6.1.
+- `hippo conflicts` read "1.000 usuarios" as 1 instead of 1,000, and did not recognise Spanish plurals in "-es" such as "versiones" or "conexiones". Both are fixed.
+- Auto-accept thresholds that are not sensible numbers (text, a negative count, a rate under 50%) now fall back to the defaults instead of letting auto-accept start early.
+- An auto-accepted lesson never takes a page name already used anywhere in the wiki, and its name is cut at a whole word.
+- `hippo candidates auto` waits while sleep is running, so the two never accept the same candidate.
+- `hippo metrics` shows the auto-accept state instead of the old "autonomy level" hint.
+- A test runs sleep end to end with auto-accept earned and checks that the new lesson is accepted.
+
 ## 0.6.1
 - **Auto-accept, opt-in and earned.** With `"review": { "autoAccept": true }` and after you have reviewed 20 candidates yourself with at least 80% accepted, sleep accepts up to 3 new lessons and known errors per run without asking: lessons as draft pages with low confidence, known errors as lines in `known-errors.md`. Corrections, open loops, page proposals, imported lessons, possible duplicates and anything from a flagged session always wait for you. The next session-start note names what it accepted, `hippo candidates undo <id>` takes one back (archived, not deleted) and counts as a rejection, so poor results switch it off by themselves. `hippo candidates auto --dry-run` shows what it would do. Off by default.
 

@@ -18,8 +18,7 @@ function collect(P) {
   const loops = fs.existsSync(P.loops) ? fs.readFileSync(P.loops, "utf8").split(/\r?\n/) : [];
   m.openLoops = { open: loops.filter((l) => /^- \[ \]/.test(l)).length, closed: loops.filter((l) => /^- \[x\]/i.test(l)).length };
   const st = require("./candidates").stats(P);
-  const reviewed = st.accepted + st.rejected;
-  m.candidates = { ...st, autonomyHint: reviewed >= 20 ? (st.acceptanceRate >= 0.8 ? "eligible to consider level 2" : "keep level 1") : `need ${20 - reviewed} more reviews before considering level 2` };
+  m.candidates = { ...st, autoAccept: require("./autoaccept").gate(P).why };
   let sleep = { processed: {} };
   try { sleep = JSON.parse(fs.readFileSync(P.sleepState, "utf8")); } catch {}
   const costs = Object.values(sleep.processed || {}).map((p) => p.cost || 0);
@@ -47,7 +46,7 @@ function run(argv) {
   if (L.flag(argv, "--json")) return console.log(JSON.stringify(m, null, 1));
   console.log(`Pages: ${m.pages.total} (${Object.entries(m.pages.byStatus).map(([k, v]) => `${v} ${k}`).join(", ") || "none"}) | archived: ${m.archived}`);
   console.log(`Episodes: ${m.episodes} | Open loops: ${m.openLoops.open} open, ${m.openLoops.closed} closed`);
-  console.log(`Candidates: ${m.candidates.pending} pending, ${m.candidates.accepted} accepted, ${m.candidates.rejected} rejected, acceptance ${m.candidates.acceptanceRate ?? "n/a"} -> ${m.candidates.autonomyHint}`);
+  console.log(`Candidates: ${m.candidates.pending} pending, ${m.candidates.accepted} accepted, ${m.candidates.rejected} rejected${m.candidates.autoAccepted ? `, ${m.candidates.autoAccepted} auto-accepted` : ""}, acceptance ${m.candidates.acceptanceRate ?? "n/a"}; auto-accept ${m.candidates.autoAccept}`);
   console.log(`Sleep: ${m.sleep.sessionsConsolidated} sessions consolidated, $${m.sleep.totalUsd} total ($${m.sleep.avgUsd} avg)`);
   console.log(`Retrieval: recall ${m.retrieval.recallCalls} (${m.retrieval.recallWithHits} with hits), find ${m.retrieval.findCalls}, prompt hints ${m.retrieval.promptHints}`);
   console.log(`Lessons: ${m.lessons.total} (${m.lessons.confirmed} confirmed by a session, ${m.lessons.confirmations} confirmations) | auto-archived: ${m.lessons.autoArchived}`);
