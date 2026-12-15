@@ -12,7 +12,7 @@ const COMMANDS = {
   lint: "structural + security lint of the vault",
   scan: "secret / hidden-text scan of any folder",
   sleep: "consolidate sessions: --session <id> | --catchup [--dry-run]",
-  candidates: "review queue: list | show <id> | accept <id>... | reject <id>... | undo <id> | stats",
+  candidates: "review queue: list | tidy | show <id> | accept <id>... | reject <id>... | undo <id> | stats",
   conflicts: "find pages that give different values for the same fact (model-free)",
   decay: "report pages to re-verify or archive; --apply / --restore <page>",
   metrics: "health of the memory system",

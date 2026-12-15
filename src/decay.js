@@ -7,8 +7,8 @@ const fs = require("fs");
 const path = require("path");
 const L = require("./lib");
 
-const HEADINGS = { sources: "Sources", concepts: "Concepts", entities: "Entities", comparisons: "Comparisons", syntheses: "Syntheses", decisions: "Decisions", lessons: "Lessons" };
-const FOLDERS = { source: "sources", entity: "entities", synthesis: "syntheses", concept: "concepts", comparison: "comparisons", decision: "decisions", lesson: "lessons" };
+const HEADINGS = { sources: "Sources", concepts: "Concepts", entities: "Entities", comparisons: "Comparisons", syntheses: "Syntheses", decisions: "Decisions", lessons: "Lessons", procedures: "Procedures" };
+const FOLDERS = { source: "sources", entity: "entities", synthesis: "syntheses", concept: "concepts", comparison: "comparisons", decision: "decisions", lesson: "lessons", procedure: "procedures" };
 /** Folder for a page type; a page with no known type goes back to concepts/ rather than a made-up folder. */
 const folderOf = (type) => FOLDERS[type] || "concepts";
 const escRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

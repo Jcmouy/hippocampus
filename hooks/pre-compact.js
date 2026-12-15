@@ -1,7 +1,15 @@
 #!/usr/bin/env node
 // PreCompact hook: plain stdout becomes extra instructions for the compaction summary.
 // Costs no extra model call; it only stops /compact from dropping the things memory research says get lost first.
+// It also tells the read guard to forget what this session read, since compaction drops those file contents.
 "use strict";
+const fs = require("fs");
+try {
+  const input = require("./_io").readStdin();
+  const L = require("../src/lib");
+  const P = L.paths(L.vaultDir(process.argv.slice(2)));
+  if (input.session_id && fs.existsSync(P.vault)) require("../src/readguard").reset(P, String(input.session_id));
+} catch {}
 process.stdout.write(`When summarizing, keep these verbatim or nearly so, because later work depends on them:
 - decisions taken and the reason for each;
 - corrections or preferences the user stated (their words);

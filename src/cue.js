@@ -41,7 +41,7 @@ function build(P, cwd) {
     const age = C.oldest(pend);
     const nudge = cfg.review.nudgeDays > 0 && age !== null && age >= cfg.review.nudgeDays;
     lines.push(nudge
-      ? `Candidates awaiting the user's review: ${pend.length}, the oldest from ${age} days ago. Nothing becomes knowledge until it is reviewed: once this session, at a natural pause, offer a quick review ("/brain inbox", about 2 minutes: you propose a verdict for each, the user answers once)`
+      ? `Candidates awaiting the user's review: ${pend.length}, the oldest from ${age} days ago. Nothing becomes knowledge until it is reviewed: once this session, at a natural pause, offer a quick review ("/brain inbox", about 2 minutes: hippo candidates tidy groups the likely duplicates, you propose a verdict for each, the user answers once)`
       : `Candidates awaiting the user's review: ${pend.length} (the user can say "/brain inbox")`);
   }
 

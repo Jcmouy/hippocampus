@@ -21,7 +21,7 @@ test("install merges hooks idempotently and uninstall removes only ours", () => 
   assert.strictEqual(s.model, "x");
   assert.strictEqual(s.hooks.SessionStart.length, 1, "no duplicates after two installs");
   assert.deepStrictEqual(s.hooks.PreToolUse[0], other, "the user's own hook is kept first");
-  assert.strictEqual(s.hooks.PreToolUse.length, 2, "ours is added once, beside it");
+  assert.strictEqual(s.hooks.PreToolUse.length, 3, "ours (the read guard and the command hook) are added once, beside it");
   assert.ok(fs.existsSync(path.join(home, "skills", "brain", "SKILL.md")));
   assert.doesNotMatch(fs.readFileSync(path.join(home, "skills", "brain", "SKILL.md"), "utf8"), /\{\{HIPPO\}\}/);
   assert.strictEqual(node([path.join(ROOT, "bin/hippo.js"), "uninstall"], { env }).status, 0);

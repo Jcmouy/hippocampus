@@ -1,0 +1,114 @@
+// Small, exact edits that the user's "accept" of a candidate carries out (candidates.js), each checked before anything
+// is recorded: update or close one open loop, add a trigger to one lesson, archive one lesson.
+// Sleep only proposes these; nothing here runs without the user's accept.
+"use strict";
+const fs = require("fs");
+const path = require("path");
+const L = require("./lib");
+
+const field = (body, k) => ((String(body).match(new RegExp(`^${k}: (.+)$`, "m")) || [])[1] || "").trim();
+
+// ---- open loops ----
+/** Index of the open-loop line whose text (after "- [ ] ") is exactly `orig`, or -1. */
+function findLoop(lines, orig) {
+  return lines.findIndex((l) => /^- \[ \] /.test(l) && l.replace(/^- \[ \] /, "").trim() === String(orig).trim());
+}
+/** Checks a [loop-update] candidate; returns "" when it can be applied, or why not. */
+function checkLoop(P, body) {
+  const orig = field(body, "loop");
+  if (!orig || !(field(body, "now") || /^yes$/i.test(field(body, "done")))) return "candidate has no loop/now or done lines";
+  if (!fs.existsSync(P.loops)) return "open-loops.md not found";
+  const lines = L.stripBom(fs.readFileSync(P.loops, "utf8")).split(/\r?\n/);
+  return findLoop(lines, orig) > -1 ? "" : "that loop is no longer open as written (closed or edited since): edit open-loops.md by hand";
+}
+/**
+ * Applies a [loop-update]: "done: yes" closes the loop as "- [x] ... done YYYY-MM-DD"; "now: <text>" rewrites it,
+ * keeping its date, its (project) and any @when trigger the new text leaves out. Returns the new line.
+ */
+function applyLoop(P, body) {
+  const why = checkLoop(P, body);
+  if (why) throw new Error(why);
+  const raw = fs.readFileSync(P.loops, "utf8");
+  const eol = raw.includes("\r\n") ? "\r\n" : "\n";
+  const lines = L.stripBom(raw).split(/\r?\n/);
+  const orig = field(body, "loop"), i = findLoop(lines, orig);
+  let line;
+  if (/^yes$/i.test(field(body, "done"))) line = `- [x] ${orig} done ${L.today()}`;
+  else {
+    const head = (orig.match(/^(\d{4}-\d{2}-\d{2} )?(\([^)]*\) )?/) || [""])[0];
+    let now = field(body, "now").replace(/^\d{4}-\d{2}-\d{2} /, "").replace(/^\([^)]*\) /, "");
+    const keep = (orig.match(/@when:(?:"[^"]+"|\S+)/g) || []).filter((t) => !now.includes(t));
+    line = `- [ ] ${head}${now}${keep.length ? " " + keep.join(" ") : ""}`;
+  }
+  lines[i] = line;
+  L.writeAtomic(P.loops, lines.join(eol));
+  return line;
+}
+
+// ---- lessons ----
+function lessonFile(P, name) {
+  return L.wikiPages(P).find((f) => path.basename(f, ".md") === name && L.fmOf(fs.readFileSync(f, "utf8")).fm.type === "lesson") || "";
+}
+/** A trigger is one command-like phrase: no line breaks, commas, brackets or quotes; 2 to 60 characters. */
+const cleanTrigger = (t) => L.stripInvisible(String(t || "")).replace(/[\r\n,\[\]"'`]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 60);
+
+function checkLesson(P, body, kind, trigger) {
+  const name = field(body, "lesson");
+  if (!name) return "candidate has no lesson line";
+  const f = lessonFile(P, name);
+  if (!f) return `lesson [[${name}]] not found in the wiki (archived or renamed?)`;
+  if (kind === "lesson-trigger") {
+    const t = cleanTrigger(trigger || field(body, "trigger"));
+    if (t.length < 2) return "no trigger to add: give one with --trigger \"<command>\"";
+    const fm = L.fmOf(fs.readFileSync(f, "utf8")).fm;
+    if (fm.triggers && (Array.isArray(fm.triggers) ? fm.triggers.length : String(fm.triggers).trim())) return `[[${name}]] already has triggers: edit them by hand`;
+  }
+  return "";
+}
+/** Adds "triggers: [<command>]" to a lesson's frontmatter and bumps updated:. Returns the trigger. */
+function addTrigger(P, body, trigger) {
+  const why = checkLesson(P, body, "lesson-trigger", trigger);
+  if (why) throw new Error(why);
+  const name = field(body, "lesson"), f = lessonFile(P, name);
+  const t = cleanTrigger(trigger || field(body, "trigger"));
+  const text = fs.readFileSync(f, "utf8");
+  const eol = text.includes("\r\n") ? "\r\n" : "\n";
+  const m = L.stripBom(text).match(/^---\r?\n([\s\S]*?)\r?\n---/);
+  let fmText = m[1].split(/\r?\n/).filter((l) => !/^triggers:\s*(\[\s*\])?\s*$/.test(l));
+  fmText = fmText.map((l) => (/^updated:/.test(l) ? `updated: ${L.today()}` : l));
+  fmText.push(`triggers: [${t}]`);
+  const out = `---${eol}${fmText.join(eol)}${eol}---` + L.stripBom(text).slice(m[0].length);
+  fs.writeFileSync(f, out);
+  fs.appendFileSync(path.join(P.wiki, "log.md"), `\n## [${L.today()}] capture | Reminder added to ${name}\nThe lesson was not followed in several sessions; it now shows before commands that contain: ${t}\n`);
+  return t;
+}
+/** Archives a lesson that sessions showed to be wrong (reversible with hippo decay --restore). */
+function archiveLesson(P, body) {
+  const why = checkLesson(P, body, "lesson-archive");
+  if (why) throw new Error(why);
+  const name = field(body, "lesson");
+  require("./decay").archivePage(P, lessonFile(P, name), name, "Approved by the user: sessions showed this lesson to be wrong or out of date.");
+  const s = L.readStrength(P);
+  s.archived.push({ name, at: L.today() });
+  s.archived = s.archived.slice(-50);
+  L.writeStrength(P, s);
+  return name;
+}
+
+/** "" when accepting this candidate can be carried out (or needs no edit), otherwise why not. */
+function check(P, x, opts = {}) {
+  if (x.kind === "loop-update") return checkLoop(P, x.body);
+  if (x.kind === "lesson-trigger") return checkLesson(P, x.body, x.kind, opts.trigger);
+  if (x.kind === "lesson-archive") return checkLesson(P, x.body, x.kind);
+  return "";
+}
+/** Carries out the accept; returns a short note for the user, or "" for kinds that are drafted with the user instead. */
+function apply(P, x, opts = {}) {
+  if (x.kind === "loop-update") return ` open-loops.md now has: ${applyLoop(P, x.body)}`;
+  if (x.kind === "lesson-trigger") return ` [[${field(x.body, "lesson")}]] now shows before commands containing: ${addTrigger(P, x.body, opts.trigger)}`;
+  if (x.kind === "lesson-archive") return ` [[${archiveLesson(P, x.body)}]] moved to wiki/archive/ (undo: hippo decay --restore ${field(x.body, "lesson")})`;
+  return "";
+}
+const APPLIED_KINDS = ["known-error", "loop-update", "lesson-trigger", "lesson-archive"];
+
+module.exports = { check, apply, applyLoop, addTrigger, archiveLesson, cleanTrigger, field, APPLIED_KINDS };

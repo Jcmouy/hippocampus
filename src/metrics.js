@@ -4,6 +4,17 @@ const fs = require("fs");
 const path = require("path");
 const L = require("./lib");
 
+/** Procedure pages and how often Claude opened each in the last procedures.windowDays; the most used are worth a skill. */
+function procedureUse(P, pages) {
+  const cfg = L.config(P).procedures;
+  const names = pages.filter((f) => L.fmOf(fs.readFileSync(f, "utf8")).fm.type === "procedure").map((f) => path.basename(f, ".md"));
+  const since = Date.now() - cfg.windowDays * 864e5;
+  const uses = Object.fromEntries(names.map((n) => [n, 0]));
+  for (const a of L.readJsonl(P.access)) if (a.tool === "read" && a.page in uses && Date.parse(a.ts) >= since) uses[a.page]++;
+  const ranked = Object.entries(uses).sort((a, b) => b[1] - a[1]);
+  return { total: names.length, windowDays: cfg.windowDays, used: ranked.filter((x) => x[1] > 0).map(([name, reads]) => ({ name, reads })), worthASkill: ranked.filter((x) => x[1] >= cfg.skillAfter).map((x) => x[0]) };
+}
+
 function collect(P) {
   const m = {};
   const pages = L.wikiPages(P);
@@ -25,7 +36,7 @@ function collect(P) {
   const total = costs.reduce((a, b) => a + b, 0);
   m.sleep = { sessionsConsolidated: costs.length, totalUsd: +total.toFixed(4), avgUsd: costs.length ? +(total / costs.length).toFixed(4) : 0 };
   const acc = L.readJsonl(P.access);
-  m.retrieval = { recallCalls: acc.filter((a) => a.tool === "recall").length, recallWithHits: acc.filter((a) => a.tool === "recall" && a.hits > 0).length, findCalls: acc.filter((a) => a.tool === "find").length, promptHints: acc.filter((a) => a.tool === "hint").length };
+  m.retrieval = { recallCalls: acc.filter((a) => a.tool === "recall").length, recallWithHits: acc.filter((a) => a.tool === "recall" && a.hits > 0).length, findCalls: acc.filter((a) => a.tool === "find").length, pageReads: acc.filter((a) => a.tool === "read").length, promptHints: acc.filter((a) => a.tool === "hint").length };
   m.cueTokensApprox = L.tokensEst(require("./cue").build(P, P.vault));
   const idx = path.join(P.wiki, "index.md");
   m.indexTokensApprox = fs.existsSync(idx) ? L.tokensEst(fs.readFileSync(idx, "utf8")) : 0;
@@ -34,7 +45,11 @@ function collect(P) {
   const strength = L.readStrength(P);
   const lessonPages = pages.filter((f) => L.fmOf(fs.readFileSync(f, "utf8")).fm.type === "lesson").map((f) => path.basename(f, ".md"));
   const conf = lessonPages.map((n) => (strength.lessons[n] ? strength.lessons[n].hits : 0));
-  m.lessons = { total: lessonPages.length, confirmed: conf.filter((h) => h > 0).length, confirmations: conf.reduce((a, b) => a + b, 0), autoArchived: strength.archived.length };
+  const ent = lessonPages.map((n) => strength.lessons[n] || {});
+  m.lessons = { total: lessonPages.length, confirmed: conf.filter((h) => h > 0).length, confirmations: conf.reduce((a, b) => a + b, 0), autoArchived: strength.archived.length,
+    brokenAgain: ent.filter((e) => e.broken).length, shownWrong: ent.filter((e) => e.wrong).length, atZero: ent.filter((e) => (e.hits || e.wrong) && L.lessonScore(e) <= 0).length };
+  m.readGuard = require("./readguard").stats(P);
+  m.procedures = procedureUse(P, pages);
   const tr = L.listTranscripts(P);
   m.transcripts = { count: tr.length, oldest: tr.length ? new Date(Math.min(...tr.map((t) => t.mtime))).toISOString().slice(0, 10) : null };
   return m;
@@ -48,10 +63,12 @@ function run(argv) {
   console.log(`Episodes: ${m.episodes} | Open loops: ${m.openLoops.open} open, ${m.openLoops.closed} closed`);
   console.log(`Candidates: ${m.candidates.pending} pending, ${m.candidates.accepted} accepted, ${m.candidates.rejected} rejected${m.candidates.autoAccepted ? `, ${m.candidates.autoAccepted} auto-accepted` : ""}, acceptance ${m.candidates.acceptanceRate ?? "n/a"}; auto-accept ${m.candidates.autoAccept}`);
   console.log(`Sleep: ${m.sleep.sessionsConsolidated} sessions consolidated, $${m.sleep.totalUsd} total ($${m.sleep.avgUsd} avg)`);
-  console.log(`Retrieval: recall ${m.retrieval.recallCalls} (${m.retrieval.recallWithHits} with hits), find ${m.retrieval.findCalls}, prompt hints ${m.retrieval.promptHints}`);
-  console.log(`Lessons: ${m.lessons.total} (${m.lessons.confirmed} confirmed by a session, ${m.lessons.confirmations} confirmations) | auto-archived: ${m.lessons.autoArchived}`);
+  console.log(`Retrieval: recall ${m.retrieval.recallCalls} (${m.retrieval.recallWithHits} with hits), find ${m.retrieval.findCalls}, wiki pages opened ${m.retrieval.pageReads}, prompt hints ${m.retrieval.promptHints}`);
+  console.log(`Lessons: ${m.lessons.total} (${m.lessons.confirmed} confirmed by a session, ${m.lessons.confirmations} confirmations; ${m.lessons.brokenAgain} broken again, ${m.lessons.shownWrong} shown wrong, ${m.lessons.atZero} at score 0) | auto-archived: ${m.lessons.autoArchived}`);
+  console.log(`Read guard: ${m.readGuard.stopped} re-read(s) of unchanged files stopped, ${m.readGuard.readAnyway} read anyway, ~${m.readGuard.savedTokensApprox} tokens saved`);
+  console.log(`Procedures: ${m.procedures.total}${m.procedures.used.length ? ` | opened in the last ${m.procedures.windowDays} days: ${m.procedures.used.slice(0, 5).map((x) => `${x.name} (${x.reads})`).join(", ")}` : ""}${m.procedures.worthASkill.length ? ` | used often enough to offer as a skill (with the user's yes): ${m.procedures.worthASkill.join(", ")}` : ""}`);
   console.log(`Size: wiki ~${m.size.wikiTokensApprox} tokens, raw sources ~${m.size.rawTokensApprox} tokens${m.size.wikiToRaw !== null ? ` (wiki is ${m.size.wikiToRaw}x its sources)` : ""}`);
   console.log(`Always-loaded cost: cue ~${m.cueTokensApprox} tokens | index (read on demand) ~${m.indexTokensApprox} tokens | transcripts kept: ${m.transcripts.count} ${m.transcripts.oldest ? ` (oldest ${m.transcripts.oldest})` : ""}`);
 }
-module.exports = { collect, run };
+module.exports = { collect, procedureUse, run };
 if (require.main === module) run(process.argv.slice(2));

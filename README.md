@@ -27,7 +27,7 @@ Talk to Claude as usual. When you want the memory directly:
 With the plugin the skill is called `/hippocampus:brain`. Notes are written in the language you talk to Claude in.
 
 ## Cost and safety, in short
-- **Cheap:** the session-start note is capped at a few hundred tokens, search is free, and learning runs once per session on the smallest model with a daily spending cap ($0.50 by default).
+- **Cheap:** the session-start note is capped at a few hundred tokens, search is free, Claude is stopped from reading the same unchanged file twice, and learning runs once per session on the smallest model with a daily spending cap ($0.50 by default).
 - **Safe:** nothing learned is loaded or promoted without your OK (unless you turn on auto-accept, which waits until you have trusted 80% of 20 reviews and can be undone); text between `<private>` and `</private>` is never sent to the model or saved in your notes; secrets are removed before any model sees a session; nothing is ever deleted, only archived with an undo.
 
 Details on both, every command and every setting: [docs/reference.md](docs/reference.md). Run `hippo help` for the command list.

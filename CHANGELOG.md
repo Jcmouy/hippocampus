@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.0
+Five additions, each checked against published work and a replay of one real vault's review history.
+- **Read guard.** Claude Code 2.1.317 stopped answering a repeated read of an unchanged file with a short note, so the whole file loads again. A new PreToolUse hook on Read hashes the file and stops the second read of the same content in the same session (or subagent) once, with a short reason. Reading it again goes through, and compaction or `/clear` resets it. `readGuard.enabled: false` turns it off; `hippo metrics` shows the reads stopped and the tokens saved. It is the only hook that can stop a tool call.
+- **Duplicates handled the Mem0 way.** Sleep now sees the open loops of the session's project and the closest candidates you rejected, and proposes a `loop-update` (reworded, or done) instead of a new loop. Accepting one edits that line of `open-loops.md`. Anything close to an earlier rejection is dropped before it reaches the inbox.
+- **`hippo candidates tidy`.** Groups the pending queue into likely duplicates and items already covered by an open loop, a page or an earlier rejection, and prints the reject command for them. No model calls.
+- **Lesson score.** A lesson whose mistake happens again counts as *broken* (it used to count as confirmed); after two breaks sleep proposes a trigger command for it. A lesson a session shows to be wrong loses a point, and at 0 sleep proposes archiving it. Both arrive as candidates, and accepting one makes the edit.
+- **Procedures.** A new `procedure` page type for the steps of a task done before. Sleep proposes one when a session repeated a task, and links a matching repo doc (such as `DEPLOY.md`) instead of copying it. `hippo metrics` names the procedures opened often enough to be worth a skill; `/brain` makes that skill only on your yes, as a pointer to the page.
+
 ## 0.6.6
 - `hippo init` on a folder that already has a wiki (for example to bring an existing vault up to date) no longer adds the template's sample pages. They were not in that wiki's index, so lint and the pre-commit check failed. It still adds the missing structure, such as `known-errors.md` and the pre-commit hook.
 

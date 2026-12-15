@@ -8,7 +8,7 @@ const fs = require("fs");
 const path = require("path");
 const L = require("./lib");
 
-const TYPES = new Set(["source", "entity", "concept", "comparison", "synthesis", "decision", "lesson"]);
+const TYPES = new Set(["source", "entity", "concept", "comparison", "synthesis", "decision", "lesson", "procedure"]);
 const STATUSES = new Set(["draft", "verified", "disputed", "stale"]);
 const NEEDS_SOURCES = new Set(["source", "entity", "concept", "comparison", "synthesis"]);
 const LOG_OPS = "ingest|query|lint|capture|decision|refactor|init|archive";

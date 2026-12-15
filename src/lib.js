@@ -35,6 +35,9 @@ function paths(vault = vaultDir()) {
     knownErrors: path.join(vault, "known-errors.md"),
     hookSeen: path.join(vault, ".hook-seen.json"),
     map: path.join(vault, ".map.html"),
+    // Which files this session already read, for the read guard: short-lived session state, so it lives in the temp
+    // folder rather than in the vault (nothing to commit, gone after a reboot).
+    reads: path.join(os.tmpdir(), `hippocampus-reads-${require("crypto").createHash("sha256").update(norm(vault)).digest("hex").slice(0, 12)}.json`),
   };
 }
 
@@ -46,7 +49,10 @@ const DEFAULTS = {
   knownErrors: { enabled: true, minCoverage: 0.8, maxTokens: 150 },
   decay: { unusedDays: 90, draftDays: 30, verifiedDays: 180 },
   index: { maxTokens: 8000 },
-  lessons: { review: 3, boost: 0.1, autoArchive: true, archiveDays: 120, maxArchivePerRun: 3, noticeDays: 7 },
+  lessons: { review: 3, boost: 0.1, autoArchive: true, archiveDays: 120, maxArchivePerRun: 3, noticeDays: 7, triggerAfter: 2 },
+  readGuard: { enabled: true, minBytes: 2000, maxBytes: 10000000 },
+  sleepContext: { loops: 20, rejected: 10 },
+  procedures: { skillAfter: 5, windowDays: 30 },
   size: { maxWikiToRaw: 1.0, minWikiTokens: 20000, maxPageTokens: 3000 },
   review: { nudgeDays: 7, autoAccept: false, autoMinReviews: 20, autoMinRate: 0.8, autoMaxPerRun: 3 },
 };
@@ -294,13 +300,27 @@ function readStrength(P) {
   try { const s = JSON.parse(fs.readFileSync(P.strength, "utf8")); return { lessons: s.lessons || {}, archived: s.archived || [] }; } catch { return { lessons: {}, archived: [] }; }
 }
 function writeStrength(P, s) { fs.writeFileSync(P.strength, JSON.stringify(s, null, 1)); }
-/** Records that a session confirmed a lesson. Returns the new count. */
-function reinforce(P, name, when = new Date().toISOString()) {
+/**
+ * Records what a session showed about a lesson: "hits" (confirmed), "broken" (its mistake happened again: right but
+ * not followed) or "wrong" (shown to be wrong or out of date). Returns the lesson's entry.
+ */
+function lessonEvent(P, name, what, when = new Date().toISOString()) {
   const s = readStrength(P);
   const e = (s.lessons[name] ||= { hits: 0, first: when.slice(0, 10) });
-  e.hits++; e.last = when.slice(0, 10);
+  e[what] = (e[what] || 0) + 1;
+  if (what === "hits") e.last = when.slice(0, 10); else e[`${what}Last`] = when.slice(0, 10);
   writeStrength(P, s);
-  return e.hits;
+  return e;
+}
+/** Records that a session confirmed a lesson. Returns the new count. */
+const reinforce = (P, name, when) => lessonEvent(P, name, "hits", when).hits;
+/** ExpeL-style score: starts at 2, +1 per confirmation, -1 each time a session showed the lesson wrong. */
+const lessonScore = (e) => 2 + ((e && e.hits) || 0) - ((e && e.wrong) || 0);
+/** Notes that a proposal about a lesson was made, so sleep does not make it again ("triggerProposed", "archiveProposed"). */
+function markLesson(P, name, key) {
+  const s = readStrength(P);
+  (s.lessons[name] ||= { hits: 0 })[key] = today();
+  writeStrength(P, s);
 }
 const today = () => new Date().toISOString().slice(0, 10);
 const norm = (p) => String(p || "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
@@ -370,7 +390,7 @@ function seenOnce(P, session, key) {
 const hookContext = (event, text) => JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: text } });
 
 module.exports = {
-  tokenize, STOPWORDS, stripPrivate, stripBom, readStrength, writeStrength, reinforce,
+  tokenize, STOPWORDS, stripPrivate, stripBom, readStrength, writeStrength, reinforce, lessonEvent, lessonScore, markLesson,
   expandHome, vaultDir, paths, config, DEFAULTS, noteLanguage, redact, stripInvisible, suspicious, tokensEst, capTokens,
   SECRET_PATTERNS, INJECTION_RES, INVISIBLE_TEST, listTranscripts, readTranscript, parseFrontmatter, fmOf, walk,
   readJsonl, appendJsonl, logAccess, openLoops, wikiPages, loopTriggers, loopText, triggerMatches, triggeredLoops, seenOnce, writeAtomic, lockSleep, unlockSleep, hookContext, words, jaccard, overlap, today, norm, slug, flag, opt, positional,

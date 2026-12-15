@@ -1,5 +1,5 @@
 {
-  "description": "Hippocampus memory hooks. Each one exits quietly when no vault exists, and never blocks a session.",
+  "description": "Hippocampus memory hooks. Each one exits quietly when no vault exists and never blocks a session; the read guard stops only a second read of an unchanged file, once.",
   "hooks": {
     "SessionStart": [
       { "matcher": "startup|resume|clear|compact", "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/session-start.js"], "timeout": 15 }] }
@@ -14,6 +14,7 @@
       { "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/prompt-hint.js"], "timeout": 5 }] }
     ],
     "PreToolUse": [
+      { "matcher": "Read", "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/read-guard.js"], "timeout": 5 }] },
       { "matcher": "Bash|Edit|Write|MultiEdit|NotebookEdit", "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/pre-tool.js"], "timeout": 5 }] }
     ],
     "PostToolUse": [

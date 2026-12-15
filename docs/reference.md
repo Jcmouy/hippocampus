@@ -20,7 +20,7 @@ Everything the [README](../README.md) leaves out: what each part does, every com
 | Semantic | facts, decisions, lessons, sources | `wiki/` (curated Markdown pages) |
 | Episodic | what happened in each session | `episodes/` + Claude Code transcripts |
 | Prospective | things to remember to do | `open-loops.md` |
-| Procedural | how you like to work | your `CLAUDE.md`, rules and skills (changed only with your approval) |
+| Procedural | how you like to work, and the steps of tasks you repeat | your `CLAUDE.md`, rules and skills (changed only with your approval), and `procedure` pages in `wiki/procedures/` |
 | Working | the current conversation | the context window (protected during `/compact`) |
 
 Like the brain's hippocampus, it **consolidates during "sleep"**: when a session ends, a small model reads a redacted copy of it and writes a short episode plus *candidate* lessons, to-dos and page proposals into a quarantine. It also **reviews what you already know**: the few wiki pages closest to the session are checked against it, and any page the session contradicts becomes a *correction* candidate. You review them (`/brain inbox`) and only what you accept becomes knowledge.
@@ -29,22 +29,24 @@ Like the brain's hippocampus, it **consolidates during "sleep"**: when a session
 1. **Start:** the SessionStart hook prints the cue and, in the background, consolidates any session that was missed.
 2. **Work:** Claude reads the vault only when needed (`/brain`, `hippo find`). Reminders with `@when:` appear when their word comes up; before a command a matching lesson is named; after a failing command a known error brings back its fix. Optional prompt hints point to relevant pages and similar past sessions.
 3. **Compact:** the PreCompact hook keeps decisions, corrections and loops in the summary.
-4. **End:** the SessionEnd hook starts `sleep` in the background (it returns in milliseconds). Sleep also checks the closest wiki pages against the session and flags contradictions, records which lessons the session confirmed, and archives lessons that have gone unconfirmed too long.
+4. **End:** the SessionEnd hook starts `sleep` in the background (it returns in milliseconds). Sleep also checks the closest wiki pages against the session and flags contradictions, records which lessons the session confirmed, broke or showed wrong, proposes updating or closing an open loop instead of adding it again, and archives lessons that have gone unconfirmed too long.
 5. **Later:** you review candidates in one exchange (`/brain inbox`); accepted ones become pages, lessons or loops. `metrics` tracks the acceptance rate. If you turn on auto-accept, sleep may also accept a few new lessons and known errors by itself once that rate is 80% or more over 20+ reviews.
 
 ## Why it is cheap
 - **Only a tiny cue is loaded automatically** (open loops, your last session in this project, pending reviews): about 100-300 tokens, hard-capped. The wiki is read on demand, one-line summary (`tldr`) first.
 - **Consolidation runs once per session, on the smallest model, with caps** (default $0.15 per run, $0.50 and 12 runs per day). Sessions with fewer than 3 prompts are skipped. Every model call counts toward the caps, even one whose answer was unusable, and a session that fails twice is not retried until it grows (or you pass `--force`).
-- **Deduplication is deterministic** (word overlap against existing pages and loops), so no tokens are spent on it.
+- **A file is not read twice for nothing.** Claude Code reloads a whole file each time it is read again, even unchanged (it stopped sending a short "unchanged" note in version 2.1.317). The read guard stops the second read of a file whose content hash is the same, once; if Claude reads it again anyway, it goes through, since the copy may have left its context. Compaction or `/clear` starts over, and each subagent has its own count. `metrics` shows how many reads it stopped and the tokens that saved. Set `"readGuard": { "enabled": false }` to turn it off.
+- **Deduplication is deterministic first** (word overlap against existing pages, loops and what you rejected before), so no tokens are spent on it. Sleep also sees the project's open loops and the closest things you rejected, so it proposes updating or closing a loop (`[loop-update]`) instead of the same loop again, and never re-proposes what you refused (the approach Mem0 takes: compare with the closest memories, then add, update or leave alone).
 - **Search is built in and costs no tokens**: `hippo find` ranks pages with BM25 (field-weighted, accent- and plural-tolerant), so Claude opens one or two pages instead of reading many.
 - **`/compact` keeps what matters**: a PreCompact hook tells the summarizer to keep decisions, corrections and open loops.
-- **Lessons earn their place**: each time a session applies or re-learns a lesson it gets a confirmation (and ranks higher in `find`); lessons no session confirms for 120 days are archived, so the memory stays small.
+- **Lessons earn their place** (a score like ExpeL's): each time a session applies a lesson it gets a confirmation and ranks higher in `find`. When a lesson's mistake happens again, it is counted as broken, not confirmed; broken twice, sleep proposes a reminder before the command that led to it (`[lesson-trigger]`). Each session that shows a lesson wrong takes a point off (it starts at 2, +1 per confirmation); at 0 sleep proposes archiving it (`[lesson-archive]`). Lessons no session confirms for 120 days are archived, so the memory stays small.
+- **Procedures, not a skill each**: steps of a task that worked and will be repeated (a deploy, a release) become a `procedure` page, found through `/brain` like any page, because every skill's description is loaded into every session. When a repo already documents the steps (`DEPLOY.md`, a runbook), the proposal says so and the page links to it instead of copying. `metrics` names procedures opened often enough (`procedures.skillAfter` times in `windowDays`) to be worth a skill of their own, which Claude writes only with your yes, as a short pointer to the page.
 - **A size alarm**: `hippo lint` warns when a page passes ~3,000 tokens or the wiki grows bigger than its sources in `raw/`.
 - **`hippo bench` measures it**: over your golden questions it compares the tokens Claude reads with memory, with only the index, and with no memory, and checks that search finds the right page. That run is free; `--live` also asks the small model each question with and without memory.
 - `hippo metrics` shows the real cost of all of this, so you can check rather than trust.
 
 ## It speaks up at the right moment
-Memory you have to ask for is memory you forget to ask for. These run as hooks, cost no model calls, show each item once per session, and never block anything:
+Memory you have to ask for is memory you forget to ask for. These run as hooks, cost no model calls, show each item once per session, and never block anything (the read guard, which stops a repeated read of an unchanged file once, is the one hook that can):
 - **Before you repeat a mistake:** before a shell command, a lesson whose `triggers:` appear in it (for example `triggers: [git push --force]`), or that matches it strongly, is named with its one-line summary.
 - **A known error brings back its fix:** list solved errors in `known-errors.md` (`- error: ... | fix: ...`, or `hippo errors add`). When a command fails with one of them, Claude is reminded of what fixed it. Numbers, paths and quotes are ignored, so the same error on another port still matches. Sleep proposes new ones as `[known-error]` candidates.
 - **Reminders with a trigger:** an open loop with `@when:nginx` (a word), `@when:"deploy prod"` (a phrase) or `@when:src/cache.js` (a path) stays out of the cue until that project folder, your prompt, a command or an edited file mentions it.
@@ -66,7 +68,8 @@ Memory that is loaded into every session is an attack surface (a poisoned note b
 Episodes (what happened in each session) are written and searchable with no review at all: `recall` and the "you solved something like this" hint use them from day one. What waits for you is what would change your wiki: lessons, page proposals, corrections, open loops and known errors.
 
 - `/brain inbox` is one short exchange: Claude reads every candidate, proposes a verdict for each in one numbered list, and you answer once ("ok", or "ok but not 3"). Claude then drafts the accepted pages together and records the rest in one command.
-- `hippo candidates accept <id> <id>...` and `reject <id> <id>... --note ...` record several decisions at once. If any id is unknown or already decided, nothing is recorded.
+- `hippo candidates tidy` sorts the pending queue before a review, without a model call and without deciding anything: first what is already covered (an open loop, a wiki page, something you rejected before), then groups that say nearly the same thing (keep the newest), then the rest.
+- `hippo candidates accept <id> <id>...` and `reject <id> <id>... --note ...` record several decisions at once. If any id is unknown or already decided, nothing is recorded. Accepting a one-line kind makes its edit: a `[known-error]` adds its line, a `[loop-update]` rewrites or closes that loop, a `[lesson-trigger]` adds the trigger (`--trigger "<command>"` to use another), a `[lesson-archive]` archives the lesson.
 - The session-start cue counts pending candidates. Once the oldest has waited `review.nudgeDays` (7 by default), it asks Claude to offer that quick review once, at a natural pause (0 turns this off).
 - `hippo metrics` shows your acceptance rate.
 
@@ -118,7 +121,7 @@ The MCP server is **read-only**: `memory_find`, `memory_read_page`, `memory_reca
 | `hippo cue` | print the short reminder that loads at session start (what Claude sees, and its size) |
 | `hippo find <terms>` | BM25 search over the wiki (name, title, aliases, tags, tldr, body) |
 | `hippo recall <terms> [--repo path]` | search episodes, past transcripts and git history |
-| `hippo candidates list\|show\|accept\|reject\|stats` | the review queue; `accept` and `reject` take several ids; `auto [--dry-run]` and `undo <id>` for auto-accept |
+| `hippo candidates list\|tidy\|show\|accept\|reject\|stats` | the review queue; `tidy` groups likely duplicates first; `accept` and `reject` take several ids; `auto [--dry-run]` and `undo <id>` for auto-accept |
 | `hippo lint [--report] [--fix-links]` | structure, links (with "did you mean" repair), index budget, secrets, hidden text, golden questions |
 | `hippo decay [--apply\|--restore page]` | what to re-verify or archive |
 | `hippo metrics` | is it learning, is it used, what does it cost, how big is it |
@@ -145,7 +148,10 @@ Optional `<vault>/.hippocampus.json` (every key is optional):
   "knownErrors": { "enabled": true, "minCoverage": 0.8, "maxTokens": 150 },
   "decay": { "unusedDays": 90, "draftDays": 30, "verifiedDays": 180 },
   "index": { "maxTokens": 8000 },
-  "lessons": { "review": 3, "boost": 0.1, "autoArchive": true, "archiveDays": 120, "maxArchivePerRun": 3, "noticeDays": 7 },
+  "lessons": { "review": 3, "boost": 0.1, "autoArchive": true, "archiveDays": 120, "maxArchivePerRun": 3, "noticeDays": 7, "triggerAfter": 2 },
+  "readGuard": { "enabled": true, "minBytes": 2000, "maxBytes": 10000000 },
+  "sleepContext": { "loops": 20, "rejected": 10 },
+  "procedures": { "skillAfter": 5, "windowDays": 30 },
   "size": { "maxWikiToRaw": 1.0, "minWikiTokens": 20000, "maxPageTokens": 3000 },
   "review": { "nudgeDays": 7, "autoAccept": false, "autoMinReviews": 20, "autoMinRate": 0.8, "autoMaxPerRun": 3 }
 }
@@ -154,6 +160,8 @@ Optional `<vault>/.hippocampus.json` (every key is optional):
 
 `guard` controls the reminder before a command (a lesson's `triggers:` always count; otherwise the match must reach `minScore` with `minTerms` words). `knownErrors.minCoverage` is the share of an error's words that must appear in the output. Triggered reminders (`@when:`) are always on, because you wrote them; page and past-session hints need `promptHint.enabled`.
 
-`lessons.review` is how many existing lessons sleep shows the model so it can say which ones the session confirmed; `boost` is how much each confirmation (up to 5) raises a lesson in `find`. `size.maxWikiToRaw` is the wiki-to-sources ratio that triggers the alarm (checked only once the wiki passes `minWikiTokens` and `raw/` has something); 0 turns a check off. `review.nudgeDays` is how long candidates wait before the cue asks Claude to offer a review (0 turns it off). `review.autoAccept` and the three `auto...` keys control auto-accept (`autoMinRate` cannot go below 0.5 and `autoMaxPerRun` above 10; other values fall back to the defaults) (see [Reviewing what it learned](#reviewing-what-it-learned)). `hippo bench --live` spends real usage, counts toward sleep's daily cap, and asks at most 3 questions unless you pass `--max`.
+`readGuard` stops re-reads only of files between `minBytes` and `maxBytes` (a small file costs little to read again). `sleepContext.loops` and `rejected` are how many open loops and past rejections sleep shows the model (about 500 tokens at most; 0 turns either off). `lessons.triggerAfter` is how many times a lesson's mistake must happen again before sleep proposes a trigger.
+
+`lessons.review` is how many existing lessons sleep shows the model so it can say which ones the session confirmed, broke or showed wrong; `boost` is how much each confirmation (up to 5) raises a lesson in `find`. `size.maxWikiToRaw` is the wiki-to-sources ratio that triggers the alarm (checked only once the wiki passes `minWikiTokens` and `raw/` has something); 0 turns a check off. `review.nudgeDays` is how long candidates wait before the cue asks Claude to offer a review (0 turns it off). `review.autoAccept` and the three `auto...` keys control auto-accept (`autoMinRate` cannot go below 0.5 and `autoMaxPerRun` above 10; other values fall back to the defaults) (see [Reviewing what it learned](#reviewing-what-it-learned)). `hippo bench --live` spends real usage, counts toward sleep's daily cap, and asks at most 3 questions unless you pass `--max`.
 
 Weekly lint without a session: on Windows run `scripts/install-weekly-lint.ps1`; on macOS/Linux add a cron line such as `0 9 * * 1 node /path/to/hippocampus/bin/hippo.js lint --report --quiet --vault ~/brain`. The session-start hook also refreshes a report older than 7 days.

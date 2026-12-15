@@ -52,7 +52,7 @@ function search(P, terms, { max = 8, archive = false } = {}) {
   const backlinks = {};
   for (const p of pages) for (const l of new Set(p.links)) (backlinks[l] ||= []).push(p.name);
   return rank(pages, q).map(({ d: p, s, hits }) => {
-    const hitsSeen = p.fm.type === "lesson" && strength[p.name] ? strength[p.name].hits : 0;
+    const hitsSeen = p.fm.type === "lesson" && strength[p.name] ? Math.max(0, (strength[p.name].hits || 0) - (strength[p.name].wrong || 0)) : 0;
     if (hitsSeen) s *= 1 + boost * Math.min(hitsSeen, 5);
     return { name: p.name, file: path.relative(P.vault, p.f).replace(/\\/g, "/"), type: p.fm.type, status: p.fm.status, tldr: L.stripInvisible(String(p.fm.tldr || "")),
       score: +s.toFixed(2), matched: `${hits}/${q.length}`, backlinks: (backlinks[p.name] || []).slice(0, 5) };

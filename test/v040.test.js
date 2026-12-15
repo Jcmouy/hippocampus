@@ -159,7 +159,7 @@ test("map: graph finds orphans, hubs and broken links; the HTML is self-containe
 test("installer adds the 0.4.0 hooks and removes them again", () => {
   const { plan, removeOurs } = require("../src/install");
   const s = plan({ hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "mine.sh" }] }] } }, { vault: "/v" });
-  assert.strictEqual(s.hooks.PreToolUse.length, 2, "the user's own hook stays");
+  assert.strictEqual(s.hooks.PreToolUse.length, 3, "the user's own hook stays, beside the read guard and the command hook");
   assert.ok(JSON.stringify(s.hooks.PostToolUseFailure).includes("post-tool.js"));
   const back = removeOurs(s);
   assert.deepStrictEqual(back.hooks, { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "mine.sh" }] }] });

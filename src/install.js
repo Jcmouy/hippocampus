@@ -17,7 +17,7 @@ function hookEntry(script, vault, shellForm, timeout) {
     ? { type: "command", command: `node "${file}" --vault "${vault}"`, timeout }
     : { type: "command", command: process.execPath, args: [file, "--vault", vault], timeout };
 }
-const SCRIPTS = ["session-start", "session-end", "pre-compact", "prompt-hint", "pre-tool", "post-tool"];
+const SCRIPTS = ["session-start", "session-end", "pre-compact", "prompt-hint", "pre-tool", "post-tool", "read-guard"];
 // Ours: points into this repo's hooks folder, or (after the repo moved) at one of our script names inside a
 // folder called hippocampus. A user's own hook that merely mentions the word is left alone.
 const OURS_RE = new RegExp(`${MARK}[^"]*?hooks(?:\\\\|/)+(?:${SCRIPTS.join("|")})\\.js`, "i");
@@ -45,6 +45,7 @@ function plan(settings, { vault, autoMemory, keepTranscripts, shellForm }) {
   add("SessionEnd", "", "session-end.js", 5);
   add("PreCompact", "", "pre-compact.js", 10);
   add("UserPromptSubmit", "", "prompt-hint.js", 5); // triggered reminders always; page and episode hints when promptHint.enabled
+  add("PreToolUse", "Read", "read-guard.js", 5); // stops a second read of an unchanged file, once (readGuard.enabled)
   add("PreToolUse", "Bash|Edit|Write|MultiEdit|NotebookEdit", "pre-tool.js", 5); // lesson and reminder before a command or edit; never blocks
   add("PostToolUse", "Bash", "post-tool.js", 5); // known error -> the fix that worked before
   add("PostToolUseFailure", "Bash", "post-tool.js", 5);
@@ -97,7 +98,7 @@ function run(argv, { uninstall = false } = {}) {
     c.promptHint = { ...(c.promptHint || {}), enabled: true };
     fs.writeFileSync(P.config, JSON.stringify(c, null, 2) + "\n");
   }
-  console.log(`Hooks added to ${file} (SessionStart, SessionEnd, PreCompact, UserPromptSubmit, PreToolUse, PostToolUse, PostToolUseFailure).`);
+  console.log(`Hooks added to ${file} (SessionStart, SessionEnd, PreCompact, UserPromptSubmit, PreToolUse with the read guard, PostToolUse, PostToolUseFailure).`);
   console.log(`Skill installed: ${skill} (use /brain in Claude Code).`);
   if (!fs.existsSync(P.vault)) console.log(`Vault not found at ${P.vault}: run "hippo init" first.`);
   console.log(`\nOptional, after you review it: add these lines to ~/.claude/CLAUDE.md so every session knows the vault exists:\n
