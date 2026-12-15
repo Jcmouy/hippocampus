@@ -296,7 +296,7 @@ ${flagged ? "\n> WARNING: instruction-like or invisible text was detected in thi
       ...corrections.map((x) => `### ${sid8}-C${++n} [correction] [[${x.page}]] may be out of date\npage says: ${x.claim}\nsession showed: ${x.correction}\nevidence: ${x.evidence}\nverify against the current state before editing the page; if both can be true, add a ## Contradictions note instead\n`),
       ...proposals.map((x) => `### ${sid8}-C${++n} [wiki-page/${x.type}] ${x.title}\n${x.tldr}\noutline: ${x.outline.join("; ") || "(none)"}\n${dupNote(x.dup)}evidence: proposed by sleep; the user decides and /brain inbox drafts it with the user\n`),
     ];
-    fs.writeFileSync(candFile, `---\nstatus: candidate\nsession: ${tr.session}\ncreated: ${L.today()}\nepisode: ${path.basename(epFile)}\n---\n# Candidates from session ${sid8} (${date})\nAuto-generated and UNREVIEWED. Not loaded anywhere. Review with: hippo candidates list\n\n${blocks.join("\n")}`);
+    fs.writeFileSync(candFile, `---\nstatus: candidate\nsession: ${tr.session}\ncreated: ${L.today()}\nepisode: ${path.basename(epFile)}\n${flagged ? "flagged: true\n" : ""}---\n# Candidates from session ${sid8} (${date})\nAuto-generated and UNREVIEWED. Not loaded anywhere. Review with: hippo candidates list\n\n${blocks.join("\n")}`);
   }
   return { epFile, candFile, lessons: newLessons.length, confirmed: confirmed.size, loops: loops.length, proposals: proposals.length, corrections: corrections.length, errors: errors.length, reviewed: reviewed.length, flagged };
 }
@@ -379,6 +379,8 @@ function run(argv) {
       try { log(t.session.slice(0, 8), JSON.stringify(processOne(t))); } catch (e) { log("sleep error:", t.session.slice(0, 8), e.message); }
     }
     if (!DRY) { try { const gone = require("./decay").autoArchiveLessons(P); if (gone.length) log("archived unconfirmed lessons:", gone.join(", ")); } catch (e) { log("lesson archive error:", e.message); } }
+    // Opt-in earned-trust auto-accept (review.autoAccept, off by default): a few new lessons and known errors at most.
+    if (!DRY) { try { const ok = require("./autoaccept").run(P); if (ok.length) log("auto-accepted:", ok.map((x) => x.id).join(", ")); } catch (e) { log("auto-accept error:", e.message); } }
   } finally { if (!DRY) unlock(); }
 }
 module.exports = { run, writeOutputs, buildInput, detectRepos, PROMPT, languageRule, relatedPages, relatedLessons, runModel, claudeBin, spawnClaude, winQuote, npmTarget };

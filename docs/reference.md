@@ -54,7 +54,7 @@ Memory you have to ask for is memory you forget to ask for. These run as hooks, 
 
 ## Why it is safe to keep learning
 Memory that is loaded into every session is an attack surface (a poisoned note becomes a permanent instruction). So:
-- **Nothing auto-generated is ever auto-loaded or promoted.** Candidates stay quarantined until you decide.
+- **Nothing auto-generated is ever auto-loaded or promoted.** Candidates stay quarantined until you decide. The one exception is auto-accept, which you have to turn on, which waits until you have trusted most of what sleep proposed, and which only ever writes draft lessons and known errors, never anything in a `CLAUDE.md`, rule or skill (see [Reviewing what it learned](#reviewing-what-it-learned)).
 - Anything you write between **`<private>` and `</private>`** is removed when a transcript is read, so it never reaches the consolidating model, an episode, a candidate or `recall` (an unclosed `<private>` hides the rest of that message). The PreCompact hook also asks the summary to leave it out.
 - Transcripts are read **without tool inputs or outputs** (where most secrets and untrusted web text live), and are **redacted** (tokens, keys, database URLs, emails) before any model sees them.
 - The model that consolidates runs **with no tools and no session persistence**, and its output is scanned for instruction-like and invisible text.
@@ -68,7 +68,9 @@ Episodes (what happened in each session) are written and searchable with no revi
 - `/brain inbox` is one short exchange: Claude reads every candidate, proposes a verdict for each in one numbered list, and you answer once ("ok", or "ok but not 3"). Claude then drafts the accepted pages together and records the rest in one command.
 - `hippo candidates accept <id> <id>...` and `reject <id> <id>... --note ...` record several decisions at once. If any id is unknown or already decided, nothing is recorded.
 - The session-start cue counts pending candidates. Once the oldest has waited `review.nudgeDays` (7 by default), it asks Claude to offer that quick review once, at a natural pause (0 turns this off).
-- `hippo metrics` shows your acceptance rate. Nothing is ever accepted for you.
+- `hippo metrics` shows your acceptance rate.
+
+**Auto-accept (off unless you turn it on).** With `"review": { "autoAccept": true }`, once you have reviewed 20 candidates yourself and accepted at least 80% of them, sleep accepts up to 3 new lessons and known errors per run without asking. A lesson becomes a draft page (`status: draft`, `confidence: low`, tagged `auto-accepted`) listed in the index; a known error becomes a line in `known-errors.md`. It never accepts a correction, an open loop, a page proposal, an imported lesson, a possible duplicate, or anything from a session whose output had instruction-like, invisible or secret-looking text: those always wait for you. The next session-start note names what was accepted, and `hippo candidates undo <id>` takes one back (the page is archived, not deleted). An undo counts as a rejection, so if auto-accepted items turn out poor, your rate drops below the bar and auto-accept stops by itself. Auto-accepted lessons that no session confirms are archived after `lessons.archiveDays`, like any other lesson. `hippo candidates auto [--dry-run]` shows whether it is on and what it would accept now.
 
 ## Install options
 **As a Claude Code plugin (recommended).** Inside Claude Code:
@@ -116,7 +118,7 @@ The MCP server is **read-only**: `memory_find`, `memory_read_page`, `memory_reca
 | `hippo cue` | print the short reminder that loads at session start (what Claude sees, and its size) |
 | `hippo find <terms>` | BM25 search over the wiki (name, title, aliases, tags, tldr, body) |
 | `hippo recall <terms> [--repo path]` | search episodes, past transcripts and git history |
-| `hippo candidates list\|show\|accept\|reject\|stats` | the review queue; `accept` and `reject` take several ids |
+| `hippo candidates list\|show\|accept\|reject\|stats` | the review queue; `accept` and `reject` take several ids; `auto [--dry-run]` and `undo <id>` for auto-accept |
 | `hippo lint [--report] [--fix-links]` | structure, links (with "did you mean" repair), index budget, secrets, hidden text, golden questions |
 | `hippo decay [--apply\|--restore page]` | what to re-verify or archive |
 | `hippo metrics` | is it learning, is it used, what does it cost, how big is it |
@@ -145,13 +147,13 @@ Optional `<vault>/.hippocampus.json` (every key is optional):
   "index": { "maxTokens": 8000 },
   "lessons": { "review": 3, "boost": 0.1, "autoArchive": true, "archiveDays": 120, "maxArchivePerRun": 3, "noticeDays": 7 },
   "size": { "maxWikiToRaw": 1.0, "minWikiTokens": 20000, "maxPageTokens": 3000 },
-  "review": { "nudgeDays": 7 }
+  "review": { "nudgeDays": 7, "autoAccept": false, "autoMinReviews": 20, "autoMinRate": 0.8, "autoMaxPerRun": 3 }
 }
 ```
 `language` is the language sleep writes episodes, lessons and proposals in: `"auto"` (the default) uses the language you wrote in during the session, or name one, such as `"Spanish"`. Code, commands, page names and error messages stay as they are. `reviewPages` is how many related wiki pages sleep checks against each session (0 turns the review off); `reviewChars` caps how much of each page it sees, which keeps the extra cost to a few hundred tokens. The sleep job calls `claude -p`, so it uses whatever account your Claude Code uses (subscription usage or API credit). It looks for `claude` in `CLAUDE_BIN`, then the native install (`~/.local/bin`), then npm's global folder on Windows, then your PATH; `hippo doctor` checks that same one. On Windows an npm install is started through its own program rather than the shell, so a run that times out is really stopped. Set `"sleep": { "enabled": false }` to turn learning off.
 
 `guard` controls the reminder before a command (a lesson's `triggers:` always count; otherwise the match must reach `minScore` with `minTerms` words). `knownErrors.minCoverage` is the share of an error's words that must appear in the output. Triggered reminders (`@when:`) are always on, because you wrote them; page and past-session hints need `promptHint.enabled`.
 
-`lessons.review` is how many existing lessons sleep shows the model so it can say which ones the session confirmed; `boost` is how much each confirmation (up to 5) raises a lesson in `find`. `size.maxWikiToRaw` is the wiki-to-sources ratio that triggers the alarm (checked only once the wiki passes `minWikiTokens` and `raw/` has something); 0 turns a check off. `review.nudgeDays` is how long candidates wait before the cue asks Claude to offer a review (0 turns it off). `hippo bench --live` spends real usage, counts toward sleep's daily cap, and asks at most 3 questions unless you pass `--max`.
+`lessons.review` is how many existing lessons sleep shows the model so it can say which ones the session confirmed; `boost` is how much each confirmation (up to 5) raises a lesson in `find`. `size.maxWikiToRaw` is the wiki-to-sources ratio that triggers the alarm (checked only once the wiki passes `minWikiTokens` and `raw/` has something); 0 turns a check off. `review.nudgeDays` is how long candidates wait before the cue asks Claude to offer a review (0 turns it off). `review.autoAccept` and the three `auto...` keys control auto-accept (see [Reviewing what it learned](#reviewing-what-it-learned)). `hippo bench --live` spends real usage, counts toward sleep's daily cap, and asks at most 3 questions unless you pass `--max`.
 
 Weekly lint without a session: on Windows run `scripts/install-weekly-lint.ps1`; on macOS/Linux add a cron line such as `0 9 * * 1 node /path/to/hippocampus/bin/hippo.js lint --report --quiet --vault ~/brain`. The session-start hook also refreshes a report older than 7 days.

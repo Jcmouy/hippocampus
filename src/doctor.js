@@ -17,6 +17,10 @@ function run(argv) {
     const fine = lang === "auto" ? /^\s*auto\s*$/i.test(String(raw)) || !String(raw).trim() : lang === String(raw).trim();
     ok(fine, `notes are written in: ${lang === "auto" ? "auto (the language you write in)" : lang}`, `"sleep.language" must be "auto" or a language name such as "Spanish" (got ${JSON.stringify(raw)}); until then "auto" applies`);
   }
+  {
+    const r = L.config(P).review, g = require("./autoaccept").gate(P);
+    ok(typeof r.autoAccept === "boolean", `auto-accept of learned lessons: ${g.why}`, `"review.autoAccept" must be true or false (got ${JSON.stringify(r.autoAccept)}); until then it stays off`);
+  }
   let settings = {};
   try { settings = JSON.parse(fs.readFileSync(path.join(P.claudeHome, "settings.json"), "utf8")); } catch {}
   const hooks = JSON.stringify(settings.hooks || {});

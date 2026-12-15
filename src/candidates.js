@@ -2,6 +2,7 @@
 // Accepting a [known-error] candidate adds its line to known-errors.md; every other kind is drafted with the user.
 // Usage: hippo candidates list | show <id> | accept <id>... [--page <name>] [--note ...] | reject <id>... [--note ...] | stats
 // accept and reject take several ids at once, so a review the user confirms in one answer is recorded in one command.
+//        hippo candidates auto [--dry-run] | undo <id>   (opt-in earned-trust auto-accept; see src/autoaccept.js)
 "use strict";
 const fs = require("fs");
 const path = require("path");
@@ -13,22 +14,24 @@ function all(P) {
   const decided = new Map(L.readJsonl(P.decisions).map((d) => [d.id, d]));
   for (const f of fs.readdirSync(P.auto).filter((x) => x.endsWith(".md")).sort()) {
     const t = fs.readFileSync(path.join(P.auto, f), "utf8");
+    const flagged = /^flagged: true$/m.test(t.split(/^### /m)[0]); // sleep saw instruction-like or invisible text in that session's output
     for (const part of t.split(/^### /m).slice(1)) {
       const head = part.split("\n")[0];
       const m = head.match(/^(\S+) \[([^\]]+)\] (.*)$/);
       if (!m) continue;
       const date = (f.match(/^(\d{4}-\d{2}-\d{2})/) || [])[1];
-      out.push({ id: m[1], kind: m[2], title: m[3], body: part.split("\n").slice(1).join("\n").trim(), file: f, date, decision: decided.get(m[1]) });
+      out.push({ id: m[1], kind: m[2], title: m[3], body: part.split("\n").slice(1).join("\n").trim(), file: f, date, flagged, decision: decided.get(m[1]) });
     }
   }
   return out;
 }
 function stats(P) {
   const c = all(P);
-  const d = L.readJsonl(P.decisions);
+  const log = L.readJsonl(P.decisions);
+  const d = log.filter((x) => !x.auto); // the user's own decisions; taking back an auto-accepted item counts as a rejection
   const a = d.filter((x) => x.decision === "accepted").length, r = d.filter((x) => x.decision === "rejected").length;
   const pend = c.filter((x) => !x.decision);
-  return { total: c.length, pending: pend.length, oldestPendingDays: oldest(pend), accepted: a, rejected: r, acceptanceRate: a + r ? +(a / (a + r)).toFixed(2) : null };
+  return { total: c.length, pending: pend.length, oldestPendingDays: oldest(pend), accepted: a, rejected: r, autoAccepted: log.filter((x) => x.auto).length, acceptanceRate: a + r ? +(a / (a + r)).toFixed(2) : null };
 }
 /** Whole days since the oldest of these candidates was written (from its file name), or null. */
 function oldest(list, now = Date.now()) {
@@ -79,7 +82,20 @@ function run(argv) {
     if (cmd === "accept" && picked.some((x) => x.kind !== "known-error")) console.log("(Recording a decision edits no page; /brain inbox drafts the page or loop with you.)");
   } else if (cmd === "stats") {
     console.log(JSON.stringify(stats(P)));
-  } else { console.error("usage: hippo candidates list|show <id>|accept <id>...|reject <id>...|stats"); process.exit(2); }
+  } else if (cmd === "auto") {
+    const A = require("./autoaccept");
+    const g = A.gate(P);
+    console.log(`auto-accept: ${g.why}`);
+    if (!g.ok) return;
+    const done = A.run(P, { dryRun: L.flag(argv, "--dry-run") });
+    if (!done.length) console.log("nothing eligible (only new lessons and known errors are, never corrections, loops, page proposals, imports or possible duplicates)");
+    for (const x of done) console.log(`${L.flag(argv, "--dry-run") ? "would accept" : "accepted"} ${x.id} [${x.kind}] ${x.title}${x.page ? " -> " + x.page : ""}`);
+  } else if (cmd === "undo") {
+    if (!ids[0]) { console.error("usage: hippo candidates undo <id>"); process.exit(2); }
+    const r = require("./autoaccept").undo(P, ids[0]);
+    if (!r.ok) { console.error(r.why); process.exit(1); }
+    console.log(`${ids[0]}: taken back (${r.why}); recorded as rejected.`);
+  } else { console.error("usage: hippo candidates list|show <id>|accept <id>...|reject <id>...|stats|auto [--dry-run]|undo <id>"); process.exit(2); }
 }
 module.exports = { all, stats, oldest, run };
 if (require.main === module) run(process.argv.slice(2));

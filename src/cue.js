@@ -45,6 +45,9 @@ function build(P, cwd) {
       : `Candidates awaiting the user's review: ${pend.length} (the user can say "/brain inbox")`);
   }
 
+  const autoDone = require("./autoaccept").recent(P, cfg.lessons.noticeDays);
+  if (autoDone.length) lines.push(`Auto-accepted without review (review.autoAccept): ${autoDone.slice(-3).map((d) => `${d.page || "a known error"} (${d.id})`).join(", ")}${autoDone.length > 3 ? ` (+${autoDone.length - 3})` : ""} (tell the user once; undo: hippo candidates undo <id>)`);
+
   const recent = L.readStrength(P).archived.filter((x) => Date.now() - Date.parse(x.at) < cfg.lessons.noticeDays * 864e5);
   if (recent.length) lines.push(`Lessons archived for lack of confirmation: ${recent.slice(-3).map((x) => x.name).join(", ")}${recent.length > 3 ? ` (+${recent.length - 3})` : ""} (tell the user; undo: hippo decay --restore <name>)`);
 

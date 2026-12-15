@@ -48,7 +48,7 @@ const DEFAULTS = {
   index: { maxTokens: 8000 },
   lessons: { review: 3, boost: 0.1, autoArchive: true, archiveDays: 120, maxArchivePerRun: 3, noticeDays: 7 },
   size: { maxWikiToRaw: 1.0, minWikiTokens: 20000, maxPageTokens: 3000 },
-  review: { nudgeDays: 7 },
+  review: { nudgeDays: 7, autoAccept: false, autoMinReviews: 20, autoMinRate: 0.8, autoMaxPerRun: 3 },
 };
 /**
  * The language sleep writes notes in: "auto" (the language the user writes in during the session) or a language name
