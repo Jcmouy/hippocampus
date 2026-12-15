@@ -5,6 +5,7 @@ Fixes from a review of 0.5.0.
 - `hippo conflicts` is much faster on a large wiki: page names are matched with one expression built once (500 pages went from about 20 seconds to under 1).
 - `hippo connect` notes when it runs from Claude Code's plugin folder, whose path changes with each plugin update, and says to run it again after an update.
 - A test now runs sleep end to end with a fake model and checks that the chosen language reaches the prompt.
+- A plugin-folder test used a POSIX-only path; it now works on Windows too.
 - The session-end timing test allows for the time node takes to start, which made it fail now and then on a busy Windows CI machine.
 
 ## 0.5.0

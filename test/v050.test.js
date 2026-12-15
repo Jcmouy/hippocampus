@@ -156,7 +156,7 @@ test("connect warns when it runs from the plugin folder, whose path changes on e
   const { inPluginCache } = require("../src/connect");
   assert.strictEqual(inPluginCache("/home/u/.claude/plugins/cache/hippocampus/hippocampus/0.5.0/bin/hippo.js", {}), true);
   assert.strictEqual(inPluginCache("C:\\Users\\u\\.claude\\plugins\\cache\\h\\h\\0.5.0\\bin\\hippo.js", {}), true);
-  assert.strictEqual(inPluginCache("/opt/x/bin/hippo.js", { CLAUDE_PLUGIN_ROOT: "/opt/x" }), true);
+  assert.strictEqual(inPluginCache(path.join(ROOT, "bin", "hippo.js"), { CLAUDE_PLUGIN_ROOT: ROOT }), true);
   assert.strictEqual(inPluginCache("/home/u/code/hippocampus/bin/hippo.js", {}), false);
   assert.doesNotMatch(hippo(["connect", "codex", "--vault", freshVault()]).stdout, /plugin folder/);
   const r = hippo(["connect", "codex", "--vault", freshVault()], { env: { ...NO_CLAUDE, CLAUDE_PLUGIN_ROOT: ROOT } });
