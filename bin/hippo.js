@@ -12,7 +12,7 @@ const COMMANDS = {
   lint: "structural + security lint of the vault",
   scan: "secret / hidden-text scan of any folder",
   sleep: "consolidate sessions: --session <id> | --catchup [--dry-run]",
-  candidates: "review queue: list | show <id> | accept <id>... | reject <id>... | stats",
+  candidates: "review queue: list | show <id> | accept <id>... | reject <id>... | undo <id> | stats",
   conflicts: "find pages that give different values for the same fact (model-free)",
   decay: "report pages to re-verify or archive; --apply / --restore <page>",
   metrics: "health of the memory system",
@@ -32,6 +32,15 @@ if (!cmd || cmd === "help" || cmd === "--help" || !Object.prototype.hasOwnProper
   const more = Object.keys(COMMANDS).filter((k) => !START.includes(k));
   console.log(`hippo <command> [--vault dir]   (hippo --version prints the version)\n\nGetting started (day to day, you talk to Claude: "/brain ..."):\n${START.map(line).join("\n")}\n\nEverything else:\n${more.map(line).join("\n")}\n\nFull reference: https://github.com/Jcmouy/hippocampus/blob/main/docs/reference.md`);
   process.exit(cmd && cmd !== "help" && cmd !== "--help" ? 2 : 0);
+}
+// Commands that read or write a vault stop with one clear line when there is none, instead of printing empty results
+// (or creating stray files). Hooks call src/ directly and stay silent.
+const NO_VAULT_NEEDED = ["init", "install", "uninstall", "doctor", "scan", "connect", "mcp", "recall"];
+if (!NO_VAULT_NEEDED.includes(cmd)) {
+  const L = require("../src/lib");
+  let P;
+  try { P = L.paths(L.vaultDir(rest)); } catch (e) { console.error(e.message); process.exit(2); }
+  if (!require("fs").existsSync(P.wiki)) { console.error(`No vault at ${P.vault}: run hippo init first (or pass --vault <dir>).`); process.exit(1); }
 }
 try {
   if (cmd === "uninstall") require("../src/install").run(rest, { uninstall: true });

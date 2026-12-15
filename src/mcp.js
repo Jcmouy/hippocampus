@@ -36,6 +36,7 @@ function call(P, name, a = {}) {
   if (name === "memory_read_page") {
     const n = String(a.name || "").replace(/[^a-z0-9-]/gi, "");
     const f = L.wikiPages(P).find((x) => path.basename(x, ".md") === n);
+    if (!n) return "Give the page name, as memory_find returns it (for example how-this-vault-works).";
     if (!f) return `No page named ${n}.`;
     L.logAccess(P, "find", { page: n, via: "mcp" });
     return L.stripInvisible(L.stripPrivate(fs.readFileSync(f, "utf8")));
@@ -73,7 +74,8 @@ function run(argv) {
   const rl = readline.createInterface({ input: process.stdin });
   rl.on("line", (line) => {
     let msg;
-    try { msg = JSON.parse(line); } catch { return; }
+    if (!line.trim()) return;
+    try { msg = JSON.parse(line); } catch { return send({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "parse error" } }); }
     if (!msg || typeof msg !== "object" || Array.isArray(msg)) return; // not a single request: ignore, never crash
     const { id, method } = msg;
     const params = msg.params && typeof msg.params === "object" ? msg.params : {};

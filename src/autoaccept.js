@@ -147,8 +147,10 @@ function undo(P, id) {
       const sig = E.signature(e).join(" ");
       const t = fs.readFileSync(P.knownErrors, "utf8");
       const kept = t.split(/\r?\n/).filter((l) => { const m = l.match(/^- error: (.+?) \| fix: /); return !(m && E.signature(m[1]).join(" ") === sig); });
-      fs.writeFileSync(P.knownErrors, kept.join("\n"));
-      did = "removed its line from known-errors.md";
+      if (kept.length < t.split(/\r?\n/).length) {
+        fs.writeFileSync(P.knownErrors, kept.join("\n"));
+        did = "removed its line from known-errors.md";
+      } else did = "its line was no longer in known-errors.md";
     }
   }
   L.appendJsonl(P.decisions, { id, decision: "rejected", ts: new Date().toISOString(), note: "auto-accept undone by the user", kind: last.kind });

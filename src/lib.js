@@ -250,6 +250,7 @@ function appendJsonl(file, obj) {
   fs.appendFileSync(file, JSON.stringify(obj) + "\n");
 }
 function logAccess(P, tool, extra) {
+  if (!fs.existsSync(P.vault)) return; // never create a vault folder just to log a search
   try { appendJsonl(P.access, { ts: new Date().toISOString(), tool, ...extra }); } catch {}
 }
 function openLoops(P) {

@@ -373,7 +373,7 @@ function run(argv) {
       const quiet = cfg.quietMinutes * 60 * 1000;
       const gaveUp = (t) => { const f = (s.failed || {})[t.session]; return f && f.attempts >= MAX_ATTEMPTS && t.size <= 2 * (f.size || 1); };
       queue = all.filter((t) => Date.now() - t.mtime > quiet && Date.now() - t.mtime < 14 * 864e5 && (FORCE || ((!s.processed[t.session] || t.size > 2 * (s.processed[t.session].size || 1)) && !gaveUp(t))));
-    } else { console.error("usage: hippo sleep --session <id> [--transcript f] | --catchup [--dry-run] [--force]"); return; }
+    } else { console.error("usage: hippo sleep --session <id> [--transcript f] | --catchup [--dry-run] [--force]"); process.exitCode = 2; return; }
     log(`sleep: ${queue.length} session(s) to process${DRY ? " (dry run: no model call)" : ""}`);
     for (const t of queue.slice(0, 3)) {
       try { log(t.session.slice(0, 8), JSON.stringify(processOne(t))); } catch (e) { log("sleep error:", t.session.slice(0, 8), e.message); }

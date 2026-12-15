@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.4
+Fixes from a third review.
+- **`hippo conflicts` follows Spanish and Portuguese word order.** "El timeout de la API es de 45 segundos" is the timeout, as "the API timeout" is, and the same goes for "the limit for the API". A version is tied to what it versions ("node version"), so a page with Node 20 and Python 3.12 is never compared across the two, and 20 agrees with 20.11. "Postgres 16" is read as a Postgres version (it was missed before). Plans ("upgrade to", "next week", "vamos a") are skipped like history, and servers ("servidores") and release dates ("lanzado el") are compared.
+- Commands that need a vault now say "No vault at ...: run hippo init first" instead of printing empty results, and a search no longer creates the vault folder to log itself.
+- `hippo lint` tells you how to finish an auto-accepted draft lesson (link it from a related page, or undo it) instead of calling it an orphan, and `/brain inbox` lists auto-accepted lessons in the same review.
+- `hippo pack export` with no lessons writes no file. `hippo candidates show` exits with an error for an unknown id, `hippo sleep` with no mode exits 2, and `--max` below 1 is ignored.
+- Undoing an auto-accepted known error says so when its line was already removed by hand.
+- The MCP server answers a line that is not JSON with a parse error and an empty page name with a hint.
+
 ## 0.6.3
 - `hippo candidates undo` on an auto-accepted known error now works even after the inbox file it came from was cleaned up: the error is kept in the decision log.
 

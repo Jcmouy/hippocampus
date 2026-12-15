@@ -7,10 +7,12 @@
 //    the page the sentence is on. Sentences about two or more subjects are skipped, because the value is ambiguous.
 //  - value: a date, a version, an amount of money, a percentage, or a number with a unit (300s, 2 GB, 10 instances),
 //    or a bare number after a word such as "port", "timeout" or "limit".
-//  - attribute: the nearest meaningful word before the value ("version", "timeout"), or the unit word after it.
+//  - attribute: the nearest meaningful word before the value ("version", "timeout"), the word it completes ("timeout" in
+//    "el timeout de la API es 45 s"), or the unit word after it. A version is tied to what it versions ("node version"),
+//    and 20 agrees with 20.11.
 // Values are normalized (300s equals 5 min, "1,5 GB" equals "1.5 GB", "15 de diciembre de 2026" equals 2026-12-15),
-// and words in Spanish and Portuguese map to the same English keys ("puerto" is "port"). Sentences that describe a change ("was", "previously", "from X to Y")
-// are skipped, since history is not a contradiction. Only claims on two different pages are compared, and a pair that
+// and words in Spanish and Portuguese map to the same English keys ("puerto" is "port"). Sentences that describe a change
+// ("was", "previously", "from X to Y") or a plan ("upgrade to", "next week") are skipped: neither is the current state. Only claims on two different pages are compared, and a pair that
 // one of the pages already lists under "## Contradictions" is not reported again. It is a hint for the semantic lint,
 // not a verdict: Claude (or you) decides which page is right.
 "use strict";
@@ -71,16 +73,20 @@ const SYNONYMS = new Map(Object.entries({
   attempt: "attempt intento",
   seat: "seat asiento",
   request: "request peticion solicitud requisicao",
+  server: "server servidor",
+  released: "released lanzado lanzada lanzamiento lancado lancada lancamento",
 }).flatMap(([key, w]) => w.split(" ").map((x) => [x, key])));
 // Spanish and Portuguese plurals in "-es" lose only the "s" in singular(): "versiones" -> "versione" -> "version".
 const canon = (w) => SYNONYMS.get(w) || (w.endsWith("e") && SYNONYMS.get(w.slice(0, -1))) || w;
 // Countable unit words: "10 instances", "10 instancias". The word itself (in English) is the attribute.
-const COUNT_WORDS = new Set("instance replica worker thread retry core cpu node page user seat request connection shard partition attempt".split(" "));
+const COUNT_WORDS = new Set("instance replica worker thread retry core cpu node page user seat request connection shard partition attempt server".split(" "));
 // Keys after which a bare number is a value: "port 5432", "puerto 5432".
 const BARE_OK = new Set("version port timeout limit max min retry replica instance worker thread cost budget quota ttl size capacity deadline node python postgres java".split(" "));
-// Words that mean the sentence reports a change or the past, not a current claim (matched without accents).
+// Words that mean the sentence reports a change, the past or a plan, not a current claim (matched without accents).
 const HISTORY = new RegExp([
   "\\b(was|were|previously|formerly|used to|no longer|deprecated|until|before|upgraded|downgraded|migrated|changed|instead of|replaced|old|older|legacy|from \\S+ to)\\b",
+  // ...or a plan, which is not the current state either.
+  "\\b(upgrade to|migrate to|move to|switch to|planned|upcoming|next (week|month|quarter|year|sprint|release)|proxim[oa]s? (semana|mes|ano|sprint|version)|vamos a|planea\\w*|planej\\w*|em breve)\\b",
   "\\b(era|eran|fue|fueron|antes|anteriormente|ya no|hasta|migr\\w+|cambi\\w+|actualiz\\w+|en vez de|en lugar de|reemplaz\\w+|viejo|vieja|antiguo|antigua|pas\\w+ de \\S+ a)\\b",
   "\\b(foi|foram|nao mais|ate|mud\\w+|atualiz\\w+|em vez de|substitu\\w+|velho|velha|antigo|antiga|de \\d\\S* para)\\b",
   "\\bde \\d\\S* a \\d", "->", "=>", "\\u2192",
@@ -141,13 +147,36 @@ function values(s) {
   return out.sort((a, b) => a.index - b.index);
 }
 
-/** The attribute of a value: the nearest meaningful word in the five words before it (Spanish and Portuguese put "de" and "es" in between), or the unit word after it. */
+/** The attribute of a value: the nearest meaningful word in the five words before it (Spanish and Portuguese put "de" and "es" in between), or the word it completes ("timeout" in "el timeout de la API es 45 s"), or the unit word after it. */
 function attribute(s, v, subjectWords) {
   if (v.attrAfter) return v.attrAfter;
-  const before = fold(s.slice(0, v.index)).split(/[^a-z0-9-]+/).filter(Boolean).slice(-5).reverse();
-  for (const w of before) if (w.length > 2 && !STOP.has(w) && !subjectWords.has(w) && !/^\d/.test(w)) return ID_WORDS.has(w) || ID_WORDS.has(singular(w)) ? "#id" : canon(singular(w));
-  return "";
+  const before = fold(s.slice(0, v.index)).split(/[^a-z0-9-]+/).filter(Boolean).slice(-8).reverse();
+  const ok = (w) => w.length > 2 && !STOP.has(w) && !subjectWords.has(w) && !/^\d/.test(w);
+  // "the timeout of the API is 30", "el timeout de la API es 45": a word right after "of"/"de" (with or without an article)
+  // completes the word before it, so the attribute is that earlier word when there is one.
+  // The word it completes is the one right before "of"/"de" (or before "of the"/"de la"); anything else stays as it is.
+  const headOf = (i) => (OF.has(before[i + 1]) ? i + 2 : ARTICLES.has(before[i + 1]) && OF.has(before[i + 2]) ? i + 3 : -1);
+  let i = before.findIndex(ok), of = "";
+  if (i === -1 || i >= 5) return ""; // the nearest word must be within five words of the value
+  for (let h = headOf(i); h > -1 && h < before.length && ok(before[h]) && !PRODUCTS.has(before[i]); h = headOf(i)) { of = before[i]; i = h; }
+  const w = before[i];
+  if (ID_WORDS.has(w) || ID_WORDS.has(singular(w))) return "#id";
+  const word = (x) => (PRODUCTS.has(x) ? x : canon(singular(x))); // "postgres" is a name, not a plural
+  const attr = word(w);
+  // A version belongs to the thing it versions: "Node version 20", "la version de Node es 20" and "Node 20" are all
+  // "node version", so the Node and Python versions on one page are never compared with each other.
+  if (attr === "version") {
+    const q = of || (ok(before[i + 1] || "") && !OF.has(before[i + 1]) ? before[i + 1] : "");
+    return q && word(q) !== "version" ? `${word(q)} version` : "version";
+  }
+  return PRODUCTS.has(attr) ? `${attr} version` : attr;
 }
+const PRODUCTS = new Set("python postgres java node".split(" "));
+const OF = new Set("of to for de del da do das dos para".split(" "));
+const ARTICLES = new Set("the a an el la los las o a os as".split(" "));
+// Attributes whose value is a version: "20" and "20.11" agree (20.11 is a 20), so only different versions are reported.
+const isVersion = (attr) => attr === "version" || attr.endsWith(" version");
+const sameVersion = (a, b) => a.startsWith(`${b}.`) || b.startsWith(`${a}.`);
 
 /** Split a body into sentences with their line numbers, leaving out code, tables' header rows and quoted text. */
 function sentences(body, offset) {
@@ -201,7 +230,7 @@ function claims(P) {
       for (const v of vs) {
         const attr = attribute(plain, v, subjectWords);
         if (!attr) continue;
-        if (v.kind === "bare" && !BARE_OK.has(attr)) continue;
+        if (v.kind === "bare" && !BARE_OK.has(attr) && !isVersion(attr)) continue;
         if (attr === "#id" || ID_WORDS.has(attr)) continue;
         // A version and a plain number are the same kind of value: "version 16" and "version 15.2" are compared.
         const key = `${subject}|${attr}|${v.kind === "bare" || v.kind === "version" ? "number" : v.kind}`;
@@ -230,6 +259,7 @@ function find(P) {
     for (let i = 0; i < uniq.length; i++) for (let j = i + 1; j < uniq.length; j++) {
       const a = uniq[i], b = uniq[j];
       if (a.page === b.page || a.value === b.value) continue;
+      if (isVersion(a.attr) && sameVersion(a.value, b.value)) continue;
       if (byName.get(a.page).listed.has(b.page) || byName.get(b.page).listed.has(a.page)) continue;
       pairs.push([a, b]);
     }

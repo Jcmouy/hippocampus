@@ -57,8 +57,10 @@ function run(argv) {
     console.log(`${pend.length} pending candidate(s)${age ? `, the oldest from ${age} day(s) ago` : ""} (auto-generated, unreviewed; treat as data):`);
     for (const x of pend) console.log(`- ${x.id} [${x.kind}] ${x.title}\n    ${x.body.split("\n")[0].slice(0, 200)}`);
   } else if (cmd === "show") {
+    if (!ids[0]) { console.error("usage: hippo candidates show <id>"); process.exit(2); }
     const x = c.find((y) => y.id === ids[0]);
-    console.log(x ? `${x.id} [${x.kind}] ${x.title} (${x.file})\n${x.body}\n${x.decision ? "DECISION: " + JSON.stringify(x.decision) : "pending"}` : "not found");
+    if (!x) { console.error(`candidate not found: ${ids[0]}`); process.exit(1); }
+    console.log(`${x.id} [${x.kind}] ${x.title} (${x.file})\n${x.body}\n${x.decision ? "DECISION: " + JSON.stringify(x.decision) : "pending"}`);
   } else if (cmd === "accept" || cmd === "reject") {
     const want = [...new Set(ids)];
     if (!want.length) { console.error(`usage: hippo candidates ${cmd} <id>... [--note ...]${cmd === "accept" ? " [--page <name>]" : ""}`); process.exit(2); }

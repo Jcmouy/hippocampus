@@ -60,12 +60,15 @@ function lint(P) {
     if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(n)) warn(f, "filename should be kebab-case [a-z0-9-]");
   }
   const inbound = new Map([...byName.keys()].map((k) => [k, 0]));
+  const autoDraft = new Map(); // auto-accepted drafts: page -> candidate id, so the orphan warning says what to do
   for (const f of pages) {
     const text = fs.readFileSync(f, "utf8");
     scan(f, text);
     const parsed = L.parseFrontmatter(text);
     if (!parsed) { err(f, "missing YAML frontmatter"); continue; }
     const { fm, body } = parsed;
+    const origin = String(fm.origin || "").match(/^auto-accepted candidate (\S+)$/);
+    if (origin && fm.status === "draft") autoDraft.set(path.basename(f, ".md"), origin[1]);
     for (const k of ["title", "type", "status", "created", "updated", "tldr"]) if (!fm[k] || (Array.isArray(fm[k]) && !fm[k].length)) err(f, `frontmatter missing '${k}'`);
     if (fm.type && !TYPES.has(fm.type)) err(f, `invalid type '${fm.type}' (${[...TYPES].join("|")})`);
     if (fm.status && !STATUSES.has(fm.status)) err(f, `invalid status '${fm.status}' (${[...STATUSES].join("|")})`);
@@ -101,7 +104,12 @@ function lint(P) {
     const tok = L.tokensEst(itext);
     if (tok > cfg.index.maxTokens) warn(indexFile, `index is ~${tok} tokens (budget ${cfg.index.maxTokens}): split into per-category indexes or add a search engine (see docs/ideas.md)`);
   }
-  for (const [n, c] of inbound) if (c === 0 && !/[\\/]archive[\\/]/.test(byName.get(n))) warn(byName.get(n), "orphan: no inbound links from other pages");
+  for (const [n, c] of inbound) {
+    if (c !== 0 || /[\\/]archive[\\/]/.test(byName.get(n))) continue;
+    warn(byName.get(n), autoDraft.has(n)
+      ? `auto-accepted draft not linked from another page yet: link it from a related page when you confirm it, or take it back with hippo candidates undo ${autoDraft.get(n)}`
+      : "orphan: no inbound links from other pages");
+  }
 
   const logFile = path.join(P.wiki, "log.md");
   if (!fs.existsSync(logFile)) err(logFile, "log.md missing");

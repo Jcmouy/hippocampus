@@ -78,6 +78,11 @@ function run(argv) {
   const [cmd, file] = L.positional(argv, ["--out", "--tag", "--status"]);
   if (cmd === "export") {
     const { pack, skipped } = exportPack(P, { tag: L.opt(argv, "--tag"), status: L.opt(argv, "--status") });
+    if (!pack.count) {
+      console.log("no lessons to export, so no file was written");
+      for (const s of skipped) console.log(`  skipped ${s.name}: ${s.why}`);
+      return;
+    }
     const out = path.resolve(L.opt(argv, "--out", `hippocampus-lessons-${L.today()}.json`));
     fs.writeFileSync(out, JSON.stringify(pack, null, 1) + "\n");
     console.log(`exported ${pack.count} lesson(s) to ${out}`);

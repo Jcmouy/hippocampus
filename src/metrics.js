@@ -51,7 +51,7 @@ function run(argv) {
   console.log(`Retrieval: recall ${m.retrieval.recallCalls} (${m.retrieval.recallWithHits} with hits), find ${m.retrieval.findCalls}, prompt hints ${m.retrieval.promptHints}`);
   console.log(`Lessons: ${m.lessons.total} (${m.lessons.confirmed} confirmed by a session, ${m.lessons.confirmations} confirmations) | auto-archived: ${m.lessons.autoArchived}`);
   console.log(`Size: wiki ~${m.size.wikiTokensApprox} tokens, raw sources ~${m.size.rawTokensApprox} tokens${m.size.wikiToRaw !== null ? ` (wiki is ${m.size.wikiToRaw}x its sources)` : ""}`);
-  console.log(`Always-loaded cost: cue ~${m.cueTokensApprox} tokens | index (read on demand) ~${m.indexTokensApprox} tokens | transcripts kept: ${m.transcripts.count} (oldest ${m.transcripts.oldest})`);
+  console.log(`Always-loaded cost: cue ~${m.cueTokensApprox} tokens | index (read on demand) ~${m.indexTokensApprox} tokens | transcripts kept: ${m.transcripts.count} ${m.transcripts.oldest ? ` (oldest ${m.transcripts.oldest})` : ""}`);
 }
 module.exports = { collect, run };
 if (require.main === module) run(process.argv.slice(2));
