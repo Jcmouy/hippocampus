@@ -90,5 +90,5 @@ function run(argv) {
     process.exitCode = bad || risky.length ? 1 : 0;
   } else { console.error("usage: hippo errors list | add <error> --fix <fix> | match <text|-> | check"); process.exit(2); }
 }
-module.exports = { signature, read, match, add, run, HEADER };
+module.exports = { signature, read, match, add, run, clean, HEADER };
 if (require.main === module) run(process.argv.slice(2));

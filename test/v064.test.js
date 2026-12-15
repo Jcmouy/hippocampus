@@ -122,3 +122,14 @@ test("servers, servidores and release dates in Spanish are compared too", () => 
   assert.deepStrictEqual(pairOf("Released on 2026-03-01.", "Lanzado el 2 de marzo de 2026."), ["released"]);
   assert.deepStrictEqual(pairOf("Released on 2026-03-01.", "Lanzado el 1 de marzo de 2026."), []);
 });
+
+test("undo finds an auto-accepted known error whose text was cleaned when it was written", () => {
+  const v = freshVault();
+  const P = L.paths(v);
+  const raw = "permission denied for user admin@example.com on table orders";
+  assert.ok(require("../src/errors").add(P, raw, "grant select to the app role"));
+  L.appendJsonl(P.decisions, { id: "abcd1234-C3", decision: "accepted", auto: true, ts: new Date().toISOString(), error: raw, kind: "known-error" });
+  const r = require("../src/autoaccept").undo(P, "abcd1234-C3");
+  assert.match(r.why, /removed its line/);
+  assert.doesNotMatch(fs.readFileSync(P.knownErrors, "utf8"), /permission denied/);
+});

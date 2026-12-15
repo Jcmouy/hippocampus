@@ -144,7 +144,7 @@ function undo(P, id) {
     const e = last.error || (x && (x.body.match(/^error: (.+)$/m) || [])[1]);
     if (e && fs.existsSync(P.knownErrors)) {
       const E = require("./errors");
-      const sig = E.signature(e).join(" ");
+      const sig = E.signature(E.clean(e, 240)).join(" "); // the line holds the cleaned text (secrets, emails, private text removed)
       const t = fs.readFileSync(P.knownErrors, "utf8");
       const kept = t.split(/\r?\n/).filter((l) => { const m = l.match(/^- error: (.+?) \| fix: /); return !(m && E.signature(m[1]).join(" ") === sig); });
       if (kept.length < t.split(/\r?\n/).length) {

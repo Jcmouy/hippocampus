@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.6.5
+- `hippo candidates undo` now also finds an auto-accepted known error whose text was cleaned when it was written (an email or a secret in the message is replaced before the line is saved, so the line did not match the original text).
+
 ## 0.6.4
 Fixes from a third review.
 - **`hippo conflicts` follows Spanish and Portuguese word order.** "El timeout de la API es de 45 segundos" is the timeout, as "the API timeout" is, and the same goes for "the limit for the API". A version is tied to what it versions ("node version"), so a page with Node 20 and Python 3.12 is never compared across the two, and 20 agrees with 20.11. "Postgres 16" is read as a Postgres version (it was missed before). Plans ("upgrade to", "next week", "vamos a") are skipped like history, and servers ("servidores") and release dates ("lanzado el") are compared.
