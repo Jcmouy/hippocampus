@@ -294,10 +294,11 @@ ${flagged ? "\n> WARNING: instruction-like or invisible text was detected in thi
 function run(argv) {
   if (process.env.HIPPO_SLEEP === "1") return; // never recurse from the model's own session
   const P = L.paths(L.vaultDir(argv));
-  const cfg = L.config(P).sleep;
+  const conf = L.config(P), cfg = conf.sleep;
   const DRY = L.flag(argv, "--dry-run") || process.env.HIPPO_SLEEP_DRYRUN === "1";
   const FORCE = L.flag(argv, "--force");
   const log = (...a) => { if (process.stdout.isTTY || L.flag(argv, "--verbose") || DRY) console.log(...a); };
+  if (conf.error && !DRY) return log(`sleep: .hippocampus.json does not parse (${conf.error}); not running until it is fixed`);
   if (!cfg.enabled && !DRY) return log("sleep: disabled in .hippocampus.json");
   const state = () => { try { return JSON.parse(fs.readFileSync(P.sleepState, "utf8")); } catch { return { processed: {}, days: {} }; } };
   const save = (s) => fs.writeFileSync(P.sleepState, JSON.stringify(s, null, 1));

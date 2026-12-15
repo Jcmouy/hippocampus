@@ -44,6 +44,7 @@ function lint(P) {
   const err = (f, m) => errors.push(`ERROR  ${rel(f)}: ${m}`);
   const warn = (f, m) => warnings.push(`WARN   ${rel(f)}: ${m}`);
   const scan = (file, text, { lenient = false } = {}) => {
+    text = L.stripBom(text); // a BOM from a Windows editor is not hidden text
     if (L.INVISIBLE_TEST.test(text)) (lenient ? warn : err)(file, "invisible/bidi Unicode characters (possible hidden instructions)");
     for (const [re, name] of L.SECRET_PATTERNS) if (re.test(text)) err(file, `possible secret: ${name}`);
     for (const re of L.INJECTION_RES) if (re.test(text)) warn(file, `instruction-like text (${re.source.slice(0, 40)}...): check it is quoted data, not obeyed`);

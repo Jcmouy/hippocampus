@@ -53,8 +53,9 @@ function measure(P) {
 }
 
 function live(P, m, max) {
-  const cfg = L.config(P).sleep;
+  const all = L.config(P), cfg = all.sleep;
   const sleep = require("./sleep");
+  if (all.error) return [{ q: "(all)", skipped: ".hippocampus.json does not parse, so live calls are off until it is fixed" }];
   const stFile = P.sleepState;
   if (!cfg.enabled) return [{ q: "(all)", skipped: "sleep is disabled in .hippocampus.json, so live calls are off too" }];
   const state = () => { try { return JSON.parse(fs.readFileSync(stFile, "utf8")); } catch { return { processed: {}, days: {} }; } };

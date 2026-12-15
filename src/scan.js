@@ -21,7 +21,7 @@ function scan(dir, extra = []) {
   const found = [];
   const patterns = [...L.SECRET_PATTERNS, ...extra.map((s) => [new RegExp(s, "i"), `custom pattern ${s}`])];
   for (const f of files(dir)) {
-    const lines = fs.readFileSync(f, "utf8").split(/\r?\n/);
+    const lines = L.stripBom(fs.readFileSync(f, "utf8")).split(/\r?\n/); // a leading BOM from a Windows editor is not hidden text
     lines.forEach((line, i) => {
       if (/hippo-scan:\s*allow/.test(line)) return; // explicit, reviewable exception (e.g. a test fixture)
       for (const [re, name] of patterns) if (re.test(line)) found.push({ file: path.relative(dir, f).replace(/\\/g, "/"), line: i + 1, what: name });

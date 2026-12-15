@@ -125,3 +125,30 @@ test("scan says so when the folder does not exist", () => {
   assert.strictEqual(r.status, 2);
   assert.match(r.stderr, /no folder/);
 });
+
+test("a settings file that does not parse stops sleep and bench --live, and doctor names it", () => {
+  const v = freshVault(), P = L.paths(v);
+  fs.writeFileSync(P.config, '{ "sleep": { "enabled": false }, }');
+  assert.ok(L.config(P).error);
+  const s = hippo(["sleep", "--catchup", "--verbose", "--vault", v]);
+  assert.match(s.stdout, /does not parse/);
+  assert.ok(!fs.existsSync(P.sleepState));
+  const d = hippo(["doctor", "--vault", v]);
+  assert.match(d.stdout, /FIX\s+settings file .hippocampus.json does not parse/);
+});
+
+test("files saved with a byte-order mark (some Windows editors) read normally", () => {
+  const v = freshVault(), P = L.paths(v);
+  const f = path.join(P.wiki, "concepts", "how-this-vault-works.md");
+  fs.writeFileSync(f, "\uFEFF" + fs.readFileSync(f, "utf8"));
+  fs.writeFileSync(P.loops, "\uFEFF- [ ] 2026-01-01 first loop\n");
+  fs.writeFileSync(P.knownErrors, "\uFEFF- error: ECONNREFUSED connection refused | fix: start the db\n");
+  const r = require("../src/lint").lint(P);
+  assert.deepStrictEqual(r.errors, []);
+  assert.strictEqual(L.openLoops(P).length, 1);
+  assert.strictEqual(require("../src/errors").read(P).filter((k) => !k.unsafe).length, 1);
+  assert.strictEqual(require("../src/scan").scan(v).length, 0);
+  fs.writeFileSync(P.config, '\uFEFF{ "sleep": { "enabled": false } }');
+  assert.strictEqual(L.config(P).error, "");
+  assert.strictEqual(L.config(P).sleep.enabled, false);
+});

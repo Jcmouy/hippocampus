@@ -45,7 +45,7 @@ function exportPack(P, { tag, status } = {}) {
 }
 
 function importPack(P, file) {
-  const raw = fs.readFileSync(file, "utf8");
+  const raw = L.stripBom(fs.readFileSync(file, "utf8"));
   let pack;
   try { pack = JSON.parse(raw); } catch { throw new Error("not a JSON file"); }
   if (!pack || pack.format !== FORMAT || !Array.isArray(pack.lessons)) throw new Error(`not a ${FORMAT} pack`);

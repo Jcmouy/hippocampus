@@ -4,6 +4,7 @@
 # Remove with: Unregister-ScheduledTask -TaskName HippocampusWeeklyLint -Confirm:$false
 param([string]$Vault = "$HOME\brain")
 $ErrorActionPreference = "Stop"
+$Vault = (Resolve-Path $Vault).Path # the task runs from another folder, so it needs the full path (and the vault must exist)
 $cli = Join-Path (Split-Path -Parent $PSScriptRoot) "bin\hippo.js"
 $node = (Get-Command node).Source
 $action = New-ScheduledTaskAction -Execute $node -Argument "`"$cli`" lint --report --quiet --vault `"$Vault`"" -WorkingDirectory $Vault

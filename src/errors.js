@@ -29,7 +29,7 @@ function signature(text) {
 
 function read(P) {
   if (!fs.existsSync(P.knownErrors)) return [];
-  return fs.readFileSync(P.knownErrors, "utf8").split(/\r?\n/).map((l, i) => {
+  return L.stripBom(fs.readFileSync(P.knownErrors, "utf8")).split(/\r?\n/).map((l, i) => {
     const m = l.match(LINE);
     return m && { line: i + 1, error: L.stripInvisible(m[1]), fix: L.stripInvisible(m[2]), sig: signature(m[1]), unsafe: unsafe(l) };
   }).filter((x) => x && usable(x.sig));

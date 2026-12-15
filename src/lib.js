@@ -51,10 +51,15 @@ const DEFAULTS = {
 };
 /** Optional per-vault overrides in <vault>/.hippocampus.json (shallow merge per section). */
 function config(P = paths()) {
-  let user = {};
-  try { user = JSON.parse(fs.readFileSync(P.config, "utf8")); } catch {}
+  let user = {}, error = "";
+  if (fs.existsSync(P.config)) {
+    try { user = JSON.parse(stripBom(fs.readFileSync(P.config, "utf8"))) || {}; } catch (e) { error = e.message; }
+  }
   const out = {};
-  for (const k of Object.keys(DEFAULTS)) out[k] = { ...DEFAULTS[k], ...(user[k] || {}) };
+  for (const k of Object.keys(DEFAULTS)) out[k] = { ...DEFAULTS[k], ...(user[k] && typeof user[k] === "object" ? user[k] : {}) };
+  // A file that does not parse falls back to the defaults; sleep refuses to run and doctor says why, so a typo can't
+  // silently turn spending back on.
+  Object.defineProperty(out, "error", { value: error, enumerable: false });
   return out;
 }
 
@@ -193,7 +198,10 @@ function splitList(s) {
   }
   return out;
 }
+/** Drops the byte-order mark some Windows editors put at the start of a file (it is not hidden text). */
+const stripBom = (s) => String(s == null ? "" : s).replace(/^\uFEFF/, "");
 function parseFrontmatter(text) {
+  text = stripBom(text);
   const m = String(text).match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?/);
   if (!m) return null;
   const fm = {};
@@ -235,7 +243,7 @@ function logAccess(P, tool, extra) {
 }
 function openLoops(P) {
   if (!fs.existsSync(P.loops)) return [];
-  return fs.readFileSync(P.loops, "utf8").split(/\r?\n/).filter((l) => /^- \[ \] /.test(l)).map((l) => l.replace(/^- \[ \] /, ""));
+  return stripBom(fs.readFileSync(P.loops, "utf8")).split(/\r?\n/).filter((l) => /^- \[ \] /.test(l)).map((l) => l.replace(/^- \[ \] /, ""));
 }
 function wikiPages(P, { archive = false } = {}) {
   return walk(P.wiki)
@@ -349,7 +357,7 @@ function seenOnce(P, session, key) {
 const hookContext = (event, text) => JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: text } });
 
 module.exports = {
-  tokenize, STOPWORDS, stripPrivate, readStrength, writeStrength, reinforce,
+  tokenize, STOPWORDS, stripPrivate, stripBom, readStrength, writeStrength, reinforce,
   expandHome, vaultDir, paths, config, DEFAULTS, redact, stripInvisible, suspicious, tokensEst, capTokens,
   SECRET_PATTERNS, INJECTION_RES, INVISIBLE_TEST, listTranscripts, readTranscript, parseFrontmatter, fmOf, walk,
   readJsonl, appendJsonl, logAccess, openLoops, wikiPages, loopTriggers, loopText, triggerMatches, triggeredLoops, seenOnce, writeAtomic, lockSleep, unlockSleep, hookContext, words, jaccard, overlap, today, norm, slug, flag, opt, positional,

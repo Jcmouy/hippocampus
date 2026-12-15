@@ -114,7 +114,7 @@ The MCP server is **read-only**: `memory_find`, `memory_read_page`, `memory_reca
 | `hippo scan [dir]` | secret / hidden-text scan of any folder |
 | `hippo mcp` | read-only MCP server |
 
-All commands take `--vault <dir>` (default: `HIPPO_HOME`, then the plugin's Vault folder option, else `~/brain`).
+All commands take `--vault <dir>` (default: `HIPPO_HOME`, then the plugin's Vault folder option, else `~/brain`). `hippo --version` prints the version.
 
 ## Configuration
 Optional `<vault>/.hippocampus.json` (every key is optional):

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.5
+Fixes from a fifth review, mostly for Windows editors and settings typos.
+- **A settings file with a typo no longer turns spending back on.** If `.hippocampus.json` does not parse (a trailing comma, say), Hippocampus used to fall back to the defaults silently, so `"sleep": { "enabled": false }` could be ignored. Now sleep and `bench --live` don't run until the file is fixed, and `hippo doctor` names the problem.
+- **Files saved with a byte-order mark read normally.** Some Windows editors add one at the start of a file; lint called it hidden text and missed the page's frontmatter, the first open loop or known error was skipped, and a settings file with one did not parse.
+- `scripts/install-weekly-lint.ps1` stores the vault's full path, so a relative `-Vault` works.
+- The READMEs mention `hippo --version`.
+
 ## 0.4.4
 Fixes from a fourth review. No new model calls.
 - **The known-error reminder looks only at real failures.** Its quick "does this look like an error?" check treated any word of four letters or more starting with "e" (else, echo, every) as an error code, so it checked every command's output. Error codes such as `ENOENT` now count only in capitals.
