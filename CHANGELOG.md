@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.3
+Small fixes from a third review.
+- **`hippo bench --live` and sleep no longer overwrite each other's spend.** Bench takes the same lock as sleep (and says so if sleep is running), and also stops at the daily run cap, not only the dollar cap.
+- **Restoring a page with no `type:`** puts it back in `wiki/concepts/` instead of a made-up folder, and page names with special characters no longer break the index update.
+- New vaults ignore `*.tmp` files (a temp file can be left behind if a reminder write is interrupted). Existing vaults can add `*.tmp` to their `.gitignore`.
+- Docs: `SECURITY.md` names `hippo bench --live` as the other way Hippocampus reaches a model, and the README lists `hippo cue`.
+
 ## 0.4.2
 Fixes from a second review of 0.4.1.
 - **Windows paths in inline lists work again.** 0.4.1 removed every backslash inside quotes, so `triggers: ["C:\proj\app"]` never matched. Now only `\"` and `\\` are unescaped.

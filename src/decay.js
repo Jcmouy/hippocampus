@@ -8,7 +8,10 @@ const path = require("path");
 const L = require("./lib");
 
 const HEADINGS = { sources: "Sources", concepts: "Concepts", entities: "Entities", comparisons: "Comparisons", syntheses: "Syntheses", decisions: "Decisions", lessons: "Lessons" };
-const folderOf = (type) => (type === "source" ? "sources" : type === "entity" ? "entities" : type === "synthesis" ? "syntheses" : type + "s");
+const FOLDERS = { source: "sources", entity: "entities", synthesis: "syntheses", concept: "concepts", comparison: "comparisons", decision: "decisions", lesson: "lessons" };
+/** Folder for a page type; a page with no known type goes back to concepts/ rather than a made-up folder. */
+const folderOf = (type) => FOLDERS[type] || "concepts";
+const escRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const daysSince = (d) => (d ? Math.floor((Date.now() - Date.parse(d)) / 864e5) : null);
 
 function report(P) {
@@ -42,7 +45,7 @@ function archivePage(P, f, name, why) {
   const dest = path.join(P.wiki, "archive", path.basename(f));
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   fs.renameSync(f, dest);
-  t = t.replace(new RegExp(`^- \\[\\[${name}\\]\\].*\\r?\\n?`, "m"), "");
+  t = t.replace(new RegExp(`^- \\[\\[${escRe(name)}\\]\\].*\\r?\\n?`, "m"), "");
   if (!/## Archive/.test(t)) t = t.trimEnd() + "\n\n## Archive\n";
   t = t.trimEnd() + `\n- [[${name}]] - archived ${L.today()} (restore with: hippo decay --restore ${name})\n`;
   fs.writeFileSync(idx, t);
@@ -100,7 +103,7 @@ function run(argv) {
     if (apply && inArchive) { console.error("already archived"); process.exit(1); }
     if (restore && !inArchive) { console.error("not archived"); process.exit(1); }
     let t = fs.existsSync(idx) ? fs.readFileSync(idx, "utf8") : "# Index\n";
-    const lineRe = new RegExp(`^- \\[\\[${name}\\]\\].*\\r?\\n?`, "m");
+    const lineRe = new RegExp(`^- \\[\\[${escRe(name)}\\]\\].*\\r?\\n?`, "m");
     const { fm } = L.fmOf(fs.readFileSync(f, "utf8"));
     if (apply) {
       archivePage(P, f, name, "Approved by the user.");

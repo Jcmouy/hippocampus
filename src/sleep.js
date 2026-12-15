@@ -300,15 +300,8 @@ function run(argv) {
   if (!cfg.enabled && !DRY) return log("sleep: disabled in .hippocampus.json");
   const state = () => { try { return JSON.parse(fs.readFileSync(P.sleepState, "utf8")); } catch { return { processed: {}, days: {} }; } };
   const save = (s) => fs.writeFileSync(P.sleepState, JSON.stringify(s, null, 1));
-  const lock = () => {
-    try {
-      const st = fs.existsSync(P.sleepLock) && fs.statSync(P.sleepLock);
-      if (st && Date.now() - st.mtimeMs > 10 * 60 * 1000) fs.unlinkSync(P.sleepLock);
-      fs.writeFileSync(P.sleepLock, String(process.pid), { flag: "wx" });
-      return true;
-    } catch { return false; }
-  };
-  const unlock = () => { try { fs.unlinkSync(P.sleepLock); } catch {} };
+  const lock = () => L.lockSleep(P);
+  const unlock = () => L.unlockSleep(P);
 
   function processOne(t) {
     const tr = L.readTranscript(t.file);

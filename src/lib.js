@@ -315,6 +315,16 @@ function triggerMatches(trigger, haystack) {
 function triggeredLoops(P, text) {
   return openLoops(P).filter((l) => loopTriggers(l).some((t) => triggerMatches(t, text))).map((l) => ({ line: l, text: loopText(l) }));
 }
+/** The sleep lock, shared by sleep and bench --live so their writes to the day's spend never overlap. */
+function lockSleep(P) {
+  try {
+    const st = fs.existsSync(P.sleepLock) && fs.statSync(P.sleepLock);
+    if (st && Date.now() - st.mtimeMs > 10 * 60 * 1000) fs.unlinkSync(P.sleepLock);
+    fs.writeFileSync(P.sleepLock, String(process.pid), { flag: "wx" });
+    return true;
+  } catch { return false; }
+}
+function unlockSleep(P) { try { fs.unlinkSync(P.sleepLock); } catch {} }
 /** Write via a temp file and rename, so a parallel hook never reads half a file (best effort, never throws). */
 function writeAtomic(file, text) {
   const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
@@ -341,5 +351,5 @@ module.exports = {
   tokenize, STOPWORDS, stripPrivate, readStrength, writeStrength, reinforce,
   expandHome, vaultDir, paths, config, DEFAULTS, redact, stripInvisible, suspicious, tokensEst, capTokens,
   SECRET_PATTERNS, INJECTION_RES, INVISIBLE_TEST, listTranscripts, readTranscript, parseFrontmatter, fmOf, walk,
-  readJsonl, appendJsonl, logAccess, openLoops, wikiPages, loopTriggers, loopText, triggerMatches, triggeredLoops, seenOnce, writeAtomic, hookContext, words, jaccard, overlap, today, norm, slug, flag, opt, positional,
+  readJsonl, appendJsonl, logAccess, openLoops, wikiPages, loopTriggers, loopText, triggerMatches, triggeredLoops, seenOnce, writeAtomic, lockSleep, unlockSleep, hookContext, words, jaccard, overlap, today, norm, slug, flag, opt, positional,
 };

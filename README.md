@@ -99,6 +99,7 @@ The MCP server is **read-only**: `memory_find`, `memory_read_page`, `memory_reca
 | `hippo init [dir]` | create a vault from the template (never overwrites) |
 | `hippo install` / `uninstall` | wire / unwire hooks and the `/brain` skill |
 | `hippo doctor` | check the installation |
+| `hippo cue` | print the short reminder that loads at session start (what Claude sees, and its size) |
 | `hippo find <terms>` | BM25 search over the wiki (name, title, aliases, tags, tldr, body) |
 | `hippo recall <terms> [--repo path]` | search episodes, past transcripts and git history |
 | `hippo candidates list\|show\|accept\|reject\|stats` | the review queue |

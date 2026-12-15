@@ -5,6 +5,7 @@
 .sleep-cwd/
 .lint-report.txt
 .hook-seen.json
+*.tmp
 .map.html
 memory/*.lock
 # editors and OS
