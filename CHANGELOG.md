@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.1
+- `hippo metrics` measures long sessions: how many of your last 20 sessions are longer than what sleep reads (`sleep.inputChars`), how much of each is left out, and how many of your messages and error-like lines were in that part. No model calls. `hippo sleep --dry-run` shows the share left out for each session.
+- New [ROADMAP.md](ROADMAP.md): five ideas from how the brain remembers and forgets, tested against a real vault, with when each would pay off. None is built yet.
+
 ## 0.7.0
 Five additions, each checked against published work and a replay of one real vault's review history.
 - **Read guard.** Claude Code 2.1.317 stopped answering a repeated read of an unchanged file with a short note, so the whole file loads again. A new PreToolUse hook on Read hashes the file and stops the second read of the same content in the same session (or subagent) once, with a short reason. Reading it again goes through, and compaction or `/clear` resets it. `readGuard.enabled: false` turns it off; `hippo metrics` shows the reads stopped and the tokens saved. It is the only hook that can stop a tool call.

@@ -76,5 +76,6 @@ The survey recommends evaluating effectiveness, memory quality, efficiency and g
 ## Known limits
 - Search is BM25 over words, so it still misses synonyms; `aliases` help, and adding embeddings is the next step for large vaults.
 - Episode quality depends on a small model; episodes stay `unreviewed`.
+- Sleep reads at most `sleep.inputChars` of a session and cuts the middle. `metrics` measures how much that drops; [ROADMAP.md](../ROADMAP.md) has the fix (reading long sessions as episodes) and four other brain-inspired ideas kept for when they pay off.
 - The redaction and injection patterns are heuristics.
 - The sleep job needs the `claude` CLI and an account with usage available.

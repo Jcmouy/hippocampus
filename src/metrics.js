@@ -15,6 +15,24 @@ function procedureUse(P, pages) {
   return { total: names.length, windowDays: cfg.windowDays, used: ranked.filter((x) => x[1] > 0).map(([name, reads]) => ({ name, reads })), worthASkill: ranked.filter((x) => x[1] >= cfg.skillAfter).map((x) => x[0]) };
 }
 
+/** How much the sleep input limit cuts from the most recent sessions sleep would process (no model calls). */
+function longSessions(P, transcripts, n = 20) {
+  const cfg = L.config(P).sleep, S = require("./sleep");
+  const rows = [];
+  for (const t of [...transcripts].sort((a, b) => b.mtime - a.mtime)) {
+    if (rows.length >= n) break;
+    const tr = L.readTranscript(t.file);
+    if (tr.turns.filter((x) => x.role === "U").length < cfg.minUserTurns) continue;
+    rows.push(S.inputStats(tr, cfg));
+  }
+  const cut = rows.filter((r) => r.omitted > 0);
+  return {
+    measured: rows.length, cut: cut.length, inputChars: cfg.inputChars,
+    avgOmittedPct: cut.length ? Math.round(cut.reduce((a, r) => a + r.omittedPct, 0) / cut.length) : 0,
+    userTurnsOmitted: cut.reduce((a, r) => a + r.userTurnsOmitted, 0), errorLinesOmitted: cut.reduce((a, r) => a + r.errorLinesOmitted, 0),
+  };
+}
+
 function collect(P) {
   const m = {};
   const pages = L.wikiPages(P);
@@ -51,6 +69,7 @@ function collect(P) {
   m.readGuard = require("./readguard").stats(P);
   m.procedures = procedureUse(P, pages);
   const tr = L.listTranscripts(P);
+  m.longSessions = longSessions(P, tr);
   m.transcripts = { count: tr.length, oldest: tr.length ? new Date(Math.min(...tr.map((t) => t.mtime))).toISOString().slice(0, 10) : null };
   return m;
 }
@@ -67,8 +86,10 @@ function run(argv) {
   console.log(`Lessons: ${m.lessons.total} (${m.lessons.confirmed} confirmed by a session, ${m.lessons.confirmations} confirmations; ${m.lessons.brokenAgain} broken again, ${m.lessons.shownWrong} shown wrong, ${m.lessons.atZero} at score 0) | auto-archived: ${m.lessons.autoArchived}`);
   console.log(`Read guard: ${m.readGuard.stopped} re-read(s) of unchanged files stopped, ${m.readGuard.readAnyway} read anyway, ~${m.readGuard.savedTokensApprox} tokens saved`);
   console.log(`Procedures: ${m.procedures.total}${m.procedures.used.length ? ` | opened in the last ${m.procedures.windowDays} days: ${m.procedures.used.slice(0, 5).map((x) => `${x.name} (${x.reads})`).join(", ")}` : ""}${m.procedures.worthASkill.length ? ` | used often enough to offer as a skill (with the user's yes): ${m.procedures.worthASkill.join(", ")}` : ""}`);
+  const ls = m.longSessions;
+  console.log(`Long sessions: ${ls.measured ? `${ls.cut} of the last ${ls.measured} sessions are longer than the sleep input (${ls.inputChars} chars)${ls.cut ? `; on average ${ls.avgOmittedPct}% of each is left out, holding ${ls.userTurnsOmitted} of your messages and ${ls.errorLinesOmitted} error-like lines` : ""}` : "no sessions to measure yet"}`);
   console.log(`Size: wiki ~${m.size.wikiTokensApprox} tokens, raw sources ~${m.size.rawTokensApprox} tokens${m.size.wikiToRaw !== null ? ` (wiki is ${m.size.wikiToRaw}x its sources)` : ""}`);
   console.log(`Always-loaded cost: cue ~${m.cueTokensApprox} tokens | index (read on demand) ~${m.indexTokensApprox} tokens | transcripts kept: ${m.transcripts.count} ${m.transcripts.oldest ? ` (oldest ${m.transcripts.oldest})` : ""}`);
 }
-module.exports = { collect, procedureUse, run };
+module.exports = { collect, procedureUse, longSessions, run };
 if (require.main === module) run(process.argv.slice(2));

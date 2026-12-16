@@ -242,3 +242,42 @@ test("install and the plugin hooks register the read guard", () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")).version;
   assert.strictEqual(JSON.parse(fs.readFileSync(path.join(ROOT, ".claude-plugin", "plugin.json"), "utf8")).version, pkg);
 });
+
+test("inputStats measures what the sleep input limit leaves out of a long session", () => {
+  const S = sleep();
+  const cfg = { inputChars: 1000, turnChars: 1800 };
+  const turns = [];
+  for (let i = 0; i < 30; i++) turns.push({ role: i % 2 ? "A" : "U", text: i === 15 ? "The build failed with error ENOENT on the config file" : `message number ${i} `.repeat(4) });
+  const st = S.inputStats({ turns }, cfg);
+  assert.ok(st.chars > 1000);
+  assert.strictEqual(st.omitted, st.chars - 1000);
+  assert.ok(st.omittedPct > 0 && st.omittedPct < 100);
+  assert.ok(st.userTurnsOmitted >= 5, "user messages in the middle are counted");
+  assert.strictEqual(st.errorLinesOmitted, 1);
+  assert.match(S.buildInput({ turns }, cfg), /middle of session omitted/);
+  const short = S.inputStats({ turns: turns.slice(0, 2) }, cfg);
+  assert.deepStrictEqual([short.omitted, short.omittedPct], [0, 0]);
+});
+
+test("metrics reports long sessions from the transcripts on disk, without model calls", () => {
+  const v = freshVault();
+  const home = tmp("claude-");
+  const dir = path.join(home, "projects", "p1"); fs.mkdirSync(dir, { recursive: true });
+  const line = (type, text, i) => JSON.stringify({ type, sessionId: "s-long", cwd: "/tmp/x", timestamp: `2026-12-15T10:${String(i).padStart(2, "0")}:00Z`, message: { role: type, content: text } });
+  const rows = [];
+  for (let i = 0; i < 60; i++) rows.push(line(i % 2 ? "assistant" : "user", (i === 31 ? "Traceback: request failed\n" : "") + "word ".repeat(400), i));
+  fs.writeFileSync(path.join(dir, "s-long.jsonl"), rows.join("\n"));
+  fs.writeFileSync(path.join(dir, "s-short.jsonl"), [line("user", "hi", 1), line("assistant", "hello", 2), line("user", "a", 3), line("assistant", "b", 4), line("user", "c", 5)].join("\n"));
+  const old = process.env.CLAUDE_CONFIG_DIR;
+  process.env.CLAUDE_CONFIG_DIR = home;
+  try {
+    const m = require("../src/metrics").collect(L.paths(v));
+    assert.strictEqual(m.longSessions.measured, 2);
+    assert.strictEqual(m.longSessions.cut, 1);
+    assert.ok(m.longSessions.avgOmittedPct > 0);
+    assert.ok(m.longSessions.userTurnsOmitted > 0);
+    assert.strictEqual(m.longSessions.errorLinesOmitted, 1);
+  } finally { if (old === undefined) delete process.env.CLAUDE_CONFIG_DIR; else process.env.CLAUDE_CONFIG_DIR = old; }
+  const out = cp.spawnSync(process.execPath, [path.join(ROOT, "bin", "hippo.js"), "metrics", "--vault", v], { encoding: "utf8", env: { ...process.env, CLAUDE_CONFIG_DIR: home, CLAUDE_BIN: "/nonexistent/claude" } });
+  assert.match(out.stdout, /Long sessions: 1 of the last 2 sessions are longer than the sleep input/);
+});

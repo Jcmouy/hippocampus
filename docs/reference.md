@@ -43,7 +43,7 @@ Like the brain's hippocampus, it **consolidates during "sleep"**: when a session
 - **Procedures, not a skill each**: steps of a task that worked and will be repeated (a deploy, a release) become a `procedure` page, found through `/brain` like any page, because every skill's description is loaded into every session. When a repo already documents the steps (`DEPLOY.md`, a runbook), the proposal says so and the page links to it instead of copying. `metrics` names procedures opened often enough (`procedures.skillAfter` times in `windowDays`) to be worth a skill of their own, which Claude writes only with your yes, as a short pointer to the page.
 - **A size alarm**: `hippo lint` warns when a page passes ~3,000 tokens or the wiki grows bigger than its sources in `raw/`.
 - **`hippo bench` measures it**: over your golden questions it compares the tokens Claude reads with memory, with only the index, and with no memory, and checks that search finds the right page. That run is free; `--live` also asks the small model each question with and without memory.
-- `hippo metrics` shows the real cost of all of this, so you can check rather than trust.
+- `hippo metrics` shows the real cost of all of this, so you can check rather than trust. It also measures how much of your recent sessions sleep leaves out (it reads at most `sleep.inputChars` and cuts the middle), and how many of your messages and error-like lines that part holds, without calling a model.
 
 ## It speaks up at the right moment
 Memory you have to ask for is memory you forget to ask for. These run as hooks, cost no model calls, show each item once per session, and never block anything (the read guard, which stops a repeated read of an unchanged file once, is the one hook that can):

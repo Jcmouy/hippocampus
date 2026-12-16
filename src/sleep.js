@@ -63,10 +63,26 @@ function spawnClaude(bin, args, opts = {}) {
   if (r.error && r.error.code === "ETIMEDOUT" && r.pid) cp.spawnSync("taskkill", ["/pid", String(r.pid), "/T", "/F"], { windowsHide: true, timeout: 10000 });
   return r;
 }
+const fullInput = (tr, cfg) => tr.turns.map((t) => `[${t.role}] ${L.redact(L.stripInvisible(t.text)).slice(0, cfg.turnChars)}`).join("\n\n");
+const cutPoints = (n, cfg) => (n > cfg.inputChars ? [Math.floor(cfg.inputChars * 0.3), n - Math.floor(cfg.inputChars * 0.7)] : null);
 function buildInput(tr, cfg) {
-  let s = tr.turns.map((t) => `[${t.role}] ${L.redact(L.stripInvisible(t.text)).slice(0, cfg.turnChars)}`).join("\n\n");
-  if (s.length > cfg.inputChars) s = s.slice(0, Math.floor(cfg.inputChars * 0.3)) + "\n\n[...middle of session omitted...]\n\n" + s.slice(-Math.floor(cfg.inputChars * 0.7));
-  return s;
+  const s = fullInput(tr, cfg), cut = cutPoints(s.length, cfg);
+  return cut ? s.slice(0, cut[0]) + "\n\n[...middle of session omitted...]\n\n" + s.slice(cut[1]) : s;
+}
+const ERROR_LINE = /\b(error|exception|traceback|failed|failure|not found|denied|ENOENT|EACCES|panic)\b/i;
+/**
+ * How much of a session the input limit leaves out, and what was in that part: the user's own messages and lines
+ * that look like errors. Measures whether long sessions lose what learning feeds on; spends nothing.
+ */
+function inputStats(tr, cfg) {
+  const s = fullInput(tr, cfg), cut = cutPoints(s.length, cfg);
+  if (!cut) return { chars: s.length, omitted: 0, omittedPct: 0, userTurnsOmitted: 0, errorLinesOmitted: 0 };
+  const mid = s.slice(cut[0], cut[1]);
+  return {
+    chars: s.length, omitted: mid.length, omittedPct: Math.round((mid.length / s.length) * 100),
+    userTurnsOmitted: (mid.match(/(^|\n\n)\[U\] /g) || []).length,
+    errorLinesOmitted: mid.split("\n").filter((l) => ERROR_LINE.test(l)).length,
+  };
 }
 function sessionTerms(tr) {
   const freq = new Map();
@@ -434,7 +450,7 @@ function run(argv) {
     if (DRY) {
       const reviewed = relatedPages(P, tr, cfg), shownL = relatedLessons(P, tr, L.config(P).lessons.review);
       const shownLoops = relatedLoops(P, tr, ctx.loops), shownRej = relatedRejected(P, tr, ctx.rejected);
-      return { dry: true, session: tr.session.slice(0, 8), project: tr.cwd, turns: tr.turns.length, userTurns, approxTokens: L.tokensEst(body + pagesBlock(reviewed) + lessonsBlock(shownL) + loopsBlock(shownLoops) + rejectedBlock(shownRej)), review: reviewed.map((p) => p.name), lessons: shownL.map((p) => p.name), loops: shownLoops.length, rejected: shownRej.length };
+      return { dry: true, session: tr.session.slice(0, 8), project: tr.cwd, turns: tr.turns.length, userTurns, approxTokens: L.tokensEst(body + pagesBlock(reviewed) + lessonsBlock(shownL) + loopsBlock(shownLoops) + rejectedBlock(shownRej)), omittedPct: inputStats(tr, cfg).omittedPct, review: reviewed.map((p) => p.name), lessons: shownL.map((p) => p.name), loops: shownLoops.length, rejected: shownRej.length };
     }
     {
       const s0 = state();
@@ -489,5 +505,5 @@ function run(argv) {
     if (!DRY) { try { const ok = require("./autoaccept").run(P); if (ok.length) log("auto-accepted:", ok.map((x) => x.id).join(", ")); } catch (e) { log("auto-accept error:", e.message); } }
   } finally { if (!DRY) unlock(); }
 }
-module.exports = { run, writeOutputs, buildInput, detectRepos, PROMPT, languageRule, relatedPages, relatedLessons, relatedLoops, relatedRejected, repoDocs, runModel, claudeBin, spawnClaude, winQuote, npmTarget };
+module.exports = { run, writeOutputs, buildInput, inputStats, detectRepos, PROMPT, languageRule, relatedPages, relatedLessons, relatedLoops, relatedRejected, repoDocs, runModel, claudeBin, spawnClaude, winQuote, npmTarget };
 if (require.main === module) run(process.argv.slice(2));
