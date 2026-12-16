@@ -219,7 +219,11 @@ test("candidates tidy groups duplicates and spots covered items", () => {
   const v = freshVault(); const P = L.paths(v);
   sleep().writeOutputs(P, tr("a9a9a9a9a9a9a9a9"), { title: "x", summary: "s", open_loops: ["Rotate the stripe payment webhook secret soon", "Add retries to the email sending worker"] });
   fs.appendFileSync(P.loops, "- [ ] 2026-12-01 (shop) Rotate the payment webhook secret for stripe\n"); // added by hand after sleep proposed it
-  sleep().writeOutputs(P, tr("b9b9b9b9b9b9b9b9"), { title: "y", summary: "s", open_loops: ["Add retries to the email sending worker queue", "Paint the fence"] });
+  // Sleep no longer queues a loop that is already waiting for review (0.8.5), but a queue built before that, or by
+  // hand, can still hold one: the second session's candidates are written into another vault and copied over.
+  const other = L.paths(freshVault());
+  const r = sleep().writeOutputs(other, tr("b9b9b9b9b9b9b9b9"), { title: "y", summary: "s", open_loops: ["Add retries to the email sending worker queue", "Paint the fence"] });
+  fs.copyFileSync(r.candFile, path.join(P.auto, path.basename(r.candFile)));
   const t = require("../src/candidates").tidy(P);
   assert.strictEqual(t.pending, 4);
   assert.strictEqual(t.covered.length, 1);

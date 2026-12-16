@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.5
+From a review of 0.8.4 against a real review queue, where most rejected open loops were duplicates or already done: two fixes, one change and one link between features.
+- **No second copy in the queue.** Sleep no longer proposes a loop, lesson, dead end or known error that an earlier session already put in the review queue and you have not decided yet. Once you decide, the usual rules apply (a rejection keeps blocking it, an accepted one is listed).
+- **A loop already done is not proposed again.** Loops marked `- [x]` in `open-loops.md` now count as known, so a session that only mentions finished work does not reopen it. Loops are compared by their words without the date, project or trigger, keeping short words such as "api", and "retries" matches "retry".
+- **Fewer loops per session:** at most three (was five), and none about the upkeep of the memory itself (committing the vault, reviewing candidates, running lint).
+- **A dead end found by search counts as in use.** When `hippo find` or another assistant's `memory_find` lists a dead end, `hippo decay` no longer lists it as old.
+
 ## 0.8.4
 From a review of 0.8.3: two fixes, one check and one link between features.
 - **A hint cut for lack of room is not lost.** The hints at a prompt, before a command and on a read have a small token budget. A hint that did not fit was still marked as shown, so it never came back in that session: a known error's fix pasted into a prompt next to a reminder and a dead end was cut and then skipped after the failing command too. Now a hint counts as shown only when it is in the output, and at a prompt the known error's fix comes first.

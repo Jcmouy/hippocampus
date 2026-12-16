@@ -201,7 +201,7 @@ dead_ends are only for an approach this session actually tried or relied on and 
 dead_end_updates is only for a dead end in <vault_dead_ends> that this session clearly showed no longer holds (the approach now works, or the reason is gone); at most 2, and the default is an empty array. Never list again under dead_ends one that is already in <vault_dead_ends>.
 reinforced is only for a lesson in <vault_lessons> that this session clearly applied, repeated or proved right; the default is an empty array. Do not also list it under lessons.
 violated is only for a lesson in <vault_lessons> whose mistake happened again in this session (the lesson was right but not followed); contradicted is only for one this session showed to be wrong or out of date. Both default to empty arrays, and a lesson goes in at most one of reinforced, violated and contradicted.
-open_loops is only for follow-ups that are NOT already in <vault_loops>. When the session touched a loop in <vault_loops>, give a loop_update instead: "done": true when the session finished it, or "now" with the loop reworded when what remains changed; leave a loop alone when nothing changed. At most 3, default empty.
+open_loops is only for follow-ups that are NOT already in <vault_loops>, and never for the upkeep of this memory itself (committing or pushing the vault, reviewing candidates, running lint). When the session touched a loop in <vault_loops>, give a loop_update instead: "done": true when the session finished it, or "now" with the loop reworded when what remains changed; leave a loop alone when nothing changed. At most 3 of each, default empty.
 Never propose again anything in <vault_rejected>, in any wording.
 Rules: be factual, no invention; never include secrets, tokens, URLs with credentials or personal data (names, emails, addresses); skip trivia; at most 5 lessons and only ones that would change future behavior; empty arrays are fine.
 ${languageRule(language)}
@@ -268,8 +268,22 @@ function knownItems(P) {
     const { fm } = L.fmOf(fs.readFileSync(f, "utf8"));
     return { name: path.basename(f, ".md"), type: fm.type, text: `${fm.title || ""} ${fm.tldr || ""}` };
   });
-  return { pages, loops: L.openLoops(P) };
+  // Loops already done count as known too, so a session that only mentions finished work does not reopen it.
+  const done = fs.existsSync(P.loops) ? L.stripBom(fs.readFileSync(P.loops, "utf8")).split(/\r?\n/).filter((l) => /^- \[[xX]\] /.test(l))
+    .map((l) => l.replace(/^- \[[xX]\] /, "").replace(/\s*\bdone \d{4}-\d{2}-\d{2}\s*$/i, "")) : [];
+  return { pages, loops: L.openLoops(P), doneLoops: done };
 }
+/** How alike two loops are: shared words over the shorter one, ignoring the date, the (project) tag and triggers, and
+ * keeping short words such as "api" or "key" that the general overlap drops (loops are short). */
+const loopWords = (s) => new Set(L.tokenize(L.loopText(String(s)).replace(/^\d{4}-\d{2}-\d{2}\s*/, "").replace(/^\([^)]*\)\s*/, "")).filter((w) => !/^\d+$/.test(w)).map((w) => (w.length > 3 && w.endsWith("i") ? w.slice(0, -1) + "y" : w))); // "retries" -> "retry"
+function loopSim(a, b) {
+  const A = loopWords(a), B = loopWords(b);
+  if (A.size < 2 || B.size < 2) return 0;
+  let n = 0;
+  for (const w of A) if (B.has(w)) n++;
+  return n / Math.min(A.size, B.size);
+}
+const nearLoop = (x, lines) => lines.some((l) => loopSim(x, l) >= 0.8);
 function nearest(text, items, key) {
   let best = { score: 0, item: null };
   for (const it of items) {
@@ -306,6 +320,10 @@ function writeOutputs(P, tr, j, reviewed = [], shownLessons = [], shownLoops = [
   // What the user already rejected is not proposed again (model-free; the prompt also shows the closest ones).
   const rejected = require("./candidates").all(P).filter((x) => x.decision && x.decision.decision === "rejected").map((x) => `${x.title} ${x.body.split("\n")[0]}`);
   const wasRejected = (text) => rejected.some((r) => L.overlap(text, r) >= 0.6);
+  // Nor what an earlier session already put in the queue and the user has not reviewed yet (this session's own
+  // candidates excepted, so a forced re-run replaces them instead of being blocked by them).
+  const pending = require("./candidates").all(P).filter((x) => !x.decision && !x.id.startsWith(sid8)).map((x) => ({ kind: x.kind.split("/")[0], text: `${x.title} ${x.body.split("\n")[0]}` }));
+  const isPending = (kind, text) => pending.some((x) => x.kind === kind && (kind === "open-loop" ? loopSim(text, x.text) >= 0.8 : L.overlap(text, x.text) >= 0.6));
   const lessons = (Array.isArray(j.lessons) ? j.lessons : []).slice(0, 5).map((x) => ({
     title: clean(x && x.title, 80), text: clean(x && x.text, 300), evidence: clean(x && x.evidence, 200), kind: LESSON_KINDS.includes(clean(x && x.kind, 20).toLowerCase()) ? clean(x.kind, 20).toLowerCase() : "process",
   })).filter((x) => x.title && x.text).map((x) => {
@@ -325,8 +343,9 @@ function writeOutputs(P, tr, j, reviewed = [], shownLessons = [], shownLoops = [
   for (const x of Array.isArray(j.reinforced) ? j.reinforced.slice(0, 5) : []) { const n = shownName(x); if (n) confirmed.set(n, clean(x.evidence, 200) || "applied in this session"); }
   for (const x of Array.isArray(j.violated) ? j.violated.slice(0, 3) : []) { const n = shownName(x); if (n) broken.set(n, { evidence: clean(x.evidence, 200) || "its mistake happened again", command: require("./apply").cleanTrigger(clean(x.command, 80)) }); }
   for (const x of Array.isArray(j.contradicted) ? j.contradicted.slice(0, 3) : []) { const n = shownName(x); if (n) wrong.set(n, clean(x.evidence, 200) || "the session showed it wrong"); }
-  const newLessons = lessons.filter((x) => x.dupType !== "lesson" && !wasRejected(`${x.title} ${x.text}`));
-  const loops = arr(j.open_loops, 5, 200).filter((x) => nearest(x, known.loops, (l) => l).score < 0.8 && !wasRejected(x)); // already tracked or refused: drop
+  const newLessons = lessons.filter((x) => x.dupType !== "lesson" && !wasRejected(`${x.title} ${x.text}`) && !isPending("lesson", `${x.title} ${x.text}`));
+  const loops = arr(j.open_loops, 3, 200).filter((x) => !nearLoop(x, known.loops) && !nearLoop(x, known.doneLoops)
+    && !wasRejected(x) && !isPending("open-loop", x)); // already tracked, done, refused or waiting for review: drop
   const byId = new Map(shownLoops.map((l) => [l.id, l.line]));
   const loopUpdates = [];
   for (const x of Array.isArray(j.loop_updates) ? j.loop_updates.slice(0, 3) : []) {
@@ -349,10 +368,10 @@ function writeOutputs(P, tr, j, reviewed = [], shownLessons = [], shownLoops = [
   })).filter((x) => shown.has(x.page) && x.claim && x.correction); // only pages the model was actually shown
   const knownErr = require("./errors");
   const errors = (Array.isArray(j.known_errors) ? j.known_errors : []).slice(0, 3).map((x) => ({ error: clean(x && x.error, 240), fix: clean(x && x.fix, 300) }))
-    .filter((x) => x.error && x.fix && knownErr.signature(x.error).length >= 2 && !knownErr.match(P, x.error, 1) && !wasRejected(x.error)); // already listed or refused: drop
+    .filter((x) => x.error && x.fix && knownErr.signature(x.error).length >= 2 && !knownErr.match(P, x.error, 1) && !wasRejected(x.error) && !isPending("known-error", x.error)); // already listed, refused or queued: drop
   const D = require("./deadends");
   const deadEnds = (Array.isArray(j.dead_ends) ? j.dead_ends : []).slice(0, 3).map((x) => ({ tried: clean(x && x.tried, 200), why: clean(x && x.why, 240), evidence: clean(x && x.evidence, 200) }))
-    .filter((x) => x.tried && x.why && L.tokenize(x.tried).length >= 2 && D.nearest(P, x.tried).score < 0.8 && !wasRejected(`${x.tried} ${x.why}`)); // already listed or refused: drop
+    .filter((x) => x.tried && x.why && L.tokenize(x.tried).length >= 2 && D.nearest(P, x.tried).score < 0.8 && !wasRejected(`${x.tried} ${x.why}`) && !isPending("dead-end", `${x.tried} ${x.why}`)); // already listed, refused or queued: drop
   const project = D.projectOf(tr.cwd); // the repo (or folder) the session ran in, which is what the session-start cue matches
   const deadById = new Map(shownDead.map((d) => [d.id, d]));
   const deadUpdates = [];

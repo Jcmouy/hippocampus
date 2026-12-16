@@ -34,6 +34,7 @@ function call(P, name, a = {}) {
     for (const r of rows.slice(0, 3)) L.logAccess(P, "find", { page: r.name, q: q.join(" "), via: "mcp" });
     // Like hippo find: matching dead ends, open loops and known errors follow the pages.
     const more = q.length ? require("./find").lineHits(P, q) : { dead: [], errors: [], loops: [] };
+    for (const d of more.dead) L.logAccess(P, "dead-end", { line: d.line, key: require("./deadends").key(d), via: "mcp" });
     const out = rows.map((r) => `- ${r.name} (${r.type}, ${r.status}): ${r.tldr}`)
       .concat(more.dead.map((d) => `- dead end: ${L.stripInvisible(L.redact(require("./deadends").show(d)))}`))
       .concat(more.loops.map((l) => `- open loop: ${L.redact(L.loopText(l.text)).slice(0, 160)}`))

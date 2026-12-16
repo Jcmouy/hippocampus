@@ -1,6 +1,6 @@
 {
   "name": "hippocampus-memory",
-  "version": "0.8.4",
+  "version": "0.8.5",
   "description": "A persistent, self-consolidating memory layer for Claude Code: plain Markdown, tiny always-loaded footprint, learning with human review.",
   "license": "MIT",
   "bin": { "hippo": "bin/hippo.js" },

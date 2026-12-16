@@ -78,13 +78,13 @@ test("find lists matching dead ends and known errors, decay lists old dead ends,
   const v = freshVault(); const P = L.paths(v);
   D().add(P, "Poll the status endpoint every second", "rate limited after 60 calls a minute", "api", "2026-01-02");
   require("../src/errors").add(P, "429 Too Many Requests rate limit exceeded", "use the webhook");
+  assert.match(hippo(v, "decay").stdout, /Dead ends older than 180 days[\s\S]*Poll the status endpoint/);
   const f = hippo(v, "find", "rate", "limit");
   assert.strictEqual(f.status, 0, f.stderr);
   assert.match(f.stdout, /dead end \(dead-ends\.md line \d+\): Poll the status endpoint/);
   assert.match(f.stdout, /known error \(known-errors\.md line \d+\): 429 Too Many Requests/);
   assert.ok(!/dead end/.test(hippo(v, "find", "kubernetes", "ingress").stdout));
-  const d = hippo(v, "decay");
-  assert.match(d.stdout, /Dead ends older than 180 days[\s\S]*Poll the status endpoint/);
+  assert.doesNotMatch(hippo(v, "decay").stdout, /Poll the status endpoint/, "found just now with find: still in use");
   fs.writeFileSync(path.join(v, ".hippocampus.json"), JSON.stringify({ decay: { deadEndDays: 0 } }));
   assert.ok(!/Dead ends older/.test(hippo(v, "decay").stdout), "0 turns it off");
   const msgs = [
