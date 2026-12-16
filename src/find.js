@@ -110,6 +110,7 @@ function run(argv) {
     console.log(`    ${r.file}${r.backlinks.length ? " | linked from: " + r.backlinks.map((x) => `[[${x}]]`).join(" ") : ""}`);
   }
   for (const d of more.dead) L.logAccess(P, "dead-end", { line: d.line, key: require("./deadends").key(d), via: "find" }); // decay counts it as in use
+  for (const e of more.errors) L.logAccess(P, "known-error", { line: e.line, key: require("./errors").key(e), via: "find" });
   for (const d of more.dead) console.log(`- dead end (dead-ends.md line ${d.line}): ${require("./deadends").show(d)}`);
   for (const l of more.loops) console.log(`- open loop (open-loops.md): ${L.redact(L.loopText(l.text)).slice(0, 160)}`);
   for (const e of more.errors) console.log(`- known error (known-errors.md line ${e.line}): ${L.redact(e.error).slice(0, 140)} | fix: ${L.redact(e.fix).slice(0, 140)}`);

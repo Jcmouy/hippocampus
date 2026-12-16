@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.6
+From a review of 0.8.5: one fix and one link between features.
+- **A task that comes back can be proposed again.** Sleep now treats only loops done in the last 30 days as known, so a recurring task (renewing a certificate) is no longer dropped forever once done. A note after the done date (`done 2026-12-07 (merged)`) is ignored when comparing.
+- **Old known errors come up for a check.** New lines in `known-errors.md` end with `| added: YYYY-MM-DD`, and `hippo decay` lists a known error older than 180 days (`decay.knownErrorDays`) that no failing command, prompt, `hippo find` or other assistant brought up in that time, the same way it does for dead ends. Lines written before have no date and are never listed. Hooks and searches now log which known error they showed, so decay can tell.
+
 ## 0.8.5
 From a review of 0.8.4 against a real review queue, where most rejected open loops were duplicates or already done: two fixes, one change and one link between features.
 - **No second copy in the queue.** Sleep no longer proposes a loop, lesson, dead end or known error that an earlier session already put in the review queue and you have not decided yet. Once you decide, the usual rules apply (a rejection keeps blocking it, an accepted one is listed).

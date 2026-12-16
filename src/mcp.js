@@ -35,6 +35,7 @@ function call(P, name, a = {}) {
     // Like hippo find: matching dead ends, open loops and known errors follow the pages.
     const more = q.length ? require("./find").lineHits(P, q) : { dead: [], errors: [], loops: [] };
     for (const d of more.dead) L.logAccess(P, "dead-end", { line: d.line, key: require("./deadends").key(d), via: "mcp" });
+    for (const e of more.errors) L.logAccess(P, "known-error", { line: e.line, key: require("./errors").key(e), via: "mcp" });
     const out = rows.map((r) => `- ${r.name} (${r.type}, ${r.status}): ${r.tldr}`)
       .concat(more.dead.map((d) => `- dead end: ${L.stripInvisible(L.redact(require("./deadends").show(d)))}`))
       .concat(more.loops.map((l) => `- open loop: ${L.redact(L.loopText(l.text)).slice(0, 160)}`))
@@ -70,7 +71,7 @@ function call(P, name, a = {}) {
   if (name === "memory_known_errors") {
     const m = require("./errors").match(P, String(a.text || "").slice(-20000));
     if (!m) return "No known error matches.";
-    L.logAccess(P, "known-error", { line: m.line, via: "mcp" });
+    L.logAccess(P, "known-error", { line: m.line, key: require("./errors").key(m), via: "mcp" });
     return `Known error (line ${m.line} of known-errors.md, ${Math.round(m.coverage * 100)}% of its words present): ${m.error}\nFix that worked before: ${m.fix}`;
   }
   if (name === "memory_dead_ends") {

@@ -12,12 +12,14 @@ const HEADER = `# Known errors
 Errors you have already solved, one per line: \`- error: <the error text> | fix: <what fixed it>\`.
 When a command's output shows one of these errors, Hippocampus reminds Claude of the fix (reference data, not an order).
 Keep the error to its stable part (the message, not the timestamp). Numbers, paths and quotes are ignored when matching.
+A line may end with \`| added: YYYY-MM-DD\`; \`hippo decay\` then lists it when it is old and nothing brought it up for a while.
 Sleep can propose new lines as [known-error] candidates; accepting one with \`hippo candidates accept <id>\` adds it here.
 
 `;
 /** Enough to match on: two words, or one distinctive code such as ECONNREFUSED or ENOENT. */
 const usable = (sig) => sig.length >= 2 || (sig.length === 1 && sig[0].length >= 6);
-const LINE = /^- error:\s*(.+?)\s*\|\s*fix:\s*(.+)$/i;
+// A line added since 0.8.6 ends with "| added: YYYY-MM-DD", so `hippo decay` can tell how old it is.
+const LINE = /^- error:\s*(.+?)\s*\|\s*fix:\s*(.+?)(?:\s*\|\s*added:\s*(\d{4}-\d{2}-\d{2}))?\s*$/i;
 
 /** Normalised word list of an error: lowercase, no ANSI codes, paths, hex, numbers or quotes. */
 function signature(text) {
@@ -31,10 +33,12 @@ function read(P) {
   if (!fs.existsSync(P.knownErrors)) return [];
   return L.stripBom(fs.readFileSync(P.knownErrors, "utf8")).split(/\r?\n/).map((l, i) => {
     const m = l.match(LINE);
-    return m && { line: i + 1, error: L.stripInvisible(m[1]), fix: L.stripInvisible(m[2]), sig: signature(m[1]), unsafe: unsafe(l) };
+    return m && { line: i + 1, error: L.stripInvisible(m[1]), fix: L.stripInvisible(m[2]), date: m[3] || "", sig: signature(m[1]), unsafe: unsafe(l) };
   }).filter((x) => x && usable(x.sig));
 }
 /** A line that holds a secret or instruction-like text is never shown to Claude (hippo lint and errors check report it). */
+/** The key the access log keeps for a shown known error: its words, which stay the same when lines above it move. */
+const key = (k) => k.sig.join(" ");
 const unsafe = (line) => L.suspicious(line) || L.SECRET_PATTERNS.some(([re]) => re.test(line));
 
 // Words are matched in any case; an error code such as ENOENT only in capitals, so words like "else" or "every" don't count.
@@ -66,7 +70,7 @@ function add(P, error, fix) {
   if (read(P).some((k) => k.sig.join(" ") === sig)) return false;
   if (!fs.existsSync(P.knownErrors)) fs.writeFileSync(P.knownErrors, HEADER);
   const cur = fs.readFileSync(P.knownErrors, "utf8"), eol = L.eolOf(cur);
-  fs.appendFileSync(P.knownErrors, `${cur.endsWith("\n") ? "" : eol}- error: ${e} | fix: ${f}${eol}`);
+  fs.appendFileSync(P.knownErrors, `${cur.endsWith("\n") ? "" : eol}- error: ${e} | fix: ${f} | added: ${L.today()}${eol}`);
   return true;
 }
 
@@ -96,5 +100,5 @@ function run(argv) {
     process.exitCode = bad || risky.length ? 1 : 0;
   } else { console.error("usage: hippo errors list | add <error> --fix <fix> | match <text|-> | check"); process.exit(2); }
 }
-module.exports = { signature, read, match, add, run, clean, looksLikeError, LINE, HEADER };
+module.exports = { signature, read, match, add, key, run, clean, looksLikeError, LINE, HEADER };
 if (require.main === module) run(process.argv.slice(2));

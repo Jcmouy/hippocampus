@@ -25,7 +25,7 @@ function hint(P, input) {
   if (kcfg.enabled && fs.existsSync(P.knownErrors)) {
     const E = require("../src/errors");
     const m = E.looksLikeError(prompt) ? E.match(P, prompt, kcfg.minCoverage) : null;
-    if (m) h.add("error:" + m.sig.join(" "), `- Known error from the user's memory: ${L.redact(m.error).slice(0, 160)} | fix that worked before: ${L.redact(m.fix).slice(0, 200)}`, () => L.logAccess(P, "known-error", { line: m.line, at: "prompt" }));
+    if (m) h.add("error:" + m.sig.join(" "), `- Known error from the user's memory: ${L.redact(m.error).slice(0, 160)} | fix that worked before: ${L.redact(m.fix).slice(0, 200)}`, () => L.logAccess(P, "known-error", { line: m.line, key: require("../src/errors").key(m), at: "prompt" }));
   }
   for (const l of L.triggeredLoops(P, prompt)) {
     h.add("loop:" + l.text, `- Reminder the user left for this topic: ${L.redact(l.text).slice(0, 160)}`, () => L.logAccess(P, "reminder", { at: "prompt" }));

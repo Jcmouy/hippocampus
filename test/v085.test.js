@@ -38,7 +38,7 @@ test("a loop, lesson, dead end or known error already waiting for review is not 
 
 test("a loop already done is not proposed again, and at most three loops per session", () => {
   const v = freshVault(); const P = L.paths(v);
-  fs.appendFileSync(P.loops, "- [x] 2026-12-10 (api) rotate the api key done 2026-12-14\n");
+  fs.appendFileSync(P.loops, `- [x] ${L.today()} (api) rotate the api key done ${L.today()}\n`);
   assert.strictEqual(sleep().writeOutputs(P, tr("bbbb0001xxxx"), { title: "c", summary: "s", open_loops: ["rotate the api key"] }).loops, 0);
   const many = ["write the release notes for billing", "update the staging database schema", "ask the designer for the logo files", "renew the domain certificate soon", "migrate the cron jobs to the scheduler"];
   assert.strictEqual(sleep().writeOutputs(P, tr("bbbb0002xxxx"), { title: "d", summary: "s", open_loops: many }).loops, 3);

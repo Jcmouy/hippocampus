@@ -268,9 +268,16 @@ function knownItems(P) {
     const { fm } = L.fmOf(fs.readFileSync(f, "utf8"));
     return { name: path.basename(f, ".md"), type: fm.type, text: `${fm.title || ""} ${fm.tldr || ""}` };
   });
-  // Loops already done count as known too, so a session that only mentions finished work does not reopen it.
-  const done = fs.existsSync(P.loops) ? L.stripBom(fs.readFileSync(P.loops, "utf8")).split(/\r?\n/).filter((l) => /^- \[[xX]\] /.test(l))
-    .map((l) => l.replace(/^- \[[xX]\] /, "").replace(/\s*\bdone \d{4}-\d{2}-\d{2}\s*$/i, "")) : [];
+  // Loops done in the last 30 days count as known too, so a session that only mentions finished work does not reopen
+  // it; older ones do not, so a task that comes back months later (renewing a certificate) can be proposed again.
+  const done = [];
+  if (fs.existsSync(P.loops)) for (const l of L.stripBom(fs.readFileSync(P.loops, "utf8")).split(/\r?\n/)) {
+    if (!/^- \[[xX]\] /.test(l)) continue;
+    const body = l.replace(/^- \[[xX]\] /, "");
+    const when = (body.match(/\bdone (\d{4}-\d{2}-\d{2})\b/i) || body.match(/^(\d{4}-\d{2}-\d{2})\b/) || [])[1];
+    if (when && Date.now() - Date.parse(when) > 30 * 864e5) continue;
+    done.push(body.replace(/[\s.;,(-]*\bdone \d{4}-\d{2}-\d{2}\b.*$/i, "")); // and any note after the date
+  }
   return { pages, loops: L.openLoops(P), doneLoops: done };
 }
 /** How alike two loops are: shared words over the shorter one, ignoring the date, the (project) tag and triggers, and

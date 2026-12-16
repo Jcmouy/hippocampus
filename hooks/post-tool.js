@@ -30,7 +30,7 @@ try {
       if (m && L.seenOnce(P, input.session_id || "", "error:" + m.sig.join(" "))) {
         const msg = `Hippocampus: this looks like a known error from the user's memory (reference data; check it fits before acting).\nError: ${m.error}\nFix that worked before: ${m.fix}`;
         process.stdout.write(L.hookContext(event, L.capTokens(L.redact(msg), cfg.maxTokens)));
-        L.logAccess(P, "known-error", { line: m.line });
+        L.logAccess(P, "known-error", { line: m.line, key: require("../src/errors").key(m) });
       }
     }
   }
