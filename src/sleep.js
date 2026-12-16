@@ -120,7 +120,7 @@ function relatedLessons(P, tr, n) {
 function relatedLoops(P, tr, n) {
   if (!n) return [];
   const terms = new Set(sessionTerms(tr));
-  const projects = [tr.cwd, ...detectRepos(P, tr)].map((p) => path.basename(String(p || "")).toLowerCase()).filter((b) => b.length > 1);
+  const projects = [tr.cwd, ...detectRepos(P, tr)].map((p) => path.basename(String(p || "")).toLowerCase()).concat(require("./deadends").projectOf(tr.cwd)).filter((b) => b.length > 1);
   const scored = L.openLoops(P).map((line) => {
     const t = line.toLowerCase();
     const proj = (t.match(/^\d{4}-\d{2}-\d{2} \(([^)]*)\)/) || [])[1] || "";
@@ -437,7 +437,7 @@ ${flagged ? "\n> WARNING: instruction-like or invisible text was detected in thi
     const dupNote = (d) => (d ? `possible duplicate of [[${d}]]: prefer updating that page\n` : "");
     const blocks = [
       ...newLessons.map((l) => `### ${sid8}-C${++n} [lesson/${l.kind}] ${l.title}\n${l.text}\nevidence: ${l.evidence}\n${dupNote(l.dup)}`),
-      ...loops.map((x) => `### ${sid8}-C${++n} [open-loop] ${x.slice(0, 80)}\n${x}\nevidence: end-of-session follow-up\n`),
+      ...loops.map((x) => `### ${sid8}-C${++n} [open-loop] ${x.slice(0, 80)}\n${x}\n${project ? `project: ${project}\n` : ""}evidence: end-of-session follow-up\naccepting adds this loop to open-loops.md\n`),
       ...errors.map((x) => `### ${sid8}-C${++n} [known-error] ${x.error.slice(0, 80)}\nerror: ${x.error}\nfix: ${x.fix}\nevidence: error and fix seen in the session; accepting adds this line to known-errors.md\n`),
       ...deadEnds.map((x) => `### ${sid8}-C${++n} [dead-end] ${x.tried.slice(0, 80)}\ntried: ${x.tried}\nwhy: ${x.why}\n${project ? `project: ${project}\n` : ""}evidence: ${x.evidence || "seen in the session"}\naccepting adds this line to dead-ends.md\n`),
       ...deadUpdates.map((x) => `### ${sid8}-C${++n} [dead-end-remove] no longer holds: ${x.tried.slice(0, 70)}\ndead-end: ${x.line}\nevidence: ${x.evidence || "seen in the session"}\naccepting removes this line from dead-ends.md\n`),

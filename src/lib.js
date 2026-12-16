@@ -325,6 +325,8 @@ function markLesson(P, name, key) {
   writeStrength(P, s);
 }
 const today = () => new Date().toISOString().slice(0, 10);
+/** The line ending a file already uses, so an edit keeps it ("\r\n" in a file saved on Windows). */
+const eolOf = (text) => (String(text).includes("\r\n") ? "\r\n" : "\n");
 const norm = (p) => String(p || "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
 const slug = (s) => String(s).normalize("NFD").replace(/[\u0300-\u036F]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
 const flag = (argv, n) => argv.includes(n);
@@ -395,5 +397,5 @@ module.exports = {
   tokenize, STOPWORDS, stripPrivate, stripBom, readStrength, writeStrength, reinforce, lessonEvent, lessonScore, markLesson,
   expandHome, vaultDir, paths, config, DEFAULTS, noteLanguage, redact, stripInvisible, suspicious, tokensEst, capTokens,
   SECRET_PATTERNS, INJECTION_RES, INVISIBLE_TEST, listTranscripts, readTranscript, parseFrontmatter, fmOf, walk,
-  readJsonl, appendJsonl, logAccess, openLoops, wikiPages, loopTriggers, loopText, triggerMatches, triggeredLoops, seenOnce, writeAtomic, lockSleep, unlockSleep, hookContext, words, jaccard, overlap, today, norm, slug, flag, opt, positional,
+  readJsonl, appendJsonl, logAccess, openLoops, wikiPages, loopTriggers, loopText, triggerMatches, triggeredLoops, seenOnce, writeAtomic, lockSleep, unlockSleep, hookContext, words, jaccard, overlap, today, norm, eolOf, slug, flag, opt, positional,
 };

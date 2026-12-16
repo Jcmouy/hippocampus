@@ -2,11 +2,11 @@
 // It is off unless the user turns it on ("review": { "autoAccept": true }), and even then it waits until the user has
 // reviewed review.autoMinReviews candidates themselves and accepted at least review.autoMinRate of them.
 //
-// What it may accept: only a [lesson/...] written by sleep (kept as a draft lesson page, low confidence) and a
-// [known-error] line. Never a correction, an open loop, a page proposal, an imported lesson pack, a possible duplicate,
+// What it may accept: only a [lesson/...] written by sleep (kept as a draft lesson page, low confidence), a
+// [known-error] line and a [dead-end] line. Never a correction, an open loop, a page proposal, an imported lesson pack, a possible duplicate,
 // or anything with instruction-like or invisible text: those always wait for the user. Each run accepts a few at most
 // (review.autoMaxPerRun), every one is logged with auto: true and named in the next session-start cue, and
-// "hippo candidates undo <id>" takes it back (the page is archived, never deleted). Undoing counts as a rejection,
+// "hippo candidates undo <id>" takes it back (the page is archived, never deleted; a line is removed). Undoing counts as a rejection,
 // so the acceptance rate, and with it this permission, drops if the auto-accepted items are not good.
 "use strict";
 const fs = require("fs");
@@ -40,12 +40,13 @@ function gate(P, cfg = L.config(P).review) {
 /** Why a pending candidate is not eligible, or "" when it is. */
 function ineligible(x) {
   const lesson = /^lesson\//.test(x.kind) && x.kind !== "lesson/imported";
-  if (!lesson && x.kind !== "known-error") return "kind";
+  if (!lesson && x.kind !== "known-error" && x.kind !== "dead-end") return "kind";
   if (/-pack-/.test(x.file)) return "imported";
   if (x.flagged) return "suspicious";
   if (/possible duplicate of/.test(x.body)) return "duplicate";
   if (L.suspicious(`${x.title}\n${x.body}`) || L.SECRET_PATTERNS.some(([re]) => re.test(`${x.title}\n${x.body}`))) return "suspicious";
   if (x.kind === "known-error" && !(/^error: .+$/m.test(x.body) && /^fix: .+$/m.test(x.body))) return "malformed";
+  if (x.kind === "dead-end" && !(/^tried: .+$/m.test(x.body) && /^why: .+$/m.test(x.body))) return "malformed";
   return "";
 }
 
@@ -110,8 +111,12 @@ function run(P, { dryRun = false } = {}) {
   for (const x of C.all(P).filter((y) => !y.decision && !ineligible(y))) {
     if (out.length >= limits(cfg).maxPerRun) break;
     if (dryRun) { out.push({ id: x.id, kind: x.kind, title: x.title }); continue; }
-    let page = "", error = "";
-    if (x.kind === "known-error") {
+    let page = "", error = "", deadEnd = "";
+    if (x.kind === "dead-end") {
+      const A = require("./apply");
+      try { if (!require("./deadends").add(P, A.field(x.body, "tried"), A.field(x.body, "why"), A.field(x.body, "project"), x.date)) continue; } catch { continue; }
+      deadEnd = A.field(x.body, "tried");
+    } else if (x.kind === "known-error") {
       const e = x.body.match(/^error: (.+)$/m)[1], f = x.body.match(/^fix: (.+)$/m)[1];
       try { if (!require("./errors").add(P, e, f)) continue; } catch { continue; } // already listed or unusable: the user decides
       error = e;
@@ -119,13 +124,13 @@ function run(P, { dryRun = false } = {}) {
       page = writeLesson(P, x);
       if (!page) continue; // a page with that name exists: leave the candidate for the user
     }
-    L.appendJsonl(P.decisions, { id: x.id, decision: "accepted", auto: true, ts: new Date().toISOString(), page: page || undefined, error: error || undefined, kind: x.kind });
-    out.push({ id: x.id, kind: x.kind, title: x.title, page, error });
+    L.appendJsonl(P.decisions, { id: x.id, decision: "accepted", auto: true, ts: new Date().toISOString(), page: page || undefined, error: error || undefined, deadEnd: deadEnd || undefined, kind: x.kind });
+    out.push({ id: x.id, kind: x.kind, title: x.title, page, error, deadEnd });
   }
   return out;
 }
 
-/** Take back one auto-accepted item: archive its page or remove its known-errors line, and record a rejection. */
+/** Take back one auto-accepted item: archive its page or remove its known-errors or dead-ends line, and record a rejection. */
 function undo(P, id) {
   const last = new Map(L.readJsonl(P.decisions).map((d) => [d.id, d])).get(id);
   if (!last) return { ok: false, why: `no decision recorded for ${id}` };
@@ -138,6 +143,8 @@ function undo(P, id) {
       did = `archived ${last.page}`;
     }
     else did = `${last.page} was already moved or removed`;
+  } else if (last.kind === "dead-end" || last.deadEnd) {
+    did = last.deadEnd && require("./deadends").removeTried(P, last.deadEnd) ? "removed its line from dead-ends.md" : "its line was no longer in dead-ends.md";
   } else {
     // The error is kept in the decision log, so undo works even if the inbox file was cleaned up since.
     const x = last.error ? null : require("./candidates").all(P).find((y) => y.id === id);
@@ -148,7 +155,7 @@ function undo(P, id) {
       const t = fs.readFileSync(P.knownErrors, "utf8");
       const kept = t.split(/\r?\n/).filter((l) => { const m = l.match(/^- error: (.+?) \| fix: /); return !(m && E.signature(m[1]).join(" ") === sig); });
       if (kept.length < t.split(/\r?\n/).length) {
-        fs.writeFileSync(P.knownErrors, kept.join("\n"));
+        fs.writeFileSync(P.knownErrors, kept.join(L.eolOf(t)));
         did = "removed its line from known-errors.md";
       } else did = "its line was no longer in known-errors.md";
     }

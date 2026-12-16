@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.8.2
+From a review of 0.8.1: four fixes, four links between features and three automations.
+- **The home folder is no project.** A dead end noted from your home folder or a drive root was tagged with your user name and showed at the start of every project. Now it gets no project, and a project only matches folders below your home folder.
+- **`hippo deadends add` tags the repository**, as sleep does, so running it in `repo/src` notes it for `repo`.
+- **Windows line endings are kept.** Adding or removing a dead end or a known error, adding an open loop, and undoing an auto-accepted line keep a file's `\r\n` endings, so git shows one changed line instead of the whole file.
+- The brain skill tells Claude how to note a dead end (`deadends add`).
+- **Accepting an open loop writes it.** `hippo candidates accept <id>` on an `[open-loop]` adds `- [ ] YYYY-MM-DD (project) text` to `open-loops.md`, with the session's repository as the project; one already open is not added twice. It was the one single-line kind still copied by hand.
+- **Open loops follow the repository too.** In `repo/src`, the cue puts loops tagged `(repo)` first and a `@when:repo` loop shows, and sleep counts them as the session's loops.
+- **A dead end from another project says so**: the hint before a command or at a prompt starts with "(from project x)".
+- **`hippo find` lists matching open loops** with the dead ends and known errors.
+- **Auto-accept can accept dead ends.** With `review.autoAccept` on and trust earned, a new `[dead-end]` line can be accepted like a known error; `hippo candidates undo <id>` removes the line.
+- **`hippo metrics` counts known errors**: how many are listed and how often their fix was shown after a failing command.
+- **`hippo decay` leaves out old dead ends still in use**: one that a hook or another assistant brought up within `decay.deadEndDays` is not listed to re-check. The access log now keeps a dead end's words, so this survives lines moving.
+
 ## 0.8.1
 From a full review of 0.8.0: four fixes and five links between features.
 - **Dead ends follow the project, not the folder.** A dead end belongs to the session's git repository, so the cue shows it in `repo/src` too, and two repositories never mix because a subfolder shares a name. A home folder or drive root kept in git does not count as a project. The "last session here" line also counts a session run in the folder you are now inside.

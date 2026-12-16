@@ -1,5 +1,5 @@
 // Small, exact edits that the user's "accept" of a candidate carries out (candidates.js), each checked before anything
-// is recorded: update or close one open loop, add a trigger to one lesson, archive one lesson, add or remove one dead end.
+// is recorded: add, update or close one open loop, add a trigger to one lesson, archive one lesson, add or remove one dead end.
 // Sleep only proposes these; nothing here runs without the user's accept.
 "use strict";
 const fs = require("fs");
@@ -43,6 +43,33 @@ function applyLoop(P, body) {
   lines[i] = line;
   L.writeAtomic(P.loops, lines.join(eol));
   return line;
+}
+
+/** The loop line an [open-loop] candidate would add: "YYYY-MM-DD (project) text", from its first line and project. */
+function newLoopLine(x) {
+  const first = String(x.body).split("\n").find((l) => l.trim() && !/^(project|evidence): /.test(l)) || "";
+  let text = L.redact(L.stripInvisible(L.stripPrivate(first))).replace(/^- \[[ x]\] /i, "").replace(/[\r\n]+/g, " ").replace(/\s+/g, " ").trim();
+  const date = (text.match(/^(\d{4}-\d{2}-\d{2}) /) || [])[1] || (/^\d{4}-\d{2}-\d{2}$/.test(x.date || "") ? x.date : L.today());
+  text = text.replace(/^\d{4}-\d{2}-\d{2} /, "");
+  const proj = /^\([^)]*\) /.test(text) ? "" : require("./deadends").projectName(field(x.body, "project"));
+  return text ? `${date} ${proj ? `(${proj}) ` : ""}${text.slice(0, 240)}` : "";
+}
+/** Checks an [open-loop] candidate; returns "" when it can be added, or why not. */
+function checkNewLoop(P, x) {
+  const line = newLoopLine(x);
+  if (!line) return "candidate has no loop text";
+  if (L.suspicious(line) || L.SECRET_PATTERNS.some(([re]) => re.test(line))) return "the loop text looks like a secret or an instruction: write the loop by hand if it is real";
+  return "";
+}
+/** Appends an [open-loop] to open-loops.md (unless the same text is already open). Returns the note for the user. */
+function addLoop(P, x) {
+  const line = newLoopLine(x);
+  const same = (l) => L.loopText(l).replace(/^\d{4}-\d{2}-\d{2} (\([^)]*\) )?/, "").toLowerCase() === L.loopText(line).replace(/^\d{4}-\d{2}-\d{2} (\([^)]*\) )?/, "").toLowerCase();
+  if (L.openLoops(P).some(same)) return " Already open in open-loops.md.";
+  const cur = fs.existsSync(P.loops) ? fs.readFileSync(P.loops, "utf8") : "# Open loops\nFormat: `- [ ] YYYY-MM-DD (project) text`. Close with `- [x] ... done YYYY-MM-DD`; never delete.\n\n";
+  const eol = L.eolOf(cur);
+  L.writeAtomic(P.loops, `${cur}${cur.endsWith("\n") || !cur ? "" : eol}- [ ] ${line}${eol}`);
+  return ` open-loops.md now has: - [ ] ${line}`;
 }
 
 // ---- lessons ----
@@ -104,6 +131,7 @@ function check(P, x, opts = {}) {
     return fs.existsSync(P.deadEnds) && fs.readFileSync(P.deadEnds, "utf8").split(/\r?\n/).some((l) => l.trim() === line) ? "" : "that dead end is no longer in dead-ends.md as written (removed or edited since)";
   }
   if (x.kind === "loop-update") return checkLoop(P, x.body);
+  if (x.kind === "open-loop") return checkNewLoop(P, x);
   if (x.kind === "lesson-trigger") return checkLesson(P, x.body, x.kind, opts.trigger);
   if (x.kind === "lesson-archive") return checkLesson(P, x.body, x.kind);
   return "";
@@ -115,10 +143,11 @@ function apply(P, x, opts = {}) {
   }
   if (x.kind === "dead-end-remove") return require("./deadends").remove(P, field(x.body, "dead-end")) ? " Removed from dead-ends.md." : " It was no longer in dead-ends.md.";
   if (x.kind === "loop-update") return ` open-loops.md now has: ${applyLoop(P, x.body)}`;
+  if (x.kind === "open-loop") return addLoop(P, x);
   if (x.kind === "lesson-trigger") return ` [[${field(x.body, "lesson")}]] now shows before commands containing: ${addTrigger(P, x.body, opts.trigger)}`;
   if (x.kind === "lesson-archive") return ` [[${archiveLesson(P, x.body)}]] moved to wiki/archive/ (undo: hippo decay --restore ${field(x.body, "lesson")})`;
   return "";
 }
-const APPLIED_KINDS = ["known-error", "dead-end", "dead-end-remove", "loop-update", "lesson-trigger", "lesson-archive"];
+const APPLIED_KINDS = ["known-error", "open-loop", "dead-end", "dead-end-remove", "loop-update", "lesson-trigger", "lesson-archive"];
 
-module.exports = { check, apply, applyLoop, addTrigger, archiveLesson, cleanTrigger, field, APPLIED_KINDS };
+module.exports = { check, apply, applyLoop, newLoopLine, addTrigger, archiveLesson, cleanTrigger, field, APPLIED_KINDS };

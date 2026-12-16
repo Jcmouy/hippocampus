@@ -59,8 +59,8 @@ function add(P, error, fix) {
   const sig = signature(e).join(" ");
   if (read(P).some((k) => k.sig.join(" ") === sig)) return false;
   if (!fs.existsSync(P.knownErrors)) fs.writeFileSync(P.knownErrors, HEADER);
-  const cur = fs.readFileSync(P.knownErrors, "utf8");
-  fs.appendFileSync(P.knownErrors, `${cur.endsWith("\n") ? "" : "\n"}- error: ${e} | fix: ${f}\n`);
+  const cur = fs.readFileSync(P.knownErrors, "utf8"), eol = L.eolOf(cur);
+  fs.appendFileSync(P.knownErrors, `${cur.endsWith("\n") ? "" : eol}- error: ${e} | fix: ${f}${eol}`);
   return true;
 }
 

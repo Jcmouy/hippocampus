@@ -1,7 +1,7 @@
 // Review queue for auto-generated candidates (inbox/auto/*.md). Decisions are logged (audit + acceptance-rate metric).
 // Accepting a one-line kind carries out its edit (src/apply.js): [known-error] adds its line to known-errors.md,
-// [dead-end] adds its line to dead-ends.md, [dead-end-remove] removes one, [loop-update] updates or closes that open loop, [lesson-trigger] adds the trigger, [lesson-archive] archives the lesson.
-// Every other kind (lessons, loops, pages, corrections) is drafted with the user.
+// [open-loop] adds it to open-loops.md, [dead-end] adds its line to dead-ends.md, [dead-end-remove] removes one, [loop-update] updates or closes that open loop, [lesson-trigger] adds the trigger, [lesson-archive] archives the lesson.
+// Every other kind (lessons, pages, corrections) is drafted with the user.
 // Usage: hippo candidates list | show <id> | accept <id>... [--page <name>] [--trigger <cmd>] [--note ...] | reject <id>... [--note ...] | stats
 //        hippo candidates tidy [--json]   (groups the pending queue before a review; changes nothing)
 // accept and reject take several ids at once, so a review the user confirms in one answer is recorded in one command.
@@ -132,7 +132,7 @@ function run(argv) {
       L.appendJsonl(P.decisions, { id: x.id, decision: cmd === "accept" ? "accepted" : "rejected", ts: new Date().toISOString(), page: page || undefined, note: note || undefined, kind: x.kind });
       console.log(`${x.id}: ${cmd}ed${page ? " -> " + page : ""}.${added}`);
     }
-    if (cmd === "accept" && picked.some((x) => !A.APPLIED_KINDS.includes(x.kind))) console.log("(Recording a decision edits no page; /brain inbox drafts the page or loop with you.)");
+    if (cmd === "accept" && picked.some((x) => !A.APPLIED_KINDS.includes(x.kind))) console.log("(Recording a decision edits no page; /brain inbox drafts the page with you.)");
   } else if (cmd === "tidy") {
     const t = tidy(P);
     if (L.flag(argv, "--json")) return console.log(JSON.stringify({ pending: t.pending, covered: t.covered.map((x) => ({ id: x.id, kind: x.kind, why: x.why })), groups: t.groups.map((g) => ({ keep: g.keep.id, dups: g.dups.map((d) => d.id) })), single: t.single.map((x) => x.id) }, null, 1));
@@ -163,7 +163,7 @@ function run(argv) {
     if (!dry && !L.lockSleep(P)) { console.error("sleep is running; try again in a minute"); process.exit(1); }
     let done;
     try { done = A.run(P, { dryRun: dry }); } finally { if (!dry) L.unlockSleep(P); }
-    if (!done.length) console.log("nothing eligible (only new lessons and known errors are, never corrections, loops, page proposals, imports or possible duplicates)");
+    if (!done.length) console.log("nothing eligible (only new lessons, known errors and dead ends are, never corrections, loops, page proposals, imports or possible duplicates)");
     for (const x of done) console.log(`${L.flag(argv, "--dry-run") ? "would accept" : "accepted"} ${x.id} [${x.kind}] ${x.title}${x.page ? " -> " + x.page : ""}`);
   } else if (cmd === "undo") {
     if (!ids[0]) { console.error("usage: hippo candidates undo <id>"); process.exit(2); }

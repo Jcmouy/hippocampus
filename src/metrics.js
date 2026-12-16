@@ -69,6 +69,7 @@ function collect(P) {
   m.readGuard = require("./readguard").stats(P);
   m.procedures = procedureUse(P, pages);
   m.deadEnds = { total: require("./deadends").read(P).length, shown: acc.filter((a) => a.tool === "dead-end" && !a.via).length, viaMcp: acc.filter((a) => a.tool === "dead-end" && a.via === "mcp").length };
+  m.knownErrors = { total: require("./errors").read(P).length, shown: acc.filter((a) => a.tool === "known-error" && !a.via).length };
   const waitingLoops = L.openLoops(P).filter((l) => L.loopTriggers(l).length).length;
   m.reminders = { waiting: waitingLoops, shown: acc.filter((a) => a.tool === "reminder").length };
   const tr = L.listTranscripts(P);
@@ -90,6 +91,7 @@ function run(argv) {
   console.log(`Read guard: ${m.readGuard.stopped} re-read(s) of unchanged files stopped, ${m.readGuard.readAnyway} read anyway, ~${m.readGuard.savedTokensApprox} tokens saved`);
   console.log(`Procedures: ${m.procedures.total}${m.procedures.used.length ? ` | opened in the last ${m.procedures.windowDays} days: ${m.procedures.used.slice(0, 5).map((x) => `${x.name} (${x.reads})`).join(", ")}` : ""}${m.procedures.worthASkill.length ? ` | used often enough to offer as a skill (with the user's yes): ${m.procedures.worthASkill.join(", ")}` : ""}`);
   console.log(`Dead ends: ${m.deadEnds.total} listed, shown ${m.deadEnds.shown} time(s) before a command or at a prompt${m.deadEnds.viaMcp ? `, looked up ${m.deadEnds.viaMcp} time(s) by another assistant` : ""}`);
+  console.log(`Known errors: ${m.knownErrors.total} listed, fix shown ${m.knownErrors.shown} time(s) after a failing command`);
   console.log(`Triggered reminders (@when): ${m.reminders.waiting} open, shown ${m.reminders.shown} time(s) when their word, command or file came up`);
   const ls = m.longSessions;
   console.log(`Long sessions: ${ls.measured ? `${ls.cut} of the last ${ls.measured} sessions are longer than the sleep input (${ls.inputChars} chars)${ls.cut ? `; on average ${ls.avgOmittedPct}% of each is left out, holding ${ls.userTurnsOmitted} of your messages and ${ls.errorLinesOmitted} error-like lines` : ""}` : "no sessions to measure yet"}`);

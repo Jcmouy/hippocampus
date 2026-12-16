@@ -9,14 +9,16 @@ function build(P, cwd) {
   const cfg = L.config(P);
   const ncwd = L.norm(cwd);
   const base = path.basename(cwd || "").toLowerCase();
+  const proj = require("./deadends").projectOf(cwd); // the repo, so repo/src still finds the loops tagged "(repo)"
   const lines = [];
 
   // A loop with "@when:<word or path>" waits for its trigger: here, the project folder; later, a prompt, command or file.
   const all = L.openLoops(P);
-  const here = (l) => L.loopTriggers(l).some((t) => L.triggerMatches(t, cwd || "") || (base && L.triggerMatches(t, base)));
+  const here = (l) => L.loopTriggers(l).some((t) => L.triggerMatches(t, cwd || "") || (base && L.triggerMatches(t, base)) || (proj && L.triggerMatches(t, proj)));
   const waiting = all.filter((l) => L.loopTriggers(l).length && !here(l)).length;
   const loops = all.filter((l) => !L.loopTriggers(l).length || here(l)).map((l) => ({ l, hit: here(l) }));
-  const rel = (x) => (x.hit ? 0 : base && x.l.toLowerCase().includes(base) ? 1 : 2);
+  const tagOf = (l) => ((l.match(/^\d{4}-\d{2}-\d{2} \(([^)]*)\)/) || [])[1] || "").toLowerCase();
+  const rel = (x) => (x.hit ? 0 : (proj && tagOf(x.l) === proj) || (base && x.l.toLowerCase().includes(base)) ? 1 : 2);
   loops.sort((a, b) => rel(a) - rel(b));
   if (loops.length) {
     lines.push(`Open loops (${loops.length}):`);
@@ -58,7 +60,7 @@ function build(P, cwd) {
   }
 
   const autoDone = require("./autoaccept").recent(P, cfg.lessons.noticeDays);
-  if (autoDone.length) lines.push(`Auto-accepted without review (review.autoAccept): ${autoDone.slice(-3).map((d) => `${d.page || "a known error"} (${d.id})`).join(", ")}${autoDone.length > 3 ? ` (+${autoDone.length - 3})` : ""} (tell the user once; undo: hippo candidates undo <id>)`);
+  if (autoDone.length) lines.push(`Auto-accepted without review (review.autoAccept): ${autoDone.slice(-3).map((d) => `${d.page || (d.deadEnd || d.kind === "dead-end" ? "a dead end" : "a known error")} (${d.id})`).join(", ")}${autoDone.length > 3 ? ` (+${autoDone.length - 3})` : ""} (tell the user once; undo: hippo candidates undo <id>)`);
 
   const recent = L.readStrength(P).archived.filter((x) => Date.now() - Date.parse(x.at) < cfg.lessons.noticeDays * 864e5);
   if (recent.length) lines.push(`Lessons archived for lack of confirmation: ${recent.slice(-3).map((x) => x.name).join(", ")}${recent.length > 3 ? ` (+${recent.length - 3})` : ""} (tell the user; undo: hippo decay --restore <name>)`);

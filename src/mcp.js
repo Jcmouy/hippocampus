@@ -70,7 +70,7 @@ function call(P, name, a = {}) {
     const D = require("./deadends");
     const text = String(a.text || "").slice(0, 4000), ctx = String(a.context || "");
     const rows = text ? D.match(P, text) : ctx ? D.forProject(P, ctx, 10) : D.read(P).filter((d) => !d.unsafe).slice(-10).reverse();
-    for (const d of rows.slice(0, 3)) L.logAccess(P, "dead-end", { line: d.line, via: "mcp" });
+    for (const d of rows.slice(0, 3)) L.logAccess(P, "dead-end", { line: d.line, key: require("./deadends").key(d), via: "mcp" });
     if (!rows.length) return text ? "No dead end matches that approach." : "No dead ends listed.";
     return rows.slice(0, 10).map((d) => `- ${d.date}${d.project ? ` (${d.project})` : ""} ${D.show(d)}`).join("\n");
   }

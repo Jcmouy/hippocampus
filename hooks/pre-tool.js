@@ -37,8 +37,8 @@ function hints(P, input) {
   if (isBash && dcfg.enabled) {
     for (const d of require("../src/deadends").match(P, subject).slice(0, dcfg.maxHints)) {
       if (!L.seenOnce(P, sid, "dead:" + d.line + ":" + d.tried)) continue;
-      lines.push(`- Dead end from an earlier session: ${require("../src/deadends").show(d)}`);
-      L.logAccess(P, "dead-end", { line: d.line });
+      lines.push(`- Dead end from an earlier session: ${require("../src/deadends").hint(d, input.cwd)}`);
+      L.logAccess(P, "dead-end", { line: d.line, key: require("../src/deadends").key(d) });
     }
   }
   if (isBash && cfg.enabled && fs.existsSync(P.wiki)) {

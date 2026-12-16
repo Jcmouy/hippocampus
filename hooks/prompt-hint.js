@@ -26,8 +26,8 @@ function hint(P, input) {
     const D = require("../src/deadends");
     for (const d of D.match(P, prompt).slice(0, dcfg.maxHints)) {
       if (!L.seenOnce(P, sid, "dead:" + d.line + ":" + d.tried)) continue;
-      lines.push(`- Dead end from an earlier session: ${D.show(d)}`);
-      L.logAccess(P, "dead-end", { line: d.line });
+      lines.push(`- Dead end from an earlier session: ${D.hint(d, input.cwd)}`);
+      L.logAccess(P, "dead-end", { line: d.line, key: D.key(d) });
     }
   }
   if (cfg.enabled) {
