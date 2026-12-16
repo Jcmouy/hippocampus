@@ -25,6 +25,13 @@ function build(P, cwd) {
   }
   if (waiting) lines.push(`Reminders waiting for their trigger: ${waiting} (shown when the prompt, a command or a file mentions it)`);
 
+  // What was tried here and did not hold, newest first, so the session does not walk into it again.
+  const dead = cfg.deadEnds.enabled ? require("./deadends").forProject(P, cwd) : [];
+  if (dead.length) {
+    lines.push(`Dead ends in this project (tried and dropped; check they still hold):`);
+    for (const d of dead) lines.push(`  - ${require("./deadends").show(d)}`);
+  }
+
   const eps = L.walk(P.episodes).filter((f) => f.endsWith(".md")).map((f) => ({ f, fm: L.fmOf(fs.readFileSync(f, "utf8")).fm }))
     .sort((a, b) => String(b.fm.date).localeCompare(String(a.fm.date)));
   const mine = eps.find((e) => ncwd && (L.norm(e.fm.project) === ncwd || (Array.isArray(e.fm.projects) ? e.fm.projects : []).some((p) => L.norm(p) === ncwd)));

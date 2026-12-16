@@ -9,6 +9,7 @@ This folder is the user's long-term memory. Knowledge is compiled once into smal
 - `episodes/`: automatic session summaries (`status: unreviewed`). `inbox/auto/`: quarantined candidate lessons, loops and page proposals (never loaded, never indexed).
 - `open-loops.md`: prospective memory (to-dos, shown at session start; a loop with `@when:<word or path>` waits until that word, command or file comes up). `inbox.md`: the user's scratchpad.
 - `known-errors.md`: solved errors, one per line `- error: ... | fix: ...`; a matching command failure brings the fix back. Lessons may carry `triggers: [git push --force]` so the reminder shows before that command, and `share: false` to keep them out of `hippo pack export`.
+- `dead-ends.md`: approaches tried and dropped, one per line `- YYYY-MM-DD (project) <tried> | why: <why>`; shown at session start for the project and before a command or prompt that repeats one. A hint, not a ban: check the reason still holds.
 
 ## Hard rules
 1. Never modify anything in `raw/`. Don't copy living documents (a repo's plan) into `raw/`; link to them.

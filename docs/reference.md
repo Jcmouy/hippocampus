@@ -49,6 +49,7 @@ Like the brain's hippocampus, it **consolidates during "sleep"**: when a session
 Memory you have to ask for is memory you forget to ask for. These run as hooks, cost no model calls, show each item once per session, and never block anything (the read guard, which stops a repeated read of an unchanged file once, is the one hook that can):
 - **Before you repeat a mistake:** before a shell command, a lesson whose `triggers:` appear in it (for example `triggers: [git push --force]`), or that matches it strongly, is named with its one-line summary.
 - **A known error brings back its fix:** list solved errors in `known-errors.md` (`- error: ... | fix: ...`, or `hippo errors add`). When a command fails with one of them, Claude is reminded of what fixed it. Numbers, paths and quotes are ignored, so the same error on another port still matches. Sleep proposes new ones as `[known-error]` candidates.
+- **Dead ends:** `dead-ends.md` lists approaches tried and dropped, one per line `- YYYY-MM-DD (project) <what was tried> | why: <why it did not hold>` (or `hippo deadends add "<tried>" --why "<why>" --project <name>`). The cue at session start shows the latest two for the project folder, and a command or prompt that names most of what was tried (at least 3 of its words and 60% of them) adds one line before you try it again. It is a hint, not a ban: the reason may no longer hold. Sleep proposes new ones as `[dead-end]` candidates, only for something a session actually tried or relied on and then dropped, never for an option it only weighed; accepting one adds the line. Turn it off with `"deadEnds": { "enabled": false }`.
 - **Reminders with a trigger:** an open loop with `@when:nginx` (a word), `@when:"deploy prod"` (a phrase) or `@when:src/cache.js` (a path) stays out of the cue until that project folder, your prompt, a command or an edited file mentions it.
 - **"You solved something like this":** with prompt hints on, a prompt that matches a past session adds one line with its date, title and outcome.
 - **Lesson packs:** `hippo pack export` writes your lessons to one JSON file with private text, secrets, emails and home paths removed (lessons marked `share: false` stay home). `hippo pack import` puts someone else's lessons in your review queue, never straight into your wiki.
@@ -128,6 +129,7 @@ The MCP server is **read-only**: `memory_find`, `memory_read_page`, `memory_reca
 | `hippo bench [--live [--max N]]` | token meter and search check over the golden questions (free unless `--live`) |
 | `hippo sleep --catchup [--dry-run]` | consolidate finished sessions now |
 | `hippo errors list\|add\|match\|check` | known errors and their fixes (`add "<error>" --fix "<fix>"`) |
+| `hippo deadends list\|add\|match\|check` | approaches tried and dropped (`add "<tried>" --why "<why>" [--project name]`) |
 | `hippo pack export [--out f] [--tag t]` / `pack import <file>` | share lessons without your data; imports go to the review queue |
 | `hippo map [--out file]` | offline HTML map of pages and links (orphans, hubs, broken links) |
 | `hippo scan [dir]` | secret / hidden-text scan of any folder |
@@ -146,6 +148,7 @@ Optional `<vault>/.hippocampus.json` (every key is optional):
   "promptHint": { "enabled": false, "maxTokens": 120, "minScore": 1.5, "minTerms": 2, "maxPages": 2, "episodes": true, "episodeMinScore": 2, "maxEpisodes": 1 },
   "guard": { "enabled": true, "minScore": 2.5, "minTerms": 2, "maxLessons": 1, "maxTokens": 120 },
   "knownErrors": { "enabled": true, "minCoverage": 0.8, "maxTokens": 150 },
+  "deadEnds": { "enabled": true, "cue": 2, "minWords": 3, "minCoverage": 0.6, "maxHints": 1 },
   "decay": { "unusedDays": 90, "draftDays": 30, "verifiedDays": 180 },
   "index": { "maxTokens": 8000 },
   "lessons": { "review": 3, "boost": 0.1, "autoArchive": true, "archiveDays": 120, "maxArchivePerRun": 3, "noticeDays": 7, "triggerAfter": 2 },
@@ -158,7 +161,7 @@ Optional `<vault>/.hippocampus.json` (every key is optional):
 ```
 `language` is the language sleep writes episodes, lessons and proposals in: `"auto"` (the default) uses the language you wrote in during the session, or name one, such as `"Spanish"`. Code, commands, page names and error messages stay as they are. `reviewPages` is how many related wiki pages sleep checks against each session (0 turns the review off); `reviewChars` caps how much of each page it sees, which keeps the extra cost to a few hundred tokens. The sleep job calls `claude -p`, so it uses whatever account your Claude Code uses (subscription usage or API credit). It looks for `claude` in `CLAUDE_BIN`, then the native install (`~/.local/bin`), then npm's global folder on Windows, then your PATH; `hippo doctor` checks that same one. On Windows an npm install is started through its own program rather than the shell, so a run that times out is really stopped. Set `"sleep": { "enabled": false }` to turn learning off.
 
-`guard` controls the reminder before a command (a lesson's `triggers:` always count; otherwise the match must reach `minScore` with `minTerms` words). `knownErrors.minCoverage` is the share of an error's words that must appear in the output. Triggered reminders (`@when:`) are always on, because you wrote them; page and past-session hints need `promptHint.enabled`.
+`guard` controls the reminder before a command (a lesson's `triggers:` always count; otherwise the match must reach `minScore` with `minTerms` words). `knownErrors.minCoverage` is the share of an error's words that must appear in the output. `deadEnds.cue` is how many of the project's dead ends the session cue shows; a command or prompt must contain `minWords` of what was tried and `minCoverage` of its words. Dead-end hints and triggered reminders (`@when:`) are always on, because each is a line you accepted or wrote; page and past-session hints need `promptHint.enabled`.
 
 `readGuard` stops re-reads only of files between `minBytes` and `maxBytes` (a small file costs little to read again). `sleepContext.loops` and `rejected` are how many open loops and past rejections sleep shows the model (about 500 tokens at most; 0 turns either off). `lessons.triggerAfter` is how many times a lesson's mistake must happen again before sleep proposes a trigger.
 

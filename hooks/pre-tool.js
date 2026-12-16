@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // PreToolUse hook: a reminder before Claude repeats a known mistake. Never blocks and never decides a permission.
 //  - Bash: lessons whose "triggers:" appear in the command, or that match it strongly (BM25), are named with their tldr.
+//  - Bash: a dead end (an approach tried before that did not hold) that the command closely matches.
 //  - Bash and file edits (Edit, Write, MultiEdit, NotebookEdit): open loops with "@when:<word or path>" that the command or file path mentions.
 // Each item is shown at most once per session. Output is JSON additionalContext (plain stdout is not shown to Claude here).
 "use strict";
@@ -31,6 +32,14 @@ function hints(P, input) {
   const lines = [];
   for (const l of L.triggeredLoops(P, subject)) {
     if (L.seenOnce(P, sid, "loop:" + l.text)) lines.push(`- Reminder the user left for this ${isBash ? "command" : "file"}: ${L.redact(l.text).slice(0, 160)}`);
+  }
+  const dcfg = L.config(P).deadEnds;
+  if (isBash && dcfg.enabled) {
+    for (const d of require("../src/deadends").match(P, subject).slice(0, dcfg.maxHints)) {
+      if (!L.seenOnce(P, sid, "dead:" + d.line + ":" + d.tried)) continue;
+      lines.push(`- Dead end from an earlier session: ${require("../src/deadends").show(d)}`);
+      L.logAccess(P, "dead-end", { line: d.line });
+    }
   }
   if (isBash && cfg.enabled && fs.existsSync(P.wiki)) {
     let ls = triggeredLessons(P, subject);

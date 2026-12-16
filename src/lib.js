@@ -33,6 +33,7 @@ function paths(vault = vaultDir()) {
     config: path.join(vault, ".hippocampus.json"),
     strength: path.join(vault, ".lesson-strength.json"),
     knownErrors: path.join(vault, "known-errors.md"),
+    deadEnds: path.join(vault, "dead-ends.md"),
     hookSeen: path.join(vault, ".hook-seen.json"),
     map: path.join(vault, ".map.html"),
     // Which files this session already read, for the read guard: short-lived session state, so it lives in the temp
@@ -47,6 +48,7 @@ const DEFAULTS = {
   promptHint: { enabled: false, maxTokens: 120, minScore: 1.5, minTerms: 2, maxPages: 2, episodes: true, episodeMinScore: 2, maxEpisodes: 1 },
   guard: { enabled: true, minScore: 2.5, minTerms: 2, maxLessons: 1, maxTokens: 120 },
   knownErrors: { enabled: true, minCoverage: 0.8, maxTokens: 150 },
+  deadEnds: { enabled: true, cue: 2, minWords: 3, minCoverage: 0.6, maxHints: 1 },
   decay: { unusedDays: 90, draftDays: 30, verifiedDays: 180 },
   index: { maxTokens: 8000 },
   lessons: { review: 3, boost: 0.1, autoArchive: true, archiveDays: 120, maxArchivePerRun: 3, noticeDays: 7, triggerAfter: 2 },

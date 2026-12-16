@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.8.0
+- **Dead ends.** A new `dead-ends.md` keeps approaches that were tried and dropped, with the reason (`- 2026-12-16 (api) poll the status endpoint every second | why: rate-limited after 60 calls`). The cue at session start shows the latest two for the project, and a command or prompt that names most of what was tried adds one line before you try it again, once per session. Sleep proposes new ones as `[dead-end]` candidates, only for something a session tried or relied on and then dropped, at most three per session, and drops any already listed or close to one you rejected; accepting one adds the line, and `candidates tidy` flags those already listed. `hippo deadends list|add|match|check` manages the file, `lint` scans it for secrets and instruction-like text (a line with either is never shown), and `hippo metrics` counts how often one was shown. Off with `"deadEnds": { "enabled": false }`.
+
 ## 0.7.1
 - `hippo metrics` measures long sessions: how many of your last 20 sessions are longer than what sleep reads (`sleep.inputChars`), how much of each is left out, and how many of your messages and error-like lines were in that part. No model calls. `hippo sleep --dry-run` shows the share left out for each session.
 - New [ROADMAP.md](ROADMAP.md): five ideas from how the brain remembers and forgets, tested against a real vault, with when each would pay off. None is built yet.

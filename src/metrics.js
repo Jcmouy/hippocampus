@@ -68,6 +68,7 @@ function collect(P) {
     brokenAgain: ent.filter((e) => e.broken).length, shownWrong: ent.filter((e) => e.wrong).length, atZero: ent.filter((e) => (e.hits || e.wrong) && L.lessonScore(e) <= 0).length };
   m.readGuard = require("./readguard").stats(P);
   m.procedures = procedureUse(P, pages);
+  m.deadEnds = { total: require("./deadends").read(P).length, shown: acc.filter((a) => a.tool === "dead-end").length };
   const tr = L.listTranscripts(P);
   m.longSessions = longSessions(P, tr);
   m.transcripts = { count: tr.length, oldest: tr.length ? new Date(Math.min(...tr.map((t) => t.mtime))).toISOString().slice(0, 10) : null };
@@ -86,6 +87,7 @@ function run(argv) {
   console.log(`Lessons: ${m.lessons.total} (${m.lessons.confirmed} confirmed by a session, ${m.lessons.confirmations} confirmations; ${m.lessons.brokenAgain} broken again, ${m.lessons.shownWrong} shown wrong, ${m.lessons.atZero} at score 0) | auto-archived: ${m.lessons.autoArchived}`);
   console.log(`Read guard: ${m.readGuard.stopped} re-read(s) of unchanged files stopped, ${m.readGuard.readAnyway} read anyway, ~${m.readGuard.savedTokensApprox} tokens saved`);
   console.log(`Procedures: ${m.procedures.total}${m.procedures.used.length ? ` | opened in the last ${m.procedures.windowDays} days: ${m.procedures.used.slice(0, 5).map((x) => `${x.name} (${x.reads})`).join(", ")}` : ""}${m.procedures.worthASkill.length ? ` | used often enough to offer as a skill (with the user's yes): ${m.procedures.worthASkill.join(", ")}` : ""}`);
+  console.log(`Dead ends: ${m.deadEnds.total} listed, shown ${m.deadEnds.shown} time(s) before a command or at a prompt`);
   const ls = m.longSessions;
   console.log(`Long sessions: ${ls.measured ? `${ls.cut} of the last ${ls.measured} sessions are longer than the sleep input (${ls.inputChars} chars)${ls.cut ? `; on average ${ls.avgOmittedPct}% of each is left out, holding ${ls.userTurnsOmitted} of your messages and ${ls.errorLinesOmitted} error-like lines` : ""}` : "no sessions to measure yet"}`);
   console.log(`Size: wiki ~${m.size.wikiTokensApprox} tokens, raw sources ~${m.size.rawTokensApprox} tokens${m.size.wikiToRaw !== null ? ` (wiki is ${m.size.wikiToRaw}x its sources)` : ""}`);

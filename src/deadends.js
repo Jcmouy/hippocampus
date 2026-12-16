@@ -1,0 +1,111 @@
+// Dead ends: approaches that were tried (or assumed) and did not hold, kept so they are not walked into again.
+// One per line in <vault>/dead-ends.md:
+//   - 2026-12-16 (shop) Fetch events from the Eventbrite API | why: the public API needs a paid plan
+// Unlike a known error there may be no fix, and unlike a lesson it may only apply to one project.
+// Sleep proposes them as [dead-end] candidates; accepting one adds its line here. They come back at session start
+// (the project's newest ones) and, before a command or at a prompt that strongly matches one, as a one-line hint.
+// Usage: hippo deadends list | add "<what was tried>" --why "<why it does not hold>" [--project <name>] | match <text> | check
+"use strict";
+const fs = require("fs");
+const path = require("path");
+const L = require("./lib");
+
+const HEADER = `# Dead ends
+
+Approaches that were tried, or assumed, and did not hold, one per line:
+\`- YYYY-MM-DD (project) <what was tried> | why: <why it does not hold>\`.
+They come back at session start for their project, and before a command or prompt that closely matches one, so the same
+dead end is not walked into twice (reference data, not an order: things change, so check it still holds).
+Sleep can propose new lines as [dead-end] candidates; accepting one with \`hippo candidates accept <id>\` adds it here.
+Delete a line when it no longer holds.
+
+`;
+const LINE = /^- (\d{4}-\d{2}-\d{2}) (?:\(([^)]*)\) )?(.+?)\s*\|\s*why:\s*(.+)$/i;
+/** A line that holds a secret or instruction-like text is never shown to Claude (hippo lint and deadends check report it). */
+const unsafe = (line) => L.suspicious(line) || L.SECRET_PATTERNS.some(([re]) => re.test(line));
+const sig = (s) => [...new Set(L.tokenize(s).filter((w) => w.length > 2 && !/^\d+$/.test(w)))];
+
+function read(P) {
+  if (!fs.existsSync(P.deadEnds)) return [];
+  return L.stripBom(fs.readFileSync(P.deadEnds, "utf8")).split(/\r?\n/).map((l, i) => {
+    const m = l.match(LINE);
+    return m && { line: i + 1, date: m[1], project: (m[2] || "").trim(), tried: L.stripInvisible(m[3]), why: L.stripInvisible(m[4]), sig: sig(m[3]), unsafe: unsafe(l) };
+  }).filter((x) => x && x.sig.length >= 2);
+}
+
+/** Project name for a line: the repo or folder name, lowercase, without characters that would break the line. */
+const projectName = (p) => String(p || "").replace(/[\\/]+$/, "").split(/[\\/]/).pop().toLowerCase().replace(/[()|\r\n]/g, "").trim().slice(0, 40);
+const clean = (s, n) => L.redact(L.stripInvisible(L.stripPrivate(String(s || "")))).replace(/[\r\n|]+/g, " ").replace(/\s+/g, " ").trim().slice(0, n);
+
+/** Shared words over the shorter side (0 to 1); short texts count too, since a dead end is often a few words. */
+function similarity(a, b) {
+  const A = sig(a), B = new Set(sig(b));
+  if (A.length < 2 || B.size < 2) return 0;
+  return A.filter((w) => B.has(w)).length / Math.min(A.length, B.size);
+}
+/** The listed dead end closest to this text. */
+function nearest(P, text) {
+  return read(P).reduce((b, d) => { const s = similarity(text, d.tried); return s > b.score ? { score: s, item: d } : b; }, { score: 0, item: null });
+}
+
+/** Appends one line (creating the file with its header). Returns false when nearly the same dead end is listed. */
+function add(P, tried, why, project = "", date = L.today()) {
+  const t = clean(tried, 200), w = clean(why, 240), p = projectName(project);
+  if (sig(t).length < 2 || !w) throw new Error("a dead end needs what was tried (two words or more) and why it does not hold");
+  if (nearest(P, t).score >= 0.8) return false;
+  if (!fs.existsSync(P.deadEnds)) fs.writeFileSync(P.deadEnds, HEADER);
+  const cur = fs.readFileSync(P.deadEnds, "utf8");
+  fs.appendFileSync(P.deadEnds, `${cur.endsWith("\n") ? "" : "\n"}- ${/^\d{4}-\d{2}-\d{2}$/.test(date) ? date : L.today()} ${p ? `(${p}) ` : ""}${t} | why: ${w}\n`);
+  return true;
+}
+
+/**
+ * Dead ends that a command or prompt closely matches: at least minWords of the "tried" words appear in the text and
+ * they cover at least minCoverage of them. Best first; lines that look unsafe are never returned.
+ */
+function match(P, text, { minWords, minCoverage } = L.config(P).deadEnds) {
+  const words = new Set(sig(text));
+  if (!words.size) return [];
+  return read(P).filter((d) => !d.unsafe).map((d) => {
+    const hit = d.sig.filter((w) => words.has(w)).length;
+    return { ...d, hit, coverage: +(hit / d.sig.length).toFixed(2) };
+  }).filter((d) => d.hit >= minWords && d.coverage >= minCoverage).sort((a, b) => b.coverage - a.coverage || b.hit - a.hit);
+}
+
+/** The newest dead ends of one project (by folder name), for the session-start cue. */
+function forProject(P, cwd, n = L.config(P).deadEnds.cue) {
+  const p = projectName(cwd);
+  if (!p || n <= 0) return [];
+  return read(P).filter((d) => !d.unsafe && d.project === p).sort((a, b) => b.date.localeCompare(a.date) || b.line - a.line).slice(0, n);
+}
+
+const show = (d) => `${L.redact(d.tried).slice(0, 140)} (why not: ${L.redact(d.why).slice(0, 140)}; ${d.date})`;
+
+function run(argv) {
+  const P = L.paths(L.vaultDir(argv));
+  const [cmd = "list", ...words] = L.positional(argv, ["--why", "--project"]);
+  if (cmd === "list") {
+    const all = read(P);
+    console.log(`${all.length} dead end(s) in ${P.deadEnds}`);
+    for (const d of all) console.log(`- ${d.date}${d.project ? ` (${d.project})` : ""} ${d.tried}\n    why: ${d.why}${d.unsafe ? "\n    (never shown to Claude: looks like a secret or an instruction)" : ""}`);
+  } else if (cmd === "add") {
+    const why = L.opt(argv, "--why");
+    if (!words.length || !why) { console.error('usage: hippo deadends add "<what was tried>" --why "<why it does not hold>" [--project <name>]'); process.exit(2); }
+    try { console.log(add(P, words.join(" "), why, L.opt(argv, "--project", path.basename(process.cwd()))) ? "added to dead-ends.md" : "already listed"); }
+    catch (e) { console.error(e.message); process.exit(2); }
+  } else if (cmd === "match") {
+    if (!words.length) { console.error("usage: hippo deadends match <text>"); process.exit(2); }
+    const m = match(P, words.join(" "));
+    if (!m.length) console.log("no dead end matches");
+    for (const d of m) console.log(`line ${d.line} (${d.hit} words, coverage ${d.coverage}): ${show(d)}`);
+    process.exitCode = m.length ? 0 : 1;
+  } else if (cmd === "check") {
+    const all = read(P), risky = all.filter((d) => d.unsafe);
+    const bad = fs.existsSync(P.deadEnds) ? fs.readFileSync(P.deadEnds, "utf8").split(/\r?\n/).filter((l) => /^- /.test(l) && !LINE.test(l)).length : 0;
+    console.log(`${all.length - risky.length} usable line(s)${bad ? `, ${bad} line(s) not in the "- YYYY-MM-DD (project) ... | why: ..." form` : ""}`);
+    for (const d of risky) console.log(`line ${d.line} is never shown to Claude: it looks like a secret or an instruction. Edit or remove it.`);
+    process.exitCode = bad || risky.length ? 1 : 0;
+  } else { console.error("usage: hippo deadends list | add <tried> --why <why> [--project <name>] | match <text> | check"); process.exit(2); }
+}
+module.exports = { read, add, match, nearest, similarity, forProject, projectName, show, run, HEADER };
+if (require.main === module) run(process.argv.slice(2));

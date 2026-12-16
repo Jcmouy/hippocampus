@@ -18,6 +18,7 @@ const COMMANDS = {
   metrics: "health of the memory system",
   bench: "token meter over the golden questions (free); --live asks the small model",
   errors: "known errors and their fixes: list | add <error> --fix <fix> | match <text>",
+  deadends: "approaches tried that did not hold: list | add <tried> --why <why> [--project <name>] | match <text>",
   pack: "share lessons: export [--out file] | import <file> (into the review queue)",
   map: "write an HTML map of the wiki's pages and links: [--out file]",
   mcp: "run the read-only MCP server (stdio)",

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // UserPromptSubmit hook: just-in-time recall, a few capped lines and never page bodies.
-//  - Always: open loops with "@when:<word>" whose word the prompt mentions (the user asked for these reminders).
+//  - Always: open loops with "@when:<word>" whose word the prompt mentions (the user asked for these reminders),
+//    and a dead end (an approach tried before that did not hold) that the prompt closely matches.
 //  - Opt-in (promptHint.enabled): wiki pages that strongly match the prompt, and the closest past session
 //    ("you solved something like this on <date>"), so Claude knows to open them.
 // Enable the opt-in part with { "promptHint": { "enabled": true } } in <vault>/.hippocampus.json, or hippo install --prompt-hint.
@@ -19,6 +20,15 @@ function hint(P, input) {
   const lines = [];
   for (const l of L.triggeredLoops(P, prompt)) {
     if (L.seenOnce(P, sid, "loop:" + l.text)) lines.push(`- Reminder the user left for this topic: ${L.redact(l.text).slice(0, 160)}`);
+  }
+  const dcfg = L.config(P).deadEnds;
+  if (dcfg.enabled) {
+    const D = require("../src/deadends");
+    for (const d of D.match(P, prompt).slice(0, dcfg.maxHints)) {
+      if (!L.seenOnce(P, sid, "dead:" + d.line + ":" + d.tried)) continue;
+      lines.push(`- Dead end from an earlier session: ${D.show(d)}`);
+      L.logAccess(P, "dead-end", { line: d.line });
+    }
   }
   if (cfg.enabled) {
     const terms = [...new Set(prompt.toLowerCase().normalize("NFD").replace(/[\u0300-\u036F]/g, "").split(/[^a-z0-9-]+/).filter((w) => w.length > 3 && !STOP.has(w)))].slice(0, 12);

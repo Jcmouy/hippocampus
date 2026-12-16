@@ -172,12 +172,14 @@ Return ONLY one JSON object (no prose, no code fences) with exactly these keys:
  "corrections": [{"page":"name of a page in <vault_pages>","claim":"what the page says now","correction":"what this session showed instead","evidence":"short quote or paraphrase from the transcript"}],
  "reinforced": [{"lesson":"name of a lesson in <vault_lessons>","evidence":"short quote or paraphrase showing the lesson was applied or proved right"}],
  "known_errors": [{"error":"the stable part of an error message that appeared","fix":"what fixed it, in one sentence"}],
+ "dead_ends": [{"tried":"the approach that was tried or assumed, in a few words","why":"why it does not hold, as the session showed","evidence":"short quote or paraphrase from the transcript"}],
  "loop_updates": [{"loop":"id of a loop in <vault_loops>, such as L2","now":"the loop reworded with what changed, or empty","done":false,"evidence":"short quote or paraphrase"}],
  "violated": [{"lesson":"name of a lesson in <vault_lessons>","evidence":"short quote or paraphrase showing its mistake happened again","command":"the command that led to it, if there was one, else empty"}],
  "contradicted": [{"lesson":"name of a lesson in <vault_lessons>","evidence":"short quote or paraphrase showing the lesson is wrong or out of date"}]}
 wiki_proposals are PROPOSALS for the user to approve, never finished pages: give at most 2, and only when the session produced durable knowledge worth a page of its own; the default is an empty array. Use type "procedure" when the session carried out a multi-step task that worked and will likely be done again (a deploy, a release, a setup); its outline is the steps in order, with the checks that proved each one worked.
 corrections are only for a page in <vault_pages> that this session clearly contradicts or makes out of date (a changed version, command, decision or fact); at most 3, and the default is an empty array. Do not "correct" a page just because the session did not mention something.
 known_errors are only for an error this session hit AND fixed, where the transcript shows both the message and the fix; at most 3, and the default is an empty array. Keep the error to its stable message (no timestamps, ids or personal paths).
+dead_ends are only for an approach this session actually tried or relied on and then dropped because it did not work or did not hold (a library that cannot do it, an API that needs a paid plan, a fix that did not fix it, a wrong assumption about how something behaves), so a later session does not try it again. Not an option merely weighed in a decision, not an error that was then fixed (that is a known_error), not a general rule (that is a lesson). Name the tool, command or approach exactly; at most 3, and the default is an empty array.
 reinforced is only for a lesson in <vault_lessons> that this session clearly applied, repeated or proved right; the default is an empty array. Do not also list it under lessons.
 violated is only for a lesson in <vault_lessons> whose mistake happened again in this session (the lesson was right but not followed); contradicted is only for one this session showed to be wrong or out of date. Both default to empty arrays, and a lesson goes in at most one of reinforced, violated and contradicted.
 open_loops is only for follow-ups that are NOT already in <vault_loops>. When the session touched a loop in <vault_loops>, give a loop_update instead: "done": true when the session finished it, or "now" with the loop reworded when what remains changed; leave a loop alone when nothing changed. At most 3, default empty.
@@ -329,7 +331,11 @@ function writeOutputs(P, tr, j, reviewed = [], shownLessons = [], shownLoops = [
   const knownErr = require("./errors");
   const errors = (Array.isArray(j.known_errors) ? j.known_errors : []).slice(0, 3).map((x) => ({ error: clean(x && x.error, 240), fix: clean(x && x.fix, 300) }))
     .filter((x) => x.error && x.fix && knownErr.signature(x.error).length >= 2 && !knownErr.match(P, x.error, 1)); // already listed: drop
-  const flagged = [title, summary, ...lessons.map((l) => l.text), ...confirmed.values(), ...loops, ...proposals.flatMap((x) => [x.tldr, ...x.outline]),
+  const D = require("./deadends");
+  const deadEnds = (Array.isArray(j.dead_ends) ? j.dead_ends : []).slice(0, 3).map((x) => ({ tried: clean(x && x.tried, 200), why: clean(x && x.why, 240), evidence: clean(x && x.evidence, 200) }))
+    .filter((x) => x.tried && x.why && L.tokenize(x.tried).length >= 2 && D.nearest(P, x.tried).score < 0.8 && !wasRejected(`${x.tried} ${x.why}`)); // already listed or refused: drop
+  const project = D.projectName(tr.cwd); // the folder the session ran in, which is what the session-start cue matches
+  const flagged = [title, summary, ...deadEnds.flatMap((x) => [x.tried, x.why, x.evidence]), ...lessons.map((l) => l.text), ...confirmed.values(), ...loops, ...proposals.flatMap((x) => [x.tldr, ...x.outline]),
     ...corrections.flatMap((x) => [x.claim, x.correction]), ...errors.flatMap((x) => [x.error, x.fix]), ...loopUpdates.flatMap((x) => [x.now, x.evidence]),
     ...[...broken.values()].flatMap((b) => [b.evidence, b.command]), ...wrong.values()].some(L.suspicious);
 
@@ -399,7 +405,7 @@ ${flagged ? "\n> WARNING: instruction-like or invisible text was detected in thi
     const e = L.lessonEvent(P, n, "wrong", when);
     if (pageOf(n) && L.lessonScore(e) <= 0 && !e.archiveProposed) { lessonProps.push({ kind: "lesson-archive", name: n, evidence: ev, e }); L.markLesson(P, n, "archiveProposed"); }
   }
-  if (newLessons.length || loops.length || proposals.length || corrections.length || errors.length || loopUpdates.length || lessonProps.length) {
+  if (newLessons.length || loops.length || proposals.length || corrections.length || errors.length || deadEnds.length || loopUpdates.length || lessonProps.length) {
     fs.mkdirSync(P.auto, { recursive: true });
     candFile = path.join(P.auto, `${date}-${sid8}.md`);
     let n = 0;
@@ -408,6 +414,7 @@ ${flagged ? "\n> WARNING: instruction-like or invisible text was detected in thi
       ...newLessons.map((l) => `### ${sid8}-C${++n} [lesson/${l.kind}] ${l.title}\n${l.text}\nevidence: ${l.evidence}\n${dupNote(l.dup)}`),
       ...loops.map((x) => `### ${sid8}-C${++n} [open-loop] ${x.slice(0, 80)}\n${x}\nevidence: end-of-session follow-up\n`),
       ...errors.map((x) => `### ${sid8}-C${++n} [known-error] ${x.error.slice(0, 80)}\nerror: ${x.error}\nfix: ${x.fix}\nevidence: error and fix seen in the session; accepting adds this line to known-errors.md\n`),
+      ...deadEnds.map((x) => `### ${sid8}-C${++n} [dead-end] ${x.tried.slice(0, 80)}\ntried: ${x.tried}\nwhy: ${x.why}\n${project ? `project: ${project}\n` : ""}evidence: ${x.evidence || "seen in the session"}\naccepting adds this line to dead-ends.md\n`),
       ...corrections.map((x) => `### ${sid8}-C${++n} [correction] [[${x.page}]] may be out of date\npage says: ${x.claim}\nsession showed: ${x.correction}\nevidence: ${x.evidence}\nverify against the current state before editing the page; if both can be true, add a ## Contradictions note instead\n`),
       ...proposals.map((x) => `### ${sid8}-C${++n} [wiki-page/${x.type}] ${x.title}\n${x.tldr}\noutline: ${x.outline.join("; ") || "(none)"}\n${dupNote(x.dup)}${x.docs.map((d) => `repo-doc: ${d} already documents this: link to it from the page instead of copying its steps\n`).join("")}evidence: proposed by sleep; the user decides and /brain inbox drafts it with the user\n`),
       ...loopUpdates.map((x) => `### ${sid8}-C${++n} [loop-update] ${x.done ? "done" : "update"}: ${L.loopText(x.line).slice(0, 70)}\nloop: ${x.line}\n${x.done ? "done: yes" : `now: ${x.now}`}\nevidence: ${x.evidence || "seen in the session"}\naccepting ${x.done ? "closes this loop in open-loops.md" : "rewrites this loop in open-loops.md (date, project and @when kept)"}\n`),
@@ -417,7 +424,7 @@ ${flagged ? "\n> WARNING: instruction-like or invisible text was detected in thi
     ];
     fs.writeFileSync(candFile, `---\nstatus: candidate\nsession: ${tr.session}\ncreated: ${L.today()}\nepisode: ${path.basename(epFile)}\n${flagged ? "flagged: true\n" : ""}---\n# Candidates from session ${sid8} (${date})\nAuto-generated and UNREVIEWED. Not loaded anywhere. Review with: hippo candidates list\n\n${blocks.join("\n")}`);
   }
-  return { epFile, candFile, lessons: newLessons.length, confirmed: confirmed.size, broken: broken.size, wrong: wrong.size, loops: loops.length, loopUpdates: loopUpdates.length, lessonProposals: lessonProps.length, proposals: proposals.length, corrections: corrections.length, errors: errors.length, reviewed: reviewed.length, flagged };
+  return { epFile, candFile, lessons: newLessons.length, confirmed: confirmed.size, broken: broken.size, wrong: wrong.size, loops: loops.length, loopUpdates: loopUpdates.length, lessonProposals: lessonProps.length, proposals: proposals.length, corrections: corrections.length, errors: errors.length, deadEnds: deadEnds.length, reviewed: reviewed.length, flagged };
 }
 
 function run(argv) {
