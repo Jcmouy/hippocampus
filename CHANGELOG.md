@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.8.1
+From a full review of 0.8.0: four fixes and five links between features.
+- **Dead ends follow the project, not the folder.** A dead end belongs to the session's git repository, so the cue shows it in `repo/src` too, and two repositories never mix because a subfolder shares a name. A home folder or drive root kept in git does not count as a project. The "last session here" line also counts a session run in the folder you are now inside.
+- **Two-word dead ends give a hint.** "Eventbrite API" now matches a command or prompt that has both words; before, only dead ends of three words or more could.
+- **Dead ends that no longer hold are proposed for removal.** Sleep sees the project's listed dead ends (`sleepContext.deadEnds`, 10 by default) and, when a session shows one now works or its reason is gone, proposes a `[dead-end-remove]`; accepting removes the line. It does not propose the same dead end again.
+- **`hippo find` lists matching dead ends and known errors** under the pages, so "did we try X?" finds them.
+- **`hippo decay` lists dead ends older than 180 days** (`decay.deadEndDays`) to re-check.
+- **Other assistants see dead ends.** The MCP server has `memory_dead_ends` (by approach, or by project with `context`), and `hippo connect` and the server instructions mention it.
+- **`hippo metrics` counts triggered reminders** (`@when:`) shown when their word, command or file came up, and keeps dead ends looked up by another assistant apart from hook hints.
+- `/brain inbox` explains `[dead-end]` and `[dead-end-remove]` candidates, and Claude offers to note a dead end when you drop an approach.
+- The cue no longer ends the last session's line with a colon when that session has no summary.
+
 ## 0.8.0
 - **Dead ends.** A new `dead-ends.md` keeps approaches that were tried and dropped, with the reason (`- 2026-12-16 (api) poll the status endpoint every second | why: rate-limited after 60 calls`). The cue at session start shows the latest two for the project, and a command or prompt that names most of what was tried adds one line before you try it again, once per session. Sleep proposes new ones as `[dead-end]` candidates, only for something a session tried or relied on and then dropped, at most three per session, and drops any already listed or close to one you rejected; accepting one adds the line, and `candidates tidy` flags those already listed. `hippo deadends list|add|match|check` manages the file, `lint` scans it for secrets and instruction-like text (a line with either is never shown), and `hippo metrics` counts how often one was shown. Off with `"deadEnds": { "enabled": false }`.
 

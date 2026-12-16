@@ -39,6 +39,13 @@ function report(P) {
   return rows;
 }
 
+/** Dead ends older than decay.deadEndDays: their reason may have expired (a library fixed, a plan changed). */
+function oldDeadEnds(P) {
+  const days = L.config(P).decay.deadEndDays;
+  if (!(days > 0)) return [];
+  return require("./deadends").read(P).map((d) => ({ ...d, age: daysSince(d.date) })).filter((d) => Number.isFinite(d.age) && d.age > days);
+}
+
 /** Moves one page to wiki/archive/, updates the index and logs why. Reversible with --restore. */
 function archivePage(P, f, name, why) {
   const idx = path.join(P.wiki, "index.md");
@@ -131,9 +138,11 @@ function run(argv) {
   const cfg = L.config(P).decay;
   const rows = report(P);
   console.log(`decay report. Thresholds: unused ${cfg.unusedDays}d, draft ${cfg.draftDays}d, verified ${cfg.verifiedDays}d.`);
-  if (!rows.length) console.log("nothing to review.");
+  const old = oldDeadEnds(P);
+  if (!rows.length && !old.length) console.log("nothing to review.");
   for (const r of rows) console.log(`- [[${r.name}]]\n    ${r.reasons.join("\n    ")}`);
+  if (old.length) console.log(`Dead ends older than ${cfg.deadEndDays} days (check the reason still holds; delete the line in dead-ends.md if not):\n${old.map((d) => `- line ${d.line}, ${d.age} days: ${d.tried.slice(0, 100)}`).join("\n")}`);
   console.log("\nThis report changes nothing. Archiving is per page and needs the user's approval: hippo decay --apply <page>. The one exception: with lessons.autoArchive on, sleep archives lessons that no session confirmed (undo with --restore).");
 }
-module.exports = { report, run, archivePage, weakLessons, autoArchiveLessons };
+module.exports = { report, oldDeadEnds, run, archivePage, weakLessons, autoArchiveLessons };
 if (require.main === module) run(process.argv.slice(2));

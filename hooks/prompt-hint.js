@@ -19,7 +19,7 @@ function hint(P, input) {
   const sid = input.session_id || "";
   const lines = [];
   for (const l of L.triggeredLoops(P, prompt)) {
-    if (L.seenOnce(P, sid, "loop:" + l.text)) lines.push(`- Reminder the user left for this topic: ${L.redact(l.text).slice(0, 160)}`);
+    if (L.seenOnce(P, sid, "loop:" + l.text)) { lines.push(`- Reminder the user left for this topic: ${L.redact(l.text).slice(0, 160)}`); L.logAccess(P, "reminder", { at: "prompt" }); }
   }
   const dcfg = L.config(P).deadEnds;
   if (dcfg.enabled) {

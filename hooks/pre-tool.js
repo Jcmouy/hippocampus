@@ -31,7 +31,7 @@ function hints(P, input) {
   const sid = input.session_id || "";
   const lines = [];
   for (const l of L.triggeredLoops(P, subject)) {
-    if (L.seenOnce(P, sid, "loop:" + l.text)) lines.push(`- Reminder the user left for this ${isBash ? "command" : "file"}: ${L.redact(l.text).slice(0, 160)}`);
+    if (L.seenOnce(P, sid, "loop:" + l.text)) { lines.push(`- Reminder the user left for this ${isBash ? "command" : "file"}: ${L.redact(l.text).slice(0, 160)}`); L.logAccess(P, "reminder", { at: isBash ? "command" : "file" }); }
   }
   const dcfg = L.config(P).deadEnds;
   if (isBash && dcfg.enabled) {

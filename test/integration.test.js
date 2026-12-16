@@ -68,7 +68,7 @@ test("MCP server lists tools and answers a search", () => {
   const r = node([path.join(ROOT, "bin/hippo.js"), "mcp", "--vault", v], { input: msgs.map((m) => JSON.stringify(m)).join("\n") + "\n" });
   const out = r.stdout.trim().split("\n").map((l) => JSON.parse(l));
   assert.strictEqual(out.length, 4);
-  assert.strictEqual(out[1].result.tools.length, 5);
+  assert.strictEqual(out[1].result.tools.length, 6);
   assert.match(out[2].result.content[0].text, /how-this-vault-works/);
   assert.match(out[3].result.content[0].text, /Ingest a first source/);
 });

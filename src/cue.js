@@ -34,10 +34,15 @@ function build(P, cwd) {
 
   const eps = L.walk(P.episodes).filter((f) => f.endsWith(".md")).map((f) => ({ f, fm: L.fmOf(fs.readFileSync(f, "utf8")).fm }))
     .sort((a, b) => String(b.fm.date).localeCompare(String(a.fm.date)));
-  const mine = eps.find((e) => ncwd && (L.norm(e.fm.project) === ncwd || (Array.isArray(e.fm.projects) ? e.fm.projects : []).some((p) => L.norm(p) === ncwd)));
+  // "Here" also covers working in a subfolder of the folder a session ran in (repo/src after a session in repo),
+  // but never because both sit under the home folder.
+  const home = L.norm(require("os").homedir());
+  const same = (p) => { const n = L.norm(p); return !!n && (n === ncwd || (n !== home && n.includes("/") && ncwd.startsWith(n + "/"))); };
+  const mine = eps.find((e) => ncwd && ncwd.includes("/") && (same(e.fm.project) || (Array.isArray(e.fm.projects) ? e.fm.projects : []).some(same)));
   const last = mine || eps[0];
   if (last) {
-    lines.push(`Last ${mine ? "session here" : "session (any project)"}: ${last.fm.date} - ${L.stripInvisible(String(last.fm.title || "")).slice(0, 80)}: ${L.stripInvisible(String(last.fm.summary || "")).slice(0, 220)}`);
+    const summary = L.stripInvisible(String(last.fm.summary || "")).trim().slice(0, 220);
+    lines.push(`Last ${mine ? "session here" : "session (any project)"}: ${last.fm.date} - ${L.stripInvisible(String(last.fm.title || "")).slice(0, 80)}${summary ? ": " + summary : ""}`);
   }
 
   // Nothing sleep proposes becomes knowledge until the user reviews it, so a queue left too long gets a firmer nudge:

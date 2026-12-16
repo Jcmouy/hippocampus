@@ -1,5 +1,5 @@
 // Small, exact edits that the user's "accept" of a candidate carries out (candidates.js), each checked before anything
-// is recorded: update or close one open loop, add a trigger to one lesson, archive one lesson.
+// is recorded: update or close one open loop, add a trigger to one lesson, archive one lesson, add or remove one dead end.
 // Sleep only proposes these; nothing here runs without the user's accept.
 "use strict";
 const fs = require("fs");
@@ -98,6 +98,11 @@ function archiveLesson(P, body) {
 /** "" when accepting this candidate can be carried out (or needs no edit), otherwise why not. */
 function check(P, x, opts = {}) {
   if (x.kind === "dead-end") return field(x.body, "tried") && field(x.body, "why") ? "" : "candidate has no tried/why lines";
+  if (x.kind === "dead-end-remove") {
+    const line = field(x.body, "dead-end");
+    if (!line) return "candidate has no dead-end line";
+    return fs.existsSync(P.deadEnds) && fs.readFileSync(P.deadEnds, "utf8").split(/\r?\n/).some((l) => l.trim() === line) ? "" : "that dead end is no longer in dead-ends.md as written (removed or edited since)";
+  }
   if (x.kind === "loop-update") return checkLoop(P, x.body);
   if (x.kind === "lesson-trigger") return checkLesson(P, x.body, x.kind, opts.trigger);
   if (x.kind === "lesson-archive") return checkLesson(P, x.body, x.kind);
@@ -108,11 +113,12 @@ function apply(P, x, opts = {}) {
   if (x.kind === "dead-end") {
     return require("./deadends").add(P, field(x.body, "tried"), field(x.body, "why"), field(x.body, "project"), x.date) ? " Added to dead-ends.md." : " Already in dead-ends.md.";
   }
+  if (x.kind === "dead-end-remove") return require("./deadends").remove(P, field(x.body, "dead-end")) ? " Removed from dead-ends.md." : " It was no longer in dead-ends.md.";
   if (x.kind === "loop-update") return ` open-loops.md now has: ${applyLoop(P, x.body)}`;
   if (x.kind === "lesson-trigger") return ` [[${field(x.body, "lesson")}]] now shows before commands containing: ${addTrigger(P, x.body, opts.trigger)}`;
   if (x.kind === "lesson-archive") return ` [[${archiveLesson(P, x.body)}]] moved to wiki/archive/ (undo: hippo decay --restore ${field(x.body, "lesson")})`;
   return "";
 }
-const APPLIED_KINDS = ["known-error", "dead-end", "loop-update", "lesson-trigger", "lesson-archive"];
+const APPLIED_KINDS = ["known-error", "dead-end", "dead-end-remove", "loop-update", "lesson-trigger", "lesson-archive"];
 
 module.exports = { check, apply, applyLoop, addTrigger, archiveLesson, cleanTrigger, field, APPLIED_KINDS };

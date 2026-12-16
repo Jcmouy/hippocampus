@@ -35,6 +35,24 @@ function read(P) {
 
 /** Project name for a line: the repo or folder name, lowercase, without characters that would break the line. */
 const projectName = (p) => String(p || "").replace(/[\\/]+$/, "").split(/[\\/]/).pop().toLowerCase().replace(/[()|\r\n]/g, "").trim().slice(0, 40);
+/**
+ * The project a folder belongs to: the name of its git repository root when there is one (so a session in repo/src
+ * still counts as "repo"), otherwise the folder's own name.
+ */
+function projectOf(cwd) {
+  let d = String(cwd || "");
+  if (!d) return "";
+  if (!path.isAbsolute(d)) return projectName(d); // a path from another system or a bare name: no repo to look for
+  for (let i = 0; i < 30 && d; i++) {
+    // A home folder or drive root kept in git (dotfiles) is not a project: fall back to the folder's own name.
+    if (d === path.parse(d).root || L.norm(d) === L.norm(require("os").homedir())) break;
+    try { if (fs.existsSync(path.join(d, ".git"))) return projectName(d); } catch {}
+    const up = path.dirname(d);
+    if (up === d) break;
+    d = up;
+  }
+  return projectName(cwd);
+}
 const clean = (s, n) => L.redact(L.stripInvisible(L.stripPrivate(String(s || "")))).replace(/[\r\n|]+/g, " ").replace(/\s+/g, " ").trim().slice(0, n);
 
 /** Shared words over the shorter side (0 to 1); short texts count too, since a dead end is often a few words. */
@@ -47,6 +65,20 @@ function similarity(a, b) {
 function nearest(P, text) {
   return read(P).reduce((b, d) => { const s = similarity(text, d.tried); return s > b.score ? { score: s, item: d } : b; }, { score: 0, item: null });
 }
+
+/** Removes one listed line, given exactly as it stands. Returns false when it is no longer there. */
+function remove(P, line) {
+  if (!fs.existsSync(P.deadEnds)) return false;
+  const want = String(line || "").trim();
+  const lines = fs.readFileSync(P.deadEnds, "utf8").split(/\r?\n/);
+  const i = lines.findIndex((l) => l.trim() === want && LINE.test(l.trim()));
+  if (i < 0) return false;
+  lines.splice(i, 1);
+  fs.writeFileSync(P.deadEnds, lines.join("\n"));
+  return true;
+}
+/** The raw text of each listed line, by line number, for sleep's numbered list. */
+const rawLine = (P, n) => (fs.existsSync(P.deadEnds) ? (fs.readFileSync(P.deadEnds, "utf8").split(/\r?\n/)[n - 1] || "").trim() : "");
 
 /** Appends one line (creating the file with its header). Returns false when nearly the same dead end is listed. */
 function add(P, tried, why, project = "", date = L.today()) {
@@ -69,14 +101,20 @@ function match(P, text, { minWords, minCoverage } = L.config(P).deadEnds) {
   return read(P).filter((d) => !d.unsafe).map((d) => {
     const hit = d.sig.filter((w) => words.has(w)).length;
     return { ...d, hit, coverage: +(hit / d.sig.length).toFixed(2) };
-  }).filter((d) => d.hit >= minWords && d.coverage >= minCoverage).sort((a, b) => b.coverage - a.coverage || b.hit - a.hit);
+  }) // a two-word dead end ("Eventbrite API") matches when both words are there
+    .filter((d) => d.hit >= Math.min(minWords, d.sig.length) && d.coverage >= minCoverage).sort((a, b) => b.coverage - a.coverage || b.hit - a.hit);
 }
 
-/** The newest dead ends of one project (by folder name), for the session-start cue. */
+/** True when a dead end's project is this folder's project, or one of the folders it sits in. */
+function inProject(d, cwd) {
+  if (!d.project) return false;
+  const segs = String(cwd || "").split(/[\\/]+/).map((x) => projectName(x)).filter(Boolean);
+  return d.project === projectOf(cwd) || segs.includes(d.project);
+}
+/** The newest dead ends of one project (its repo or folder name), for the session-start cue. */
 function forProject(P, cwd, n = L.config(P).deadEnds.cue) {
-  const p = projectName(cwd);
-  if (!p || n <= 0) return [];
-  return read(P).filter((d) => !d.unsafe && d.project === p).sort((a, b) => b.date.localeCompare(a.date) || b.line - a.line).slice(0, n);
+  if (!cwd || n <= 0) return [];
+  return read(P).filter((d) => !d.unsafe && inProject(d, cwd)).sort((a, b) => b.date.localeCompare(a.date) || b.line - a.line).slice(0, n);
 }
 
 const show = (d) => `${L.redact(d.tried).slice(0, 140)} (why not: ${L.redact(d.why).slice(0, 140)}; ${d.date})`;
@@ -107,5 +145,5 @@ function run(argv) {
     process.exitCode = bad || risky.length ? 1 : 0;
   } else { console.error("usage: hippo deadends list | add <tried> --why <why> [--project <name>] | match <text> | check"); process.exit(2); }
 }
-module.exports = { read, add, match, nearest, similarity, forProject, projectName, show, run, HEADER };
+module.exports = { read, add, remove, rawLine, match, nearest, similarity, forProject, inProject, projectName, projectOf, show, run, HEADER };
 if (require.main === module) run(process.argv.slice(2));
