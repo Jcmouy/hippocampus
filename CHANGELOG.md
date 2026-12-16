@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.8.3
+From a review of 0.8.2: two fixes, three links between features and two automations.
+- **Reminders come back after `/compact` or `/clear`.** A lesson, dead end, known error or `@when` reminder was shown once per session and never again, even after compaction or `/clear` had removed it from Claude's context. Both now reset that session's list, as they already did for the read guard.
+- The auto-accept notes in the code and docs now say it can accept dead ends too (0.8.2 added that).
+- **A pasted error brings back its fix.** When your message holds an error that matches `known-errors.md` (pasted from a terminal or a log), the prompt hint adds the fix, once per session, as a failing command already did.
+- **Reading a file brings up its reminder.** An open loop with `@when:src/billing.js` now shows when Claude reads that file, not only when it edits it.
+- **`hippo metrics` counts known errors looked up by another assistant** through the MCP server, apart from those shown by the hooks.
+- **`hippo lint` names lines the hooks would skip**: a line in `known-errors.md`, `dead-ends.md` or `open-loops.md` that looks like an entry but is not in its form.
+- **The compaction summary keeps approaches tried and dropped**, with why, so a long session does not try them again after `/compact`.
+
 ## 0.8.2
 From a review of 0.8.1: four fixes, four links between features and three automations.
 - **The home folder is no project.** A dead end noted from your home folder or a drive root was tagged with your user name and showed at the start of every project. Now it gets no project, and a project only matches folders below your home folder.

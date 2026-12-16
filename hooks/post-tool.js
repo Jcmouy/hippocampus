@@ -6,10 +6,7 @@ const fs = require("fs");
 const L = require("../src/lib");
 const { readStdin } = require("./_io");
 
-// Words are matched in any case; an error code such as ENOENT only in capitals, so words like "else" or "every" don't count.
-const LOOKS_LIKE_ERROR = /\b(error|errno|exception|traceback|failed|failure|fatal|panic|denied|refused|not found|cannot|can't|unable|invalid)\b/i;
-const ERROR_CODE = /\bE[A-Z]{3,}\b/;
-const looksLikeError = (t) => LOOKS_LIKE_ERROR.test(t) || ERROR_CODE.test(t);
+const { looksLikeError } = require("../src/errors");
 
 /** All text in the tool's result, whatever its shape (string, {stdout, stderr}, nested), last 20k chars. */
 function textOf(v, out = []) {

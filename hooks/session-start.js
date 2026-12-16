@@ -19,7 +19,8 @@ try {
   }
   const v = ["--vault", P.vault];
   // After compaction or /clear, files read earlier are no longer in context: the read guard starts over.
-  if (input.source === "compact" || input.source === "clear") require("../src/readguard").reset(P, String(input.session_id || ""));
+  // The same goes for reminders already shown once (a lesson, a dead end, a known error's fix, a @when loop).
+  if (input.source === "compact" || input.source === "clear") { require("../src/readguard").reset(P, String(input.session_id || "")); L.forgetSeen(P, String(input.session_id || "")); }
   if (!input.source || input.source === "startup") {
     detached("sleep.js", ["--catchup", ...v]);
     let age = Infinity;

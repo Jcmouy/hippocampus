@@ -37,6 +37,12 @@ function read(P) {
 /** A line that holds a secret or instruction-like text is never shown to Claude (hippo lint and errors check report it). */
 const unsafe = (line) => L.suspicious(line) || L.SECRET_PATTERNS.some(([re]) => re.test(line));
 
+// Words are matched in any case; an error code such as ENOENT only in capitals, so words like "else" or "every" don't count.
+const LOOKS_LIKE_ERROR = /\b(error|errno|exception|traceback|failed|failure|fatal|panic|denied|refused|not found|cannot|can't|unable|invalid)\b/i;
+const ERROR_CODE = /\bE[A-Z]{3,}\b/;
+/** True when a text reads like an error message (the post-tool hook and the prompt hint only match known errors then). */
+const looksLikeError = (t) => LOOKS_LIKE_ERROR.test(t) || ERROR_CODE.test(t);
+
 /** Best known error whose signature words (in order-free coverage) appear in the text. */
 function match(P, text, minCoverage = L.config(P).knownErrors.minCoverage) {
   const words = new Set(signature(text));
@@ -90,5 +96,5 @@ function run(argv) {
     process.exitCode = bad || risky.length ? 1 : 0;
   } else { console.error("usage: hippo errors list | add <error> --fix <fix> | match <text|-> | check"); process.exit(2); }
 }
-module.exports = { signature, read, match, add, run, clean, HEADER };
+module.exports = { signature, read, match, add, run, clean, looksLikeError, LINE, HEADER };
 if (require.main === module) run(process.argv.slice(2));

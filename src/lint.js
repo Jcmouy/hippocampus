@@ -124,6 +124,15 @@ function lint(P) {
   for (const dir of [P.episodes, path.join(P.vault, "inbox"), path.join(P.vault, "memory")]) for (const f of L.walk(dir)) if (/\.(md|jsonl)$/i.test(f)) scan(f, fs.readFileSync(f, "utf8"));
   for (const f of [P.loops, P.knownErrors, P.deadEnds, path.join(P.vault, "inbox.md"), path.join(P.vault, "CLAUDE.md")]) if (fs.existsSync(f)) scan(f, fs.readFileSync(f, "utf8"));
 
+  // One-line files: a line that starts like an entry but is not in the form is silently ignored by the hooks, so say so.
+  const oneLine = [[P.knownErrors, /^- /, require("./errors").LINE, "- error: <error text> | fix: <what fixed it>"],
+    [P.deadEnds, /^- /, require("./deadends").LINE, "- YYYY-MM-DD (project) <what was tried> | why: <why not>"],
+    [P.loops, /^- ?\[/, /^- \[( |x|X)\] /, "- [ ] YYYY-MM-DD (project) text"]];
+  for (const [f, starts, ok, form] of oneLine) {
+    if (!fs.existsSync(f)) continue;
+    L.stripBom(fs.readFileSync(f, "utf8")).split(/\r?\n/).forEach((l, i) => { if (starts.test(l) && !ok.test(l)) warn(f, `line ${i + 1} is not in the form "${form}", so it is ignored`); });
+  }
+
   // Size alarm: a wiki that outgrows its sources is drifting into copies and repetition.
   const size = sizes(P);
   if (cfg.size.maxPageTokens) for (const p of size.pages) if (p.tokens > cfg.size.maxPageTokens) warn(p.f, `page is ~${p.tokens} tokens (limit ${cfg.size.maxPageTokens}): split it or move detail back to raw/`);

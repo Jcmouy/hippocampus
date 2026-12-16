@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // UserPromptSubmit hook: just-in-time recall, a few capped lines and never page bodies.
 //  - Always: open loops with "@when:<word>" whose word the prompt mentions (the user asked for these reminders),
-//    and a dead end (an approach tried before that did not hold) that the prompt closely matches.
+//    a dead end (an approach tried before that did not hold) that the prompt closely matches, and, when the prompt
+//    holds an error message (pasted from a terminal or a log), the fix for a known error it matches.
 //  - Opt-in (promptHint.enabled): wiki pages that strongly match the prompt, and the closest past session
 //    ("you solved something like this on <date>"), so Claude knows to open them.
 // Enable the opt-in part with { "promptHint": { "enabled": true } } in <vault>/.hippocampus.json, or hippo install --prompt-hint.
@@ -28,6 +29,15 @@ function hint(P, input) {
       if (!L.seenOnce(P, sid, "dead:" + d.line + ":" + d.tried)) continue;
       lines.push(`- Dead end from an earlier session: ${D.hint(d, input.cwd)}`);
       L.logAccess(P, "dead-end", { line: d.line, key: D.key(d) });
+    }
+  }
+  const kcfg = L.config(P).knownErrors;
+  if (kcfg.enabled && fs.existsSync(P.knownErrors)) {
+    const E = require("../src/errors");
+    const m = E.looksLikeError(prompt) ? E.match(P, prompt, kcfg.minCoverage) : null;
+    if (m && L.seenOnce(P, sid, "error:" + m.sig.join(" "))) {
+      lines.push(`- Known error from the user's memory: ${L.redact(m.error).slice(0, 160)} | fix that worked before: ${L.redact(m.fix).slice(0, 200)}`);
+      L.logAccess(P, "known-error", { line: m.line, at: "prompt" });
     }
   }
   if (cfg.enabled) {

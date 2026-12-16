@@ -390,6 +390,14 @@ function seenOnce(P, session, key) {
   writeAtomic(P.hookSeen, JSON.stringify(Object.fromEntries(keep)));
   return true;
 }
+/** Forgets which reminders a session was shown: after compaction or /clear they are no longer in Claude's context. */
+function forgetSeen(P, session) {
+  if (!session) return;
+  try {
+    const s = JSON.parse(fs.readFileSync(P.hookSeen, "utf8"));
+    if (s[session]) { delete s[session]; writeAtomic(P.hookSeen, JSON.stringify(s)); }
+  } catch {}
+}
 /** Hook output that adds context without blocking (PreToolUse, PostToolUse, PostToolUseFailure). */
 const hookContext = (event, text) => JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: text } });
 
@@ -397,5 +405,5 @@ module.exports = {
   tokenize, STOPWORDS, stripPrivate, stripBom, readStrength, writeStrength, reinforce, lessonEvent, lessonScore, markLesson,
   expandHome, vaultDir, paths, config, DEFAULTS, noteLanguage, redact, stripInvisible, suspicious, tokensEst, capTokens,
   SECRET_PATTERNS, INJECTION_RES, INVISIBLE_TEST, listTranscripts, readTranscript, parseFrontmatter, fmOf, walk,
-  readJsonl, appendJsonl, logAccess, openLoops, wikiPages, loopTriggers, loopText, triggerMatches, triggeredLoops, seenOnce, writeAtomic, lockSleep, unlockSleep, hookContext, words, jaccard, overlap, today, norm, eolOf, slug, flag, opt, positional,
+  readJsonl, appendJsonl, logAccess, openLoops, wikiPages, loopTriggers, loopText, triggerMatches, triggeredLoops, seenOnce, forgetSeen, writeAtomic, lockSleep, unlockSleep, hookContext, words, jaccard, overlap, today, norm, eolOf, slug, flag, opt, positional,
 };

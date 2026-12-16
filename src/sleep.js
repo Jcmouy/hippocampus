@@ -534,7 +534,7 @@ function run(argv) {
       try { log(t.session.slice(0, 8), JSON.stringify(processOne(t))); } catch (e) { log("sleep error:", t.session.slice(0, 8), e.message); }
     }
     if (!DRY) { try { const gone = require("./decay").autoArchiveLessons(P); if (gone.length) log("archived unconfirmed lessons:", gone.join(", ")); } catch (e) { log("lesson archive error:", e.message); } }
-    // Opt-in earned-trust auto-accept (review.autoAccept, off by default): a few new lessons and known errors at most.
+    // Opt-in earned-trust auto-accept (review.autoAccept, off by default): a few new lessons, known errors and dead ends at most.
     if (!DRY) { try { const ok = require("./autoaccept").run(P); if (ok.length) log("auto-accepted:", ok.map((x) => x.id).join(", ")); } catch (e) { log("auto-accept error:", e.message); } }
   } finally { if (!DRY) unlock(); }
 }

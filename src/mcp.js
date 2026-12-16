@@ -63,7 +63,7 @@ function call(P, name, a = {}) {
   if (name === "memory_known_errors") {
     const m = require("./errors").match(P, String(a.text || "").slice(-20000));
     if (!m) return "No known error matches.";
-    L.logAccess(P, "errors", { line: m.line, via: "mcp" });
+    L.logAccess(P, "known-error", { line: m.line, via: "mcp" });
     return `Known error (line ${m.line} of known-errors.md, ${Math.round(m.coverage * 100)}% of its words present): ${m.error}\nFix that worked before: ${m.fix}`;
   }
   if (name === "memory_dead_ends") {

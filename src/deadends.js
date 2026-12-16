@@ -164,5 +164,5 @@ function run(argv) {
     process.exitCode = bad || risky.length ? 1 : 0;
   } else { console.error("usage: hippo deadends list | add <tried> --why <why> [--project <name>] | match <text> | check"); process.exit(2); }
 }
-module.exports = { read, add, remove, removeTried, rawLine, hint, key, match, nearest, similarity, forProject, inProject, projectName, projectOf, show, run, HEADER };
+module.exports = { read, add, remove, removeTried, rawLine, hint, key, match, nearest, similarity, forProject, inProject, projectName, projectOf, show, run, LINE, HEADER };
 if (require.main === module) run(process.argv.slice(2));

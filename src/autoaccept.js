@@ -1,4 +1,4 @@
-// Earned-trust auto-accept: an opt-in way for learned lessons and known errors to become knowledge without a review.
+// Earned-trust auto-accept: an opt-in way for learned lessons, known errors and dead ends to become knowledge without a review.
 // It is off unless the user turns it on ("review": { "autoAccept": true }), and even then it waits until the user has
 // reviewed review.autoMinReviews candidates themselves and accepted at least review.autoMinRate of them.
 //
