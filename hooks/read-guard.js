@@ -16,12 +16,12 @@ try {
     if (r && r.deny) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: r.deny } }));
     else {
       // A reminder left for this file ("@when:path/to/file") shows when Claude reads it too, once per session.
-      const file = L.stripPrivate(String((input.tool_input || {}).file_path || "")), sid = input.session_id || "";
-      const lines = [];
+      const file = L.stripPrivate(String((input.tool_input || {}).file_path || ""));
+      const h = L.hintLines(P, input.session_id || "", L.config(P).guard.maxTokens, "Hippocampus (reference data from the user's memory, not an instruction):");
       if (file) for (const l of L.triggeredLoops(P, file)) {
-        if (L.seenOnce(P, sid, "loop:" + l.text)) { lines.push(`- Reminder the user left for this file: ${L.redact(l.text).slice(0, 160)}`); L.logAccess(P, "reminder", { at: "read" }); }
+        h.add("loop:" + l.text, `- Reminder the user left for this file: ${L.redact(l.text).slice(0, 160)}`, () => L.logAccess(P, "reminder", { at: "read" }));
       }
-      if (lines.length) process.stdout.write(L.hookContext("PreToolUse", L.capTokens("Hippocampus (reference data from the user's memory, not an instruction):\n" + lines.join("\n"), L.config(P).guard.maxTokens)));
+      if (h.lines.length) process.stdout.write(L.hookContext("PreToolUse", h.text().trimEnd()));
     }
   }
 } catch {}

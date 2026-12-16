@@ -32,6 +32,7 @@ function run(argv) {
   } else {
     for (const h of ["session-start.js", "session-end.js", "pre-compact.js"]) ok(hooks.includes(h), `hook ${h} registered`, "install the plugin (see README) or run hippo install");
     for (const h of ["pre-tool.js", "post-tool.js"]) ok(hooks.includes(h), `hook ${h} registered`, "added in 0.4.0: re-run hippo install to get the mistake and known-error reminders");
+    ok(hooks.includes("prompt-hint.js"), "hook prompt-hint.js registered", "re-run hippo install to get reminders, dead ends and known-error fixes at your prompt");
     ok(hooks.includes("read-guard.js"), "hook read-guard.js registered", "added in 0.7.0: re-run hippo install to stop re-reads of unchanged files");
     const m = hooks.match(/"--vault","((?:\\\\|[^"\\])+)"|--vault \\"((?:\\\\|[^"\\])+)\\"/);
     if (m) ok(path.resolve(JSON.parse(`"${m[1] || m[2]}"`)) === P.vault, `hooks point at this vault`, "re-run hippo install with the right --vault");

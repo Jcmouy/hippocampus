@@ -398,6 +398,28 @@ function forgetSeen(P, session) {
     if (s[session]) { delete s[session]; writeAtomic(P.hookSeen, JSON.stringify(s)); }
   } catch {}
 }
+/**
+ * Hint lines for one hook call under a token budget. A line is marked as shown for the session (and logged) only when
+ * it makes it into the output, so a hint left out for lack of room can still show later. Only the first line is ever
+ * shortened to fit; a later line that does not fit waits.
+ */
+function hintLines(P, session, maxTokens, header) {
+  const max = maxTokens * 4, lines = [];
+  let used = String(header).length + 1;
+  return {
+    lines,
+    add(key, line, onShown) {
+      const room = max - used - 1;
+      if (room < 60 || (lines.length && line.length > room)) return false;
+      if (key && !seenOnce(P, session, key)) return false;
+      const l = line.length > room ? line.slice(0, room - 3) + "..." : line;
+      lines.push(l); used += l.length + 1;
+      if (onShown) onShown();
+      return true;
+    },
+    text() { return lines.length ? `${header}\n${lines.join("\n")}\n` : ""; },
+  };
+}
 /** Hook output that adds context without blocking (PreToolUse, PostToolUse, PostToolUseFailure). */
 const hookContext = (event, text) => JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: text } });
 
@@ -405,5 +427,5 @@ module.exports = {
   tokenize, STOPWORDS, stripPrivate, stripBom, readStrength, writeStrength, reinforce, lessonEvent, lessonScore, markLesson,
   expandHome, vaultDir, paths, config, DEFAULTS, noteLanguage, redact, stripInvisible, suspicious, tokensEst, capTokens,
   SECRET_PATTERNS, INJECTION_RES, INVISIBLE_TEST, listTranscripts, readTranscript, parseFrontmatter, fmOf, walk,
-  readJsonl, appendJsonl, logAccess, openLoops, wikiPages, loopTriggers, loopText, triggerMatches, triggeredLoops, seenOnce, forgetSeen, writeAtomic, lockSleep, unlockSleep, hookContext, words, jaccard, overlap, today, norm, eolOf, slug, flag, opt, positional,
+  readJsonl, appendJsonl, logAccess, openLoops, wikiPages, loopTriggers, loopText, triggerMatches, triggeredLoops, seenOnce, forgetSeen, hintLines, writeAtomic, lockSleep, unlockSleep, hookContext, words, jaccard, overlap, today, norm, eolOf, slug, flag, opt, positional,
 };

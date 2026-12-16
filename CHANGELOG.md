@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.4
+From a review of 0.8.3: two fixes, one check and one link between features.
+- **A hint cut for lack of room is not lost.** The hints at a prompt, before a command and on a read have a small token budget. A hint that did not fit was still marked as shown, so it never came back in that session: a known error's fix pasted into a prompt next to a reminder and a dead end was cut and then skipped after the failing command too. Now a hint counts as shown only when it is in the output, and at a prompt the known error's fix comes first.
+- **A rejected known error is not proposed again**, as was already the case for lessons, loops and dead ends.
+- `hippo doctor` checks that the prompt hook is registered on a manual install.
+- **Other assistants find more.** The MCP `memory_find` lists matching dead ends, open loops and known errors after the pages, like `hippo find`.
+
 ## 0.8.3
 From a review of 0.8.2: two fixes, three links between features and two automations.
 - **Reminders come back after `/compact` or `/clear`.** A lesson, dead end, known error or `@when` reminder was shown once per session and never again, even after compaction or `/clear` had removed it from Claude's context. Both now reset that session's list, as they already did for the read guard.

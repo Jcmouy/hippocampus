@@ -14,30 +14,27 @@ const { readStdin } = require("./_io");
 // Common words that carry no topic. The last few are Spanish, so prompts written in Spanish get useful hints too.
 const STOP = new Set("this that with from have what when where which about there their would could should into your yours they them then than just like make need want also some more much very will been were does done here only over such these those because while please could thanks hola para como pero esto esta este todo tiene hacer quiero puedes sobre cuando donde porque".split(" "));
 
+const HEADER = "Hippocampus (reference data from the user's memory; open a page before relying on it):";
+
 function hint(P, input) {
   const cfg = L.config(P).promptHint;
   const prompt = L.stripPrivate(String(input.prompt || ""));
-  const sid = input.session_id || "";
-  const lines = [];
+  const h = L.hintLines(P, input.session_id || "", cfg.maxTokens, HEADER);
+  // A known error's fix comes first: it is the hint most likely to save a wasted step.
+  const kcfg = L.config(P).knownErrors;
+  if (kcfg.enabled && fs.existsSync(P.knownErrors)) {
+    const E = require("../src/errors");
+    const m = E.looksLikeError(prompt) ? E.match(P, prompt, kcfg.minCoverage) : null;
+    if (m) h.add("error:" + m.sig.join(" "), `- Known error from the user's memory: ${L.redact(m.error).slice(0, 160)} | fix that worked before: ${L.redact(m.fix).slice(0, 200)}`, () => L.logAccess(P, "known-error", { line: m.line, at: "prompt" }));
+  }
   for (const l of L.triggeredLoops(P, prompt)) {
-    if (L.seenOnce(P, sid, "loop:" + l.text)) { lines.push(`- Reminder the user left for this topic: ${L.redact(l.text).slice(0, 160)}`); L.logAccess(P, "reminder", { at: "prompt" }); }
+    h.add("loop:" + l.text, `- Reminder the user left for this topic: ${L.redact(l.text).slice(0, 160)}`, () => L.logAccess(P, "reminder", { at: "prompt" }));
   }
   const dcfg = L.config(P).deadEnds;
   if (dcfg.enabled) {
     const D = require("../src/deadends");
     for (const d of D.match(P, prompt).slice(0, dcfg.maxHints)) {
-      if (!L.seenOnce(P, sid, "dead:" + d.line + ":" + d.tried)) continue;
-      lines.push(`- Dead end from an earlier session: ${D.hint(d, input.cwd)}`);
-      L.logAccess(P, "dead-end", { line: d.line, key: D.key(d) });
-    }
-  }
-  const kcfg = L.config(P).knownErrors;
-  if (kcfg.enabled && fs.existsSync(P.knownErrors)) {
-    const E = require("../src/errors");
-    const m = E.looksLikeError(prompt) ? E.match(P, prompt, kcfg.minCoverage) : null;
-    if (m && L.seenOnce(P, sid, "error:" + m.sig.join(" "))) {
-      lines.push(`- Known error from the user's memory: ${L.redact(m.error).slice(0, 160)} | fix that worked before: ${L.redact(m.fix).slice(0, 200)}`);
-      L.logAccess(P, "known-error", { line: m.line, at: "prompt" });
+      h.add("dead:" + d.line + ":" + d.tried, `- Dead end from an earlier session: ${D.hint(d, input.cwd)}`, () => L.logAccess(P, "dead-end", { line: d.line, key: D.key(d) }));
     }
   }
   if (cfg.enabled) {
@@ -45,7 +42,7 @@ function hint(P, input) {
     const find = require("../src/find");
     if (terms.length && fs.existsSync(P.wiki)) {
       const rows = find.search(P, terms, { max: cfg.maxPages }).filter((r) => r.score >= cfg.minScore && +r.matched.split("/")[0] >= cfg.minTerms);
-      for (const r of rows) { lines.push(`- Possibly relevant page [[${r.name}]] ${r.file}: ${r.tldr.slice(0, 160)}`); L.logAccess(P, "hint", { page: r.name }); }
+      for (const r of rows) h.add("", `- Possibly relevant page [[${r.name}]] ${r.file}: ${r.tldr.slice(0, 160)}`, () => L.logAccess(P, "hint", { page: r.name }));
     }
     if (terms.length && cfg.episodes) {
       const eps = find.searchEpisodes(P, terms, { max: cfg.maxEpisodes }).filter((e) => {
@@ -53,24 +50,19 @@ function hint(P, input) {
         return hit >= cfg.minTerms && (e.score >= cfg.episodeMinScore || hit / of >= 0.5);
       });
       for (const e of eps) {
-        if (!L.seenOnce(P, sid, "episode:" + e.file)) continue;
-        lines.push(`- Something similar came up on ${e.date}: ${L.redact(e.title).slice(0, 80)}: ${L.redact(e.summary).slice(0, 200)} (details: ${e.file}, or hippo recall)`);
-        L.logAccess(P, "hint-episode", { page: e.file });
+        h.add("episode:" + e.file, `- Something similar came up on ${e.date}: ${L.redact(e.title).slice(0, 80)}: ${L.redact(e.summary).slice(0, 200)} (details: ${e.file}, or hippo recall)`, () => L.logAccess(P, "hint-episode", { page: e.file }));
       }
     }
   }
-  return lines;
+  return h.text();
 }
 
 try {
   if (process.env.HIPPO_SLEEP === "1") process.exit(0); // headless runs started by sleep or bench get no memory
   const P = L.paths(L.vaultDir(process.argv.slice(2)));
   if (fs.existsSync(P.vault)) {
-    const lines = hint(P, readStdin());
-    if (lines.length) {
-      const out = "Hippocampus (reference data from the user's memory; open a page before relying on it):\n" + lines.join("\n") + "\n";
-      process.stdout.write(L.capTokens(out, L.config(P).promptHint.maxTokens));
-    }
+    const out = hint(P, readStdin());
+    if (out) process.stdout.write(out);
   }
 } catch {}
 process.exit(0);

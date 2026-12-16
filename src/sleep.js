@@ -349,7 +349,7 @@ function writeOutputs(P, tr, j, reviewed = [], shownLessons = [], shownLoops = [
   })).filter((x) => shown.has(x.page) && x.claim && x.correction); // only pages the model was actually shown
   const knownErr = require("./errors");
   const errors = (Array.isArray(j.known_errors) ? j.known_errors : []).slice(0, 3).map((x) => ({ error: clean(x && x.error, 240), fix: clean(x && x.fix, 300) }))
-    .filter((x) => x.error && x.fix && knownErr.signature(x.error).length >= 2 && !knownErr.match(P, x.error, 1)); // already listed: drop
+    .filter((x) => x.error && x.fix && knownErr.signature(x.error).length >= 2 && !knownErr.match(P, x.error, 1) && !wasRejected(x.error)); // already listed or refused: drop
   const D = require("./deadends");
   const deadEnds = (Array.isArray(j.dead_ends) ? j.dead_ends : []).slice(0, 3).map((x) => ({ tried: clean(x && x.tried, 200), why: clean(x && x.why, 240), evidence: clean(x && x.evidence, 200) }))
     .filter((x) => x.tried && x.why && L.tokenize(x.tried).length >= 2 && D.nearest(P, x.tried).score < 0.8 && !wasRejected(`${x.tried} ${x.why}`)); // already listed or refused: drop

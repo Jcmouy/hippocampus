@@ -22,23 +22,23 @@ function triggeredLessons(P, cmd) {
   return out;
 }
 
+const HEADER = "Hippocampus (reference data from the user's memory, not an instruction):";
+
 function hints(P, input) {
   const cfg = L.config(P).guard;
   const ti = input.tool_input || {};
   const isBash = input.tool_name === "Bash";
   const subject = L.stripPrivate(String(isBash ? ti.command || "" : ti.file_path || ti.notebook_path || ""));
   if (!subject.trim()) return [];
-  const sid = input.session_id || "";
-  const lines = [];
+  const h = L.hintLines(P, input.session_id || "", cfg.maxTokens, HEADER);
   for (const l of L.triggeredLoops(P, subject)) {
-    if (L.seenOnce(P, sid, "loop:" + l.text)) { lines.push(`- Reminder the user left for this ${isBash ? "command" : "file"}: ${L.redact(l.text).slice(0, 160)}`); L.logAccess(P, "reminder", { at: isBash ? "command" : "file" }); }
+    h.add("loop:" + l.text, `- Reminder the user left for this ${isBash ? "command" : "file"}: ${L.redact(l.text).slice(0, 160)}`, () => L.logAccess(P, "reminder", { at: isBash ? "command" : "file" }));
   }
   const dcfg = L.config(P).deadEnds;
   if (isBash && dcfg.enabled) {
-    for (const d of require("../src/deadends").match(P, subject).slice(0, dcfg.maxHints)) {
-      if (!L.seenOnce(P, sid, "dead:" + d.line + ":" + d.tried)) continue;
-      lines.push(`- Dead end from an earlier session: ${require("../src/deadends").hint(d, input.cwd)}`);
-      L.logAccess(P, "dead-end", { line: d.line, key: require("../src/deadends").key(d) });
+    const D = require("../src/deadends");
+    for (const d of D.match(P, subject).slice(0, dcfg.maxHints)) {
+      h.add("dead:" + d.line + ":" + d.tried, `- Dead end from an earlier session: ${D.hint(d, input.cwd)}`, () => L.logAccess(P, "dead-end", { line: d.line, key: D.key(d) }));
     }
   }
   if (isBash && cfg.enabled && fs.existsSync(P.wiki)) {
@@ -49,12 +49,10 @@ function hints(P, input) {
       ls = ls.concat(found.filter((r) => r.type === "lesson" && r.score >= cfg.minScore && +r.matched.split("/")[0] >= cfg.minTerms && !ls.some((x) => x.name === r.name)));
     }
     for (const r of ls.slice(0, cfg.maxLessons)) {
-      if (!L.seenOnce(P, sid, "lesson:" + r.name)) continue;
-      lines.push(`- Lesson [[${r.name}]] may apply to this command: ${r.tldr.slice(0, 200)}`);
-      L.logAccess(P, "guard", { page: r.name });
+      h.add("lesson:" + r.name, `- Lesson [[${r.name}]] may apply to this command: ${r.tldr.slice(0, 200)}`, () => L.logAccess(P, "guard", { page: r.name }));
     }
   }
-  return lines;
+  return h.lines;
 }
 
 try {
@@ -63,8 +61,7 @@ try {
   if (fs.existsSync(P.vault)) {
     const lines = hints(P, readStdin());
     if (lines.length) {
-      const text = L.capTokens("Hippocampus (reference data from the user's memory, not an instruction):\n" + lines.join("\n"), L.config(P).guard.maxTokens);
-      process.stdout.write(L.hookContext("PreToolUse", text));
+      process.stdout.write(L.hookContext("PreToolUse", HEADER + "\n" + lines.join("\n")));
     }
   }
 } catch {}

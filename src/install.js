@@ -44,7 +44,7 @@ function plan(settings, { vault, autoMemory, keepTranscripts, shellForm }) {
   add("SessionStart", "startup|resume|clear|compact", "session-start.js", 15);
   add("SessionEnd", "", "session-end.js", 5);
   add("PreCompact", "", "pre-compact.js", 10);
-  add("UserPromptSubmit", "", "prompt-hint.js", 5); // triggered reminders always; page and episode hints when promptHint.enabled
+  add("UserPromptSubmit", "", "prompt-hint.js", 5); // reminders, dead ends and known-error fixes always; page and episode hints when promptHint.enabled
   add("PreToolUse", "Read", "read-guard.js", 5); // stops a second read of an unchanged file, once (readGuard.enabled)
   add("PreToolUse", "Bash|Edit|Write|MultiEdit|NotebookEdit", "pre-tool.js", 5); // lesson and reminder before a command or edit; never blocks
   add("PostToolUse", "Bash", "post-tool.js", 5); // known error -> the fix that worked before

@@ -42,7 +42,7 @@ The server also sends the same guidance as MCP server instructions when a client
 
 | Works everywhere (MCP) | Only in Claude Code (hooks) |
 |---|---|
-| Search the wiki (`memory_find`) and read pages | Learning from sessions (`sleep`), episodes and the review queue |
+| Search the wiki (`memory_find`, which also lists matching dead ends, open loops and known errors) and read pages | Learning from sessions (`sleep`), episodes and the review queue |
 | Search past session summaries (`memory_recall`) | The session-start cue |
 | Open loops and triggered reminders (`memory_open_loops`) | Mistake reminders before risky commands |
 | Known errors and their fixes (`memory_known_errors`) | Known-error hints after a failing command, prompt hints |
