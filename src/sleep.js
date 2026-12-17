@@ -291,6 +291,15 @@ function loopSim(a, b) {
   return n / Math.min(A.size, B.size);
 }
 const nearLoop = (x, lines) => lines.some((l) => loopSim(x, l) >= 0.8);
+/** How much of a new fix the old one already says: its words found in the old fix, over its own words. Unlike loopSim,
+ * a long new fix that repeats the old one's words to say it no longer works still counts as new. */
+function fixCovered(old, neu) {
+  const A = loopWords(old), B = loopWords(neu);
+  if (!B.size) return 1;
+  let n = 0;
+  for (const w of B) if (A.has(w)) n++;
+  return n / B.size;
+}
 function nearest(text, items, key) {
   let best = { score: 0, item: null };
   for (const it of items) {
@@ -374,8 +383,24 @@ function writeOutputs(P, tr, j, reviewed = [], shownLessons = [], shownLoops = [
     page: clean(x && x.page, 80), claim: clean(x && x.claim, 250), correction: clean(x && x.correction, 250), evidence: clean(x && x.evidence, 200),
   })).filter((x) => shown.has(x.page) && x.claim && x.correction); // only pages the model was actually shown
   const knownErr = require("./errors");
-  const errors = (Array.isArray(j.known_errors) ? j.known_errors : []).slice(0, 3).map((x) => ({ error: clean(x && x.error, 240), fix: clean(x && x.fix, 300) }))
-    .filter((x) => x.error && x.fix && knownErr.signature(x.error).length >= 2 && !knownErr.match(P, x.error, 1) && !wasRejected(x.error) && !isPending("known-error", x.error)); // already listed, refused or queued: drop
+  const proposedErr = (Array.isArray(j.known_errors) ? j.known_errors : []).slice(0, 3).map((x) => ({ error: clean(x && x.error, 240), fix: clean(x && x.fix, 300) }))
+    .filter((x) => x.error && x.fix && knownErr.signature(x.error).length >= 2);
+  const errors = proposedErr.filter((x) => !knownErr.match(P, x.error, 1) && !wasRejected(x.error) && !isPending("known-error", x.error)); // already listed, refused or queued: drop
+  // An error already listed that the session fixed another way: propose replacing its fix, since otherwise the old fix
+  // keeps being shown (and decay never lists it, because it is in use). Not when the fix is the same, an update for
+  // that error is already waiting, or the user refused this fix before.
+  const refusedFix = require("./candidates").all(P).filter((x) => x.kind === "known-error-update" && x.decision && x.decision.decision === "rejected")
+    .map((x) => ({ error: (x.body.match(/^error: (.+)$/m) || [])[1] || "", fix: (x.body.match(/^fix: (.+)$/m) || [])[1] || "" }));
+  const waitingFix = require("./candidates").all(P).filter((x) => x.kind === "known-error-update" && !x.decision && !x.id.startsWith(sid8)).map((x) => (x.body.match(/^error: (.+)$/m) || [])[1] || "");
+  const sameError = (a, b) => knownErr.signature(a).join(" ") === knownErr.signature(b).join(" ");
+  const errorUpdates = [];
+  for (const x of proposedErr) {
+    const k = knownErr.match(P, x.error, 1);
+    if (!k || k.unsafe || fixCovered(k.fix, x.fix) >= 0.6 || errorUpdates.some((u) => u.line === k.line)) continue;
+    if (waitingFix.some((e) => sameError(e, k.error))) continue;
+    if (refusedFix.some((r) => sameError(r.error, k.error) && fixCovered(r.fix, x.fix) >= 0.6)) continue;
+    errorUpdates.push({ line: k.line, error: k.error, oldFix: k.fix, fix: x.fix });
+  }
   const D = require("./deadends");
   const deadEnds = (Array.isArray(j.dead_ends) ? j.dead_ends : []).slice(0, 3).map((x) => ({ tried: clean(x && x.tried, 200), why: clean(x && x.why, 240), evidence: clean(x && x.evidence, 200) }))
     .filter((x) => x.tried && x.why && L.tokenize(x.tried).length >= 2 && D.nearest(P, x.tried).score < 0.8 && !wasRejected(`${x.tried} ${x.why}`) && !isPending("dead-end", `${x.tried} ${x.why}`)); // already listed, refused or queued: drop
@@ -387,7 +412,7 @@ function writeOutputs(P, tr, j, reviewed = [], shownLessons = [], shownLoops = [
     if (d && d.line && !deadUpdates.some((u) => u.line === d.line)) deadUpdates.push({ ...d, evidence: clean(x && x.evidence, 200) });
   }
   const flagged = [title, summary, ...deadEnds.flatMap((x) => [x.tried, x.why, x.evidence]), ...deadUpdates.map((x) => x.evidence), ...lessons.map((l) => l.text), ...confirmed.values(), ...loops, ...proposals.flatMap((x) => [x.tldr, ...x.outline]),
-    ...corrections.flatMap((x) => [x.claim, x.correction]), ...errors.flatMap((x) => [x.error, x.fix]), ...loopUpdates.flatMap((x) => [x.now, x.evidence]),
+    ...corrections.flatMap((x) => [x.claim, x.correction]), ...errors.flatMap((x) => [x.error, x.fix]), ...errorUpdates.map((x) => x.fix), ...loopUpdates.flatMap((x) => [x.now, x.evidence]),
     ...[...broken.values()].flatMap((b) => [b.evidence, b.command]), ...wrong.values()].some(L.suspicious);
 
   fs.mkdirSync(P.episodes, { recursive: true });
@@ -423,7 +448,7 @@ ${list([...confirmed].map(([n, ev]) => `[[${n}]]: ${ev}`))}
 ${list(proposals.map((x) => `${x.title} (${x.type}): ${x.tldr}`))}
 
 ## Known-error candidates
-${list(errors.map((x) => `${x.error} -> ${x.fix}`))}
+${list([...errors.map((x) => `${x.error} -> ${x.fix}`), ...errorUpdates.map((x) => `${x.error} -> new fix: ${x.fix} (was: ${x.oldFix})`)])}
 
 ## Loop updates
 ${list(loopUpdates.map((x) => `${x.done ? "done" : "now: " + x.now} <- ${L.loopText(x.line).slice(0, 120)}`))}
@@ -456,7 +481,7 @@ ${flagged ? "\n> WARNING: instruction-like or invisible text was detected in thi
     const e = L.lessonEvent(P, n, "wrong", when);
     if (pageOf(n) && L.lessonScore(e) <= 0 && !e.archiveProposed) { lessonProps.push({ kind: "lesson-archive", name: n, evidence: ev, e }); L.markLesson(P, n, "archiveProposed"); }
   }
-  if (newLessons.length || loops.length || proposals.length || corrections.length || errors.length || deadEnds.length || deadUpdates.length || loopUpdates.length || lessonProps.length) {
+  if (newLessons.length || loops.length || proposals.length || corrections.length || errors.length || errorUpdates.length || deadEnds.length || deadUpdates.length || loopUpdates.length || lessonProps.length) {
     fs.mkdirSync(P.auto, { recursive: true });
     candFile = path.join(P.auto, `${date}-${sid8}.md`);
     let n = 0;
@@ -465,6 +490,7 @@ ${flagged ? "\n> WARNING: instruction-like or invisible text was detected in thi
       ...newLessons.map((l) => `### ${sid8}-C${++n} [lesson/${l.kind}] ${l.title}\n${l.text}\nevidence: ${l.evidence}\n${dupNote(l.dup)}`),
       ...loops.map((x) => `### ${sid8}-C${++n} [open-loop] ${x.slice(0, 80)}\n${x}\n${project ? `project: ${project}\n` : ""}evidence: end-of-session follow-up\naccepting adds this loop to open-loops.md\n`),
       ...errors.map((x) => `### ${sid8}-C${++n} [known-error] ${x.error.slice(0, 80)}\nerror: ${x.error}\nfix: ${x.fix}\nevidence: error and fix seen in the session; accepting adds this line to known-errors.md\n`),
+      ...errorUpdates.map((x) => `### ${sid8}-C${++n} [known-error-update] ${x.error.slice(0, 50)} -> ${x.fix.slice(0, 60)}\nerror: ${x.error}\nfix: ${x.fix}\nold fix: ${x.oldFix}\nevidence: the session fixed this listed error another way; accepting replaces the fix on line ${x.line} of known-errors.md (the error is kept)\n`),
       ...deadEnds.map((x) => `### ${sid8}-C${++n} [dead-end] ${x.tried.slice(0, 80)}\ntried: ${x.tried}\nwhy: ${x.why}\n${project ? `project: ${project}\n` : ""}evidence: ${x.evidence || "seen in the session"}\naccepting adds this line to dead-ends.md\n`),
       ...deadUpdates.map((x) => `### ${sid8}-C${++n} [dead-end-remove] no longer holds: ${x.tried.slice(0, 70)}\ndead-end: ${x.line}\nevidence: ${x.evidence || "seen in the session"}\naccepting removes this line from dead-ends.md\n`),
       ...corrections.map((x) => `### ${sid8}-C${++n} [correction] [[${x.page}]] may be out of date\npage says: ${x.claim}\nsession showed: ${x.correction}\nevidence: ${x.evidence}\nverify against the current state before editing the page; if both can be true, add a ## Contradictions note instead\n`),
@@ -476,7 +502,7 @@ ${flagged ? "\n> WARNING: instruction-like or invisible text was detected in thi
     ];
     fs.writeFileSync(candFile, `---\nstatus: candidate\nsession: ${tr.session}\ncreated: ${L.today()}\nepisode: ${path.basename(epFile)}\n${flagged ? "flagged: true\n" : ""}---\n# Candidates from session ${sid8} (${date})\nAuto-generated and UNREVIEWED. Not loaded anywhere. Review with: hippo candidates list\n\n${blocks.join("\n")}`);
   }
-  return { epFile, candFile, lessons: newLessons.length, confirmed: confirmed.size, broken: broken.size, wrong: wrong.size, loops: loops.length, loopUpdates: loopUpdates.length, deadEndUpdates: deadUpdates.length, lessonProposals: lessonProps.length, proposals: proposals.length, corrections: corrections.length, errors: errors.length, deadEnds: deadEnds.length, reviewed: reviewed.length, flagged };
+  return { epFile, candFile, lessons: newLessons.length, confirmed: confirmed.size, broken: broken.size, wrong: wrong.size, loops: loops.length, loopUpdates: loopUpdates.length, deadEndUpdates: deadUpdates.length, lessonProposals: lessonProps.length, proposals: proposals.length, corrections: corrections.length, errors: errors.length, errorUpdates: errorUpdates.length, deadEnds: deadEnds.length, reviewed: reviewed.length, flagged };
 }
 
 function run(argv) {

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.7
+From a review of 0.8.6: one fix and one improvement.
+- **A new fix for a known error is not lost.** When a session fixed an error that is already in `known-errors.md` another way, sleep dropped the new fix without a word. It now queues a `[known-error-update]` with the old and the new fix; accepting it replaces the fix on that line (the error is kept, and its `added:` date is refreshed). It is never auto-accepted, a refused fix is not proposed again, only one waits in the queue per error, and `hippo candidates tidy` marks it covered once the error is gone from the file.
+- **The cue shows the newest open loops first.** At session start it listed the five oldest loops, so a long list showed the same ones every time. Loops whose trigger matches the project, then loops tagged with the project, still come first; within each group the newest now comes first.
+
 ## 0.8.6
 From a review of 0.8.5: one fix and one link between features.
 - **A task that comes back can be proposed again.** Sleep now treats only loops done in the last 30 days as known, so a recurring task (renewing a certificate) is no longer dropped forever once done. A note after the done date (`done 2026-12-07 (merged)`) is ignored when comparing.

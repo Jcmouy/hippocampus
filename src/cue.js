@@ -16,10 +16,12 @@ function build(P, cwd) {
   const all = L.openLoops(P);
   const here = (l) => L.loopTriggers(l).some((t) => L.triggerMatches(t, cwd || "") || (base && L.triggerMatches(t, base)) || (proj && L.triggerMatches(t, proj)));
   const waiting = all.filter((l) => L.loopTriggers(l).length && !here(l)).length;
-  const loops = all.filter((l) => !L.loopTriggers(l).length || here(l)).map((l) => ({ l, hit: here(l) }));
+  const loops = all.filter((l) => !L.loopTriggers(l).length || here(l)).map((l, i) => ({ l, hit: here(l), i }));
   const tagOf = (l) => ((l.match(/^\d{4}-\d{2}-\d{2} \(([^)]*)\)/) || [])[1] || "").toLowerCase();
   const rel = (x) => (x.hit ? 0 : (proj && tagOf(x.l) === proj) || (base && x.l.toLowerCase().includes(base)) ? 1 : 2);
-  loops.sort((a, b) => rel(a) - rel(b));
+  // Same relevance: newest first, so the cue does not show the same oldest loops in every session.
+  const dateOf = (l) => (l.match(/^(\d{4}-\d{2}-\d{2})/) || [])[1] || "";
+  loops.sort((a, b) => rel(a) - rel(b) || dateOf(b.l).localeCompare(dateOf(a.l)) || b.i - a.i);
   if (loops.length) {
     lines.push(`Open loops (${loops.length}):`);
     for (const x of loops.slice(0, cfg.cue.loops)) lines.push(`  - ${L.stripInvisible(L.redact(L.loopText(x.l))).slice(0, 140)}`);

@@ -130,6 +130,12 @@ function check(P, x, opts = {}) {
     if (!line) return "candidate has no dead-end line";
     return fs.existsSync(P.deadEnds) && fs.readFileSync(P.deadEnds, "utf8").split(/\r?\n/).some((l) => l.trim() === line) ? "" : "that dead end is no longer in dead-ends.md as written (removed or edited since)";
   }
+  if (x.kind === "known-error-update") {
+    const e = field(x.body, "error");
+    if (!e || !field(x.body, "fix")) return "candidate has no error/fix lines";
+    const sig = require("./errors").signature(e).join(" ");
+    return require("./errors").read(P).some((k) => k.sig.join(" ") === sig) ? "" : "that known error is no longer in known-errors.md (removed or edited since)";
+  }
   if (x.kind === "loop-update") return checkLoop(P, x.body);
   if (x.kind === "open-loop") return checkNewLoop(P, x);
   if (x.kind === "lesson-trigger") return checkLesson(P, x.body, x.kind, opts.trigger);
@@ -142,12 +148,13 @@ function apply(P, x, opts = {}) {
     return require("./deadends").add(P, field(x.body, "tried"), field(x.body, "why"), field(x.body, "project"), x.date) ? " Added to dead-ends.md." : " Already in dead-ends.md.";
   }
   if (x.kind === "dead-end-remove") return require("./deadends").remove(P, field(x.body, "dead-end")) ? " Removed from dead-ends.md." : " It was no longer in dead-ends.md.";
+  if (x.kind === "known-error-update") return require("./errors").setFix(P, field(x.body, "error"), field(x.body, "fix")) ? " Its fix in known-errors.md is replaced." : " That error was no longer in known-errors.md.";
   if (x.kind === "loop-update") return ` open-loops.md now has: ${applyLoop(P, x.body)}`;
   if (x.kind === "open-loop") return addLoop(P, x);
   if (x.kind === "lesson-trigger") return ` [[${field(x.body, "lesson")}]] now shows before commands containing: ${addTrigger(P, x.body, opts.trigger)}`;
   if (x.kind === "lesson-archive") return ` [[${archiveLesson(P, x.body)}]] moved to wiki/archive/ (undo: hippo decay --restore ${field(x.body, "lesson")})`;
   return "";
 }
-const APPLIED_KINDS = ["known-error", "open-loop", "dead-end", "dead-end-remove", "loop-update", "lesson-trigger", "lesson-archive"];
+const APPLIED_KINDS = ["known-error", "known-error-update", "open-loop", "dead-end", "dead-end-remove", "loop-update", "lesson-trigger", "lesson-archive"];
 
 module.exports = { check, apply, applyLoop, newLoopLine, addTrigger, archiveLesson, cleanTrigger, field, APPLIED_KINDS };

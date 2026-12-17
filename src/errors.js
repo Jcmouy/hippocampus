@@ -74,6 +74,23 @@ function add(P, error, fix) {
   return true;
 }
 
+/** Replaces the fix of the listed line for this error (same signature) and refreshes its date. False if it is gone. */
+function setFix(P, error, fix) {
+  const f = clean(fix, 300);
+  if (!f || !fs.existsSync(P.knownErrors)) return false;
+  const sig = signature(error).join(" ");
+  const t = fs.readFileSync(P.knownErrors, "utf8"), eol = L.eolOf(t);
+  let done = false;
+  const out = t.split(/\r?\n/).map((l) => {
+    const m = !done && l.match(LINE);
+    if (!m || signature(m[1]).join(" ") !== sig) return l;
+    done = true;
+    return `- error: ${m[1]} | fix: ${f} | added: ${L.today()}`;
+  });
+  if (done) L.writeAtomic(P.knownErrors, out.join(eol));
+  return done;
+}
+
 function run(argv) {
   const P = L.paths(L.vaultDir(argv));
   const [cmd = "list", ...words] = L.positional(argv, ["--fix"]);
@@ -100,5 +117,5 @@ function run(argv) {
     process.exitCode = bad || risky.length ? 1 : 0;
   } else { console.error("usage: hippo errors list | add <error> --fix <fix> | match <text|-> | check"); process.exit(2); }
 }
-module.exports = { signature, read, match, add, key, run, clean, looksLikeError, LINE, HEADER };
+module.exports = { signature, read, match, add, setFix, key, run, clean, looksLikeError, LINE, HEADER };
 if (require.main === module) run(process.argv.slice(2));
