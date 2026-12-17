@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.3
+From a review of 0.10.2.
+- **The stale-page note through MCP too.** `memory_read_page` now starts with the same note as the read hook when code the page names changed after it.
+- **Edited files stay in their project.** A page that names a project is reviewed by sleep only for files edited in that project, so a common path such as `src/index.js` edited elsewhere does not pull it in.
+- **Metrics count the notes.** `hippo metrics` shows how many stale-page notes were shown.
+
 ## 0.10.2
 Pages that describe code now find out when the code moves on, during the session and not only in `hippo decay`.
 - **A note when you open a stale page.** When Claude opens a wiki page that names a code file which changed after the page's last update (or is gone), the read hook adds a short note, once per session: check the code before relying on the page, and offer to update it.
