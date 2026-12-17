@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.4
+From a review of 0.10.3.
+- **The vault's own name is not a project.** A page that mentions the vault's folder name (say "brain") no longer stops `decay`, the stale-page note and sleep from checking the code it names in your other repos.
+- **No stale-page note on archived pages.** Opening a page in `wiki/archive/` adds nothing.
+
 ## 0.10.3
 From a review of 0.10.2.
 - **The stale-page note through MCP too.** `memory_read_page` now starts with the same note as the read hook when code the page names changed after it.
