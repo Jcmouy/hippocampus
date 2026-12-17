@@ -90,7 +90,8 @@ function lineHits(P, terms) {
   // shorter one has 4 letters or more.
   const near = (a, b) => a === b || (Math.min(a.length, b.length) >= 4 && (a.startsWith(b) || b.startsWith(a)));
   const hits = (text) => { const w = [...new Set(L.tokenize(text))]; return q.filter((t) => w.some((x) => near(x, t))).length; };
-  const pick = (rows, text) => rows.filter((r) => !r.unsafe).map((r) => ({ r, n: hits(text(r)) })).filter((x) => x.n >= need).sort((a, b) => b.n - a.n).slice(0, 3).map((x) => x.r);
+  // A tie goes to the line added last (the files are appended to), so the newest of equally good matches is listed.
+  const pick = (rows, text) => rows.filter((r) => !r.unsafe).map((r, i) => ({ r, i, n: hits(text(r)) })).filter((x) => x.n >= need).sort((a, b) => b.n - a.n || b.i - a.i).slice(0, 3).map((x) => x.r);
   const loops = L.openLoops(P).map((l) => ({ text: L.stripInvisible(l), unsafe: L.suspicious(l) }));
   return { dead: pick(require("./deadends").read(P), (d) => `${d.project} ${d.tried} ${d.why}`), errors: pick(require("./errors").read(P), (e) => `${e.error} ${e.fix}`), loops: pick(loops, (l) => l.text) };
 }

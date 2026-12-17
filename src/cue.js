@@ -5,23 +5,31 @@ const fs = require("fs");
 const path = require("path");
 const L = require("./lib");
 
+/**
+ * Open loops in the order to show them for a context (a project folder, file or command): those whose @when trigger
+ * matches it, then those tagged with its project, then the rest; newest first within each group, so a long list does
+ * not show the same oldest loops every time. Used by the session-start cue and by other assistants (MCP).
+ */
+function rankLoops(lines, ctx) {
+  const base = path.basename(ctx || "").toLowerCase();
+  const proj = require("./deadends").projectOf(ctx); // the repo, so repo/src still finds the loops tagged "(repo)"
+  const here = (l) => L.loopTriggers(l).some((t) => L.triggerMatches(t, ctx || "") || (base && L.triggerMatches(t, base)) || (proj && L.triggerMatches(t, proj)));
+  const tagOf = (l) => ((l.match(/^\d{4}-\d{2}-\d{2} \(([^)]*)\)/) || [])[1] || "").toLowerCase();
+  const dateOf = (l) => (l.match(/^(\d{4}-\d{2}-\d{2})/) || [])[1] || "";
+  const rows = lines.map((l, i) => ({ l, i, triggers: L.loopTriggers(l).length > 0, hit: here(l) }));
+  const rel = (x) => (x.hit ? 0 : (proj && tagOf(x.l) === proj) || (base && x.l.toLowerCase().includes(base)) ? 1 : 2);
+  return rows.sort((a, b) => rel(a) - rel(b) || dateOf(b.l).localeCompare(dateOf(a.l)) || b.i - a.i);
+}
+
 function build(P, cwd) {
   const cfg = L.config(P);
   const ncwd = L.norm(cwd);
-  const base = path.basename(cwd || "").toLowerCase();
-  const proj = require("./deadends").projectOf(cwd); // the repo, so repo/src still finds the loops tagged "(repo)"
   const lines = [];
 
   // A loop with "@when:<word or path>" waits for its trigger: here, the project folder; later, a prompt, command or file.
-  const all = L.openLoops(P);
-  const here = (l) => L.loopTriggers(l).some((t) => L.triggerMatches(t, cwd || "") || (base && L.triggerMatches(t, base)) || (proj && L.triggerMatches(t, proj)));
-  const waiting = all.filter((l) => L.loopTriggers(l).length && !here(l)).length;
-  const loops = all.filter((l) => !L.loopTriggers(l).length || here(l)).map((l, i) => ({ l, hit: here(l), i }));
-  const tagOf = (l) => ((l.match(/^\d{4}-\d{2}-\d{2} \(([^)]*)\)/) || [])[1] || "").toLowerCase();
-  const rel = (x) => (x.hit ? 0 : (proj && tagOf(x.l) === proj) || (base && x.l.toLowerCase().includes(base)) ? 1 : 2);
-  // Same relevance: newest first, so the cue does not show the same oldest loops in every session.
-  const dateOf = (l) => (l.match(/^(\d{4}-\d{2}-\d{2})/) || [])[1] || "";
-  loops.sort((a, b) => rel(a) - rel(b) || dateOf(b.l).localeCompare(dateOf(a.l)) || b.i - a.i);
+  const ranked = rankLoops(L.openLoops(P), cwd);
+  const waiting = ranked.filter((x) => x.triggers && !x.hit).length;
+  const loops = ranked.filter((x) => !x.triggers || x.hit);
   if (loops.length) {
     lines.push(`Open loops (${loops.length}):`);
     for (const x of loops.slice(0, cfg.cue.loops)) lines.push(`  - ${L.stripInvisible(L.redact(L.loopText(x.l))).slice(0, 140)}`);
@@ -83,5 +91,5 @@ function run(argv) {
   const P = L.paths(L.vaultDir(argv));
   process.stdout.write(build(P, L.opt(argv, "--cwd", process.cwd())));
 }
-module.exports = { build, run };
+module.exports = { build, rankLoops, run };
 if (require.main === module) run(process.argv.slice(2));

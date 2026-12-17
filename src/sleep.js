@@ -126,8 +126,8 @@ function relatedLoops(P, tr, n) {
     const proj = (t.match(/^\d{4}-\d{2}-\d{2} \(([^)]*)\)/) || [])[1] || "";
     let score = projects.some((b) => proj && (proj === b || b.includes(proj) || proj.includes(b) || L.overlap(proj.replace(/-/g, " "), b.replace(/-/g, " ")) > 0)) ? 3 : 0;
     for (const w of new Set(L.tokenize(line))) if (terms.has(w)) score++;
-    return { line, score };
-  }).filter((x) => x.score >= 2).sort((a, b) => b.score - a.score).slice(0, n);
+    return { line, score, date: (line.match(/^(\d{4}-\d{2}-\d{2})/) || [])[1] || "" };
+  }).filter((x) => x.score >= 2).sort((a, b) => b.score - a.score || b.date.localeCompare(a.date)).slice(0, n); // a tie: the newest
   return scored.map((x, i) => ({ id: `L${i + 1}`, line: x.line }));
 }
 /**

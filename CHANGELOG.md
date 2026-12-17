@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.8
+From a review of 0.8.7: two improvements to how open loops are listed.
+- **Other assistants get a shorter, better-ordered list.** The MCP `memory_open_loops` returned every open loop, oldest first, and put first only the ones whose trigger matched the context. It now uses the same order as the session-start cue (trigger matches, then loops tagged with the project, then newest first) and lists 15 at most, with a count of the rest; `limit: 0` lists them all. On a list of 47 loops that is less than half the text.
+- **A tie goes to the newest loop.** When loops match equally well, the related loops sleep shows the model and the loops, dead ends and known errors `hippo find` lists now prefer the newest instead of the oldest.
+
 ## 0.8.7
 From a review of 0.8.6: one fix and one improvement.
 - **A new fix for a known error is not lost.** When a session fixed an error that is already in `known-errors.md` another way, sleep dropped the new fix without a word. It now queues a `[known-error-update]` with the old and the new fix; accepting it replaces the fix on that line (the error is kept, and its `added:` date is refreshed). It is never auto-accepted, a refused fix is not proposed again, only one waits in the queue per error, and `hippo candidates tidy` marks it covered once the error is gone from the file.

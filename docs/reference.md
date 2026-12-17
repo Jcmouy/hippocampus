@@ -111,7 +111,7 @@ hippo connect codex          # or cursor, vscode, gemini, claude-desktop, claude
 ```
 `connect` prints the exact MCP setup for that client (the command, or the config block and where it goes) with your vault's path filled in, plus a short block for the client's instructions file (`AGENTS.md`, `GEMINI.md`...) so the memory is used without asking. It writes nothing. The server also sends those instructions itself to clients that read them. There, the memory can be searched and read; learning from sessions, the session-start cue and the reminders need Claude Code's hooks. Details: [docs/other-assistants.md](other-assistants.md).
 
-The MCP server is **read-only**: `memory_find`, `memory_read_page`, `memory_recall`, `memory_open_loops` (pass `context`, such as a project folder or command, to see which triggered reminders apply) `memory_known_errors` (pass an error message to get the fix that worked before) and `memory_dead_ends` (pass what you plan to try, or a project folder as `context`, to see what was already tried and dropped).
+The MCP server is **read-only**: `memory_find`, `memory_read_page`, `memory_recall`, `memory_open_loops` (pass `context`, such as a project folder or command, to see which triggered reminders apply; lists the loops in the same order as the cue, 15 at most unless `limit` says otherwise, 0 for all) `memory_known_errors` (pass an error message to get the fix that worked before) and `memory_dead_ends` (pass what you plan to try, or a project folder as `context`, to see what was already tried and dropped).
 
 ## Commands
 | Command | What it does |
