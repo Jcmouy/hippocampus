@@ -14,7 +14,7 @@ function staleNote(P, input, file, h) {
     const path = require("path");
     const abs = path.resolve(input.cwd || process.cwd(), L.expandHome(file));
     const rel = path.relative(P.wiki, abs);
-    if (!rel || rel.startsWith("..") || path.isAbsolute(rel) || !abs.endsWith(".md")) return;
+    if (!rel || rel.startsWith("..") || path.isAbsolute(rel) || !abs.endsWith(".md") || /^archive[\\/]/.test(rel)) return; // archived pages are not relied on
     const name = path.basename(abs, ".md");
     if (/^(index|log)$/.test(name) && path.dirname(abs) === P.wiki) return;
     const line = require("../src/decay").staleLine(P, abs);

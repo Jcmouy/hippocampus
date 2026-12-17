@@ -121,7 +121,8 @@ function editedPages(P, tr, cfg) {
   if (!(tr.edited || []).length || L.config(P).decay.watchFiles === false) return [];
   const ends = tr.edited.map((f) => "/" + String(f).replace(/\\/g, "/").toLowerCase());
   const { namedFiles, knownRepos } = require("./decay");
-  const repos = knownRepos(P, { maxEpisodes: 500 }).map((r) => path.basename(r).toLowerCase());
+  // The vault's own folder name shows up on many of its pages without meaning that project, so it never counts as named.
+  const repos = knownRepos(P, { maxEpisodes: 500 }).filter((r) => L.norm(r) !== L.norm(P.vault)).map((r) => path.basename(r).toLowerCase());
   const out = [];
   for (const f of L.wikiPages(P)) {
     let fm, body;

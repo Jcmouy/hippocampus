@@ -130,7 +130,9 @@ function changedFiles(P, opts = {}) {
     const files = namedFiles(body);
     if (!files.length) continue;
     const text = `${path.basename(f, ".md")} ${fm.title || ""} ${[].concat(fm.tags || []).join(" ")} ${body}`.toLowerCase();
-    const named = repos.filter((r) => path.basename(r).length >= 3 && text.includes(path.basename(r).toLowerCase()));
+    // The vault's own folder name (say "brain") shows up on many of its pages without meaning that project, so only
+    // the other repos count as named.
+    const named = repos.filter((r) => L.norm(r) !== L.norm(P.vault) && path.basename(r).length >= 3 && text.includes(path.basename(r).toLowerCase()));
     for (const rel of files) {
       const have = repos.filter((r) => { try { return fs.existsSync(path.join(r, rel)); } catch { return false; } });
       let repo = "", gone = false;
