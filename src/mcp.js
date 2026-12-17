@@ -31,7 +31,7 @@ function call(P, name, a = {}) {
   const q = String(a.query || "").toLowerCase().split(/\s+/).filter(Boolean);
   if (name === "memory_find") {
     const rows = require("./find").search(P, q, { max: Math.max(1, Math.min(Math.floor(+a.max) || 8, 20)) });
-    for (const r of rows.slice(0, 3)) L.logAccess(P, "find", { page: r.name, q: q.join(" "), via: "mcp" });
+    require("./find").logSearch(P, rows, { q: q.join(" "), via: "mcp" });
     // Like hippo find: matching dead ends, open loops and known errors follow the pages.
     const more = q.length ? require("./find").lineHits(P, q) : { dead: [], errors: [], loops: [], notes: [] };
     for (const d of more.dead) L.logAccess(P, "dead-end", { line: d.line, key: require("./deadends").key(d), via: "mcp" });
@@ -48,7 +48,7 @@ function call(P, name, a = {}) {
     const f = L.wikiPages(P).find((x) => path.basename(x, ".md") === n);
     if (!n) return "Give the page name, as memory_find returns it (for example how-this-vault-works).";
     if (!f) return `No page named ${n}.`;
-    L.logAccess(P, "find", { page: n, via: "mcp" });
+    L.logAccess(P, "read", { page: n, via: "mcp" }); // an opened page, as the read hook logs it (procedure use, metrics)
     // Same note as the read hook: code the page names changed after the page was last updated.
     const stale = require("./decay").staleLine(P, f);
     if (stale) L.logAccess(P, "stale-page", { page: n, via: "mcp" });

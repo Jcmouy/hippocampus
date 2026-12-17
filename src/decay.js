@@ -100,7 +100,8 @@ function git(repo, args, timeout = 5000) {
  * Pages that name a code file which changed after the page was last updated, or which is gone from its repo (deleted
  * or moved), so the page may describe code that is no longer there. The repo is the one known repo that has the file,
  * or, for a file gone from all of them, the one repo the page names whose history had it; when the page names repos
- * and none of them has the file, or more than one could be meant, the file is skipped rather than guessed.
+ * and none of them has the file, or more than one could be meant, the file is skipped rather than guessed. Lessons are
+ * left out: the file a lesson names is where its mistake was seen, and sessions confirm or break lessons instead.
  * Reported by hippo decay, and for one page by the read hook when Claude opens it (pages, with a short git timeout and
  * a few checks, so the hook stays fast); decay.watchFiles: false turns both off.
  * @param {any} P
@@ -116,15 +117,20 @@ function changedFiles(P, opts = {}) {
   if (!repos.length) return [];
   const out = [];
   const cache = new Map();
+  // "YYYY-MM-DD seconds": the day of the last commit that touched the path, and its exact time for same-day ties.
   const lastChange = (repo, rel) => {
     const k = `${repo}\n${rel}`;
-    if (!cache.has(k)) cache.set(k, cache.size < maxChecks ? git(repo, ["log", "-1", "--format=%cs", "--", rel], timeoutMs) : "");
+    if (!cache.has(k)) cache.set(k, cache.size < maxChecks ? git(repo, ["log", "-1", "--format=%cs %ct", "--", rel], timeoutMs) : "");
     return cache.get(k);
   };
+  const secondsOf = (s) => Number(String(s).split(" ")[1]) || 0;
   for (const f of list) {
     let text0;
     try { text0 = fs.readFileSync(f, "utf8"); } catch { continue; }
     const { fm, body } = L.fmOf(text0);
+    // A lesson names the file where its mistake was seen as evidence, not as code it describes; lessons are checked by
+    // the sessions that apply or break them (sleep), so a later change to that file does not make one out of date.
+    if (fm.type === "lesson") continue;
     const updated = String(fm.updated || fm.created || "");
     if (!/^\d{4}-\d{2}-\d{2}/.test(updated)) continue;
     const files = namedFiles(body);
@@ -145,9 +151,11 @@ function changedFiles(P, opts = {}) {
         if (had.length !== 1) continue; // never in a known repo (an example path), or more than one could be meant
         repo = had[0]; gone = true;
       }
-      const date = lastChange(repo, rel);
+      const last = lastChange(repo, rel), date = last.split(" ")[0], day = updated.slice(0, 10);
       // A file removed before the page was last updated is one the page already knew was gone (a record of a removal).
-      if (date && (gone ? date >= updated.slice(0, 10) : date > updated.slice(0, 10))) out.push({ name: path.basename(f, ".md"), file: rel, repo: path.basename(repo), date, gone, updated: updated.slice(0, 10) });
+      // Removed the same day: the page knew when its own last commit in the vault came with the removal or after it.
+      if (gone && date === day && secondsOf(last) && secondsOf(lastChange(P.vault, path.relative(P.vault, f).replace(/\\/g, "/"))) >= secondsOf(last)) continue;
+      if (date && (gone ? date >= day : date > day)) out.push({ name: path.basename(f, ".md"), file: rel, repo: path.basename(repo), date, gone, updated: day });
     }
   }
   return out;

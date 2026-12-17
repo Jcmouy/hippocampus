@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.5
+From a review of 0.10.4.
+- **No false "gone" note after a cleanup.** A code file removed in the same commit that updated the page naming it (or before that commit, the same day) no longer makes `decay` and the stale-page note call the page out of date. The tie is settled by the commit times in the vault's git history.
+- **Lessons are left out of the code check.** The file a lesson names is where its mistake was seen, so a later change to it does not flag the lesson; sessions confirm or break lessons instead, as before.
+- **Pages opened by other assistants count as reads.** `memory_read_page` is logged as a read, like the read hook, so it counts in `hippo metrics` and toward a procedure that is worth a skill.
+- **Searches counted once.** `hippo metrics` counts each `hippo find` or `memory_find` search once (it counted up to three per search before), including searches that found nothing.
+- **Docs.** The Windows path example in `docs/reference.md` shows single backslashes.
+
 ## 0.10.4
 From a review of 0.10.3.
 - **The vault's own name is not a project.** A page that mentions the vault's folder name (say "brain") no longer stops `decay`, the stale-page note and sleep from checking the code it names in your other repos.
