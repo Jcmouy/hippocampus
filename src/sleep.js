@@ -180,8 +180,8 @@ const heldRule = (held) => {
   return hs.length ? `\nThe user's review record: they keep few proposals of these kinds, so give at most 1 of each, and only when the user's own words in the transcript state it or ask for it (otherwise an empty array): ${hs.map((h) => `${KEY_OF[h.kind]} (kept ${Math.round(h.rate * 100)}% of ${h.n})`).join(", ")}.` : "";
 };
 /**
- * Where a proposal came from: "user" when one of the user's own messages says most of it (at least 3 shared words and
- * 60% of the shorter text), "outside" when the session read outside content (web, another MCP server, a network
+ * Where a proposal came from: "user" when one of the user's own messages says most of it (at least 3 of its words and
+ * 60% of them; a short "ok, check the migration" does not back a long proposal), "outside" when the session read outside content (web, another MCP server, a network
  * command) and the user's words do not back it, else "session" (worked out during the session).
  * @param {{turns: Array<{role: string, text: string}>, outside?: string[]}} tr
  * @param {string[]} texts the proposal's own text and its evidence
@@ -195,7 +195,7 @@ function originOf(tr, texts) {
       if (B.size < 3) continue;
       let n = 0;
       for (const w of A) if (B.has(w)) n++;
-      if (n >= 3 && n / Math.min(A.size, B.size) >= 0.6) return "user";
+      if (n >= 3 && n / A.size >= 0.6) return "user";
     }
   }
   return (tr.outside || []).length ? "outside" : "session";
@@ -582,7 +582,8 @@ function run(argv) {
     const failed = (state().failed || {})[tr.session];
     if (prev && !FORCE) {
       if (t.size <= 2 * (prev.size || 1)) return { skipped: "already consolidated" };
-      if (L.readJsonl(P.decisions).some((d) => String(d.id).startsWith(tr.session.slice(0, 8) + "-"))) return { skipped: "candidates already reviewed" };
+      // Expired or restored candidates were never reviewed, so they do not stop a grown session from being consolidated again.
+      if (L.readJsonl(P.decisions).some((d) => String(d.id).startsWith(tr.session.slice(0, 8) + "-") && d.decision !== "expired" && d.decision !== "restored")) return { skipped: "candidates already reviewed" };
     }
     if (failed && !FORCE && failed.attempts >= MAX_ATTEMPTS && t.size <= 2 * (failed.size || 1)) return { skipped: `gave up after ${failed.attempts} failed tries (retry with --force)` };
     const userTurns = tr.turns.filter((x) => x.role === "U").length;
@@ -649,5 +650,5 @@ function run(argv) {
     if (!DRY) { try { const ok = require("./autoaccept").run(P); if (ok.length) log("auto-accepted:", ok.map((x) => x.id).join(", ")); } catch (e) { log("auto-accept error:", e.message); } }
   } finally { if (!DRY) unlock(); }
 }
-module.exports = { run, writeOutputs, buildInput, inputStats, detectRepos, PROMPT, languageRule, relatedPages, relatedLessons, relatedLoops, relatedRejected, repoDocs, runModel, claudeBin, spawnClaude, winQuote, npmTarget };
+module.exports = { run, writeOutputs, originOf, buildInput, inputStats, detectRepos, PROMPT, languageRule, relatedPages, relatedLessons, relatedLoops, relatedRejected, repoDocs, runModel, claudeBin, spawnClaude, winQuote, npmTarget };
 if (require.main === module) run(process.argv.slice(2));

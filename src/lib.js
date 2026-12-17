@@ -181,7 +181,6 @@ function listTranscripts(P = paths()) {
   }
   return out.sort((a, b) => b.mtime - a.mtime);
 }
-/** Reads only user prompts and assistant prose (never tool inputs/outputs, which carry most secrets and untrusted data). */
 /**
  * Whether a tool call brought outside content into the session, and which kind (never its input or output): web pages
  * and searches, another MCP server, or a shell command that fetches from the network. Hippocampus's own tools are not
@@ -196,6 +195,8 @@ function outsideTool(b) {
   if ((n === "Bash" || n === "PowerShell") && /(^|[\s;&|(])(curl|wget|Invoke-WebRequest|Invoke-RestMethod|iwr|irm|gh api|git clone)\b/i.test(cmd)) return `${n} (network)`;
   return "";
 }
+/** Reads only user prompts and assistant prose (never tool inputs/outputs, which carry most secrets and untrusted data);
+ * of tool calls it keeps only the kind of outside content they brought in (outsideTool). */
 function readTranscript(file) {
   /** @type {{session: string, cwd: string, title: string, start: string, end: string, turns: Array<{role: string, ts: string, text: string}>, outside: string[]}} */
   const meta = { session: path.basename(file, ".jsonl"), cwd: "", title: "", start: "", end: "", turns: [], outside: [] };

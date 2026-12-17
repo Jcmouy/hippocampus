@@ -131,7 +131,8 @@ function changedFiles(P, { maxChecks = 300 } = {}) {
         repo = had[0]; gone = true;
       }
       const date = lastChange(repo, rel);
-      if (date && (gone || date > updated.slice(0, 10))) out.push({ name: path.basename(f, ".md"), file: rel, repo: path.basename(repo), date, gone, updated: updated.slice(0, 10) });
+      // A file removed before the page was last updated is one the page already knew was gone (a record of a removal).
+      if (date && (gone ? date >= updated.slice(0, 10) : date > updated.slice(0, 10))) out.push({ name: path.basename(f, ".md"), file: rel, repo: path.basename(repo), date, gone, updated: updated.slice(0, 10) });
     }
   }
   return out;

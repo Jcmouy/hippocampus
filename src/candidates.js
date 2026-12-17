@@ -91,7 +91,11 @@ function heldBack(P, rec = record(P)) {
 function expire(P, { dryRun = false, now = Date.now() } = {}) {
   const days = learnLimits(L.config(P).review).expireDays;
   if (!days) return [];
-  const old = all(P).filter((x) => !x.decision && x.date && (now - Date.parse(x.date)) / 864e5 > days);
+  // A candidate brought back with undo starts a new wait from that day, so the next sleep run does not expire it again.
+  const restored = new Map();
+  for (const d of L.readJsonl(P.decisions)) if (d.decision === "restored" && d.ts) restored.set(d.id, Date.parse(d.ts));
+  const since = (x) => Math.max(Date.parse(x.date), restored.get(x.id) || 0);
+  const old = all(P).filter((x) => !x.decision && x.date && (now - since(x)) / 864e5 > days);
   if (!dryRun) for (const x of old) L.appendJsonl(P.decisions, { id: x.id, decision: "expired", ts: new Date(now).toISOString(), note: `unreviewed for more than ${days} days`, kind: x.kind });
   return old;
 }

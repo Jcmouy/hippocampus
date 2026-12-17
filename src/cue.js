@@ -63,9 +63,13 @@ function build(P, cwd) {
   if (pend.length) {
     const age = C.oldest(pend);
     const nudge = cfg.review.nudgeDays > 0 && age !== null && age >= cfg.review.nudgeDays;
+    // Candidates left unreviewed for review.expireDays leave the queue at the next sleep, so say so a few days ahead.
+    const exp = C.learnLimits(cfg.review).expireDays;
+    const soon = exp > 0 ? pend.filter((x) => x.date && (Date.now() - Date.parse(x.date)) / 864e5 >= exp - 3).length : 0;
+    const warn = soon ? `; ${soon} of them leave the queue unreviewed within 3 days (review.expireDays ${exp})` : "";
     lines.push(nudge
-      ? `Candidates awaiting the user's review: ${pend.length}, the oldest from ${age} days ago. Nothing becomes knowledge until it is reviewed: once this session, at a natural pause, offer a quick review ("/brain inbox", about 2 minutes: hippo candidates tidy groups the likely duplicates, you propose a verdict for each, the user answers once)`
-      : `Candidates awaiting the user's review: ${pend.length} (the user can say "/brain inbox")`);
+      ? `Candidates awaiting the user's review: ${pend.length}, the oldest from ${age} days ago${warn}. Nothing becomes knowledge until it is reviewed: once this session, at a natural pause, offer a quick review ("/brain inbox", about 2 minutes: hippo candidates tidy groups the likely duplicates, you propose a verdict for each, the user answers once)`
+      : `Candidates awaiting the user's review: ${pend.length}${warn} (the user can say "/brain inbox")`);
   }
   // The user's own notes in inbox.md are triaged in the same review, so they do not sit there unread. A note the user
   // chose to keep is not counted again: only notes added since the last review are.
