@@ -49,7 +49,10 @@ function call(P, name, a = {}) {
     if (!n) return "Give the page name, as memory_find returns it (for example how-this-vault-works).";
     if (!f) return `No page named ${n}.`;
     L.logAccess(P, "find", { page: n, via: "mcp" });
-    return L.stripInvisible(L.stripPrivate(fs.readFileSync(f, "utf8")));
+    // Same note as the read hook: code the page names changed after the page was last updated.
+    const stale = require("./decay").staleLine(P, f);
+    if (stale) L.logAccess(P, "stale-page", { page: n, via: "mcp" });
+    return (stale ? `Note: ${stale}\n\n` : "") + L.stripInvisible(L.stripPrivate(fs.readFileSync(f, "utf8")));
   }
   if (name === "memory_recall") {
     const eps = require("./recall").episodes(P, q, 6);

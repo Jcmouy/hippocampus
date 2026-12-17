@@ -151,6 +151,18 @@ function changedFiles(P, opts = {}) {
   return out;
 }
 
+/**
+ * One line for a page someone is about to rely on, when code it names changed after its last update (or is gone), or "".
+ * Kept cheap for hooks and the MCP server: a few short git calls and the newest 200 episodes.
+ */
+function staleLine(P, file) {
+  try {
+    const hits = changedFiles(P, { pages: [file], maxChecks: 5, timeoutMs: 700, maxEpisodes: 200 });
+    if (!hits.length) return "";
+    const what = hits.slice(0, 2).map((c) => (c.gone ? `${c.file} (no longer in ${c.repo})` : `${c.file} (changed in ${c.repo} on ${c.date})`)).join(", ");
+    return `[[${hits[0].name}]] was last updated ${hits[0].updated}, but the code it names moved on since: ${what}${hits.length > 2 ? ` (+${hits.length - 2})` : ""}. Check the code before relying on the page, and offer to update it.`;
+  } catch { return ""; }
+}
 /** Moves one page to wiki/archive/, updates the index and logs why. Reversible with --restore. */
 function archivePage(P, f, name, why) {
   const idx = path.join(P.wiki, "index.md");
@@ -255,5 +267,5 @@ function run(argv) {
   if (oldErr.length) console.log(`Known errors older than ${cfg.knownErrorDays} days and not brought up in that time (check the fix still works; delete the line in known-errors.md if not):\n${oldErr.map((k) => `- line ${k.line}, ${k.age} days: ${k.error.slice(0, 100)}`).join("\n")}`);
   console.log("\nThis report changes nothing. Archiving is per page and needs the user's approval: hippo decay --apply <page>. The one exception: with lessons.autoArchive on, sleep archives lessons that no session confirmed (undo with --restore).");
 }
-module.exports = { report, oldDeadEnds, oldKnownErrors, changedFiles, namedFiles, knownRepos, run, archivePage, weakLessons, autoArchiveLessons };
+module.exports = { report, oldDeadEnds, oldKnownErrors, changedFiles, namedFiles, staleLine, knownRepos, run, archivePage, weakLessons, autoArchiveLessons };
 if (require.main === module) run(process.argv.slice(2));

@@ -54,7 +54,7 @@ function collect(P) {
   const total = costs.reduce((a, b) => a + b, 0);
   m.sleep = { sessionsConsolidated: costs.length, totalUsd: +total.toFixed(4), avgUsd: costs.length ? +(total / costs.length).toFixed(4) : 0 };
   const acc = L.readJsonl(P.access);
-  m.retrieval = { recallCalls: acc.filter((a) => a.tool === "recall").length, recallWithHits: acc.filter((a) => a.tool === "recall" && a.hits > 0).length, findCalls: acc.filter((a) => a.tool === "find").length, pageReads: acc.filter((a) => a.tool === "read").length, promptHints: acc.filter((a) => a.tool === "hint").length };
+  m.retrieval = { recallCalls: acc.filter((a) => a.tool === "recall").length, recallWithHits: acc.filter((a) => a.tool === "recall" && a.hits > 0).length, findCalls: acc.filter((a) => a.tool === "find").length, pageReads: acc.filter((a) => a.tool === "read").length, promptHints: acc.filter((a) => a.tool === "hint").length, stalePageNotes: acc.filter((a) => a.tool === "stale-page").length };
   m.cueTokensApprox = L.tokensEst(require("./cue").build(P, P.vault));
   const idx = path.join(P.wiki, "index.md");
   m.indexTokensApprox = fs.existsSync(idx) ? L.tokensEst(fs.readFileSync(idx, "utf8")) : 0;
@@ -89,7 +89,7 @@ function run(argv) {
   const kinds = Object.entries(m.candidates.byKind || {});
   if (kinds.length || m.candidates.expired) console.log(`  by kind: ${kinds.map(([k, v]) => `${k} ${Math.round(v.rate * 100)}% of ${v.accepted + v.rejected}`).join(", ") || "none yet"}${m.candidates.heldBack.length ? ` | held back (you keep few, so sleep proposes at most 1 per session, backed by your words): ${m.candidates.heldBack.join(", ")}` : ""}${m.candidates.expired ? ` | expired unreviewed: ${m.candidates.expired}` : ""}`);
   console.log(`Sleep: ${m.sleep.sessionsConsolidated} sessions consolidated, $${m.sleep.totalUsd} total ($${m.sleep.avgUsd} avg)`);
-  console.log(`Retrieval: recall ${m.retrieval.recallCalls} (${m.retrieval.recallWithHits} with hits), find ${m.retrieval.findCalls}, wiki pages opened ${m.retrieval.pageReads}, prompt hints ${m.retrieval.promptHints}`);
+  console.log(`Retrieval: recall ${m.retrieval.recallCalls} (${m.retrieval.recallWithHits} with hits), find ${m.retrieval.findCalls}, wiki pages opened ${m.retrieval.pageReads}, prompt hints ${m.retrieval.promptHints}, stale-page notes ${m.retrieval.stalePageNotes} (code a page names changed after it)`);
   console.log(`Lessons: ${m.lessons.total} (${m.lessons.confirmed} confirmed by a session, ${m.lessons.confirmations} confirmations; ${m.lessons.brokenAgain} broken again, ${m.lessons.shownWrong} shown wrong, ${m.lessons.atZero} at score 0) | auto-archived: ${m.lessons.autoArchived}`);
   console.log(`Read guard: ${m.readGuard.stopped} re-read(s) of unchanged files stopped, ${m.readGuard.readAnyway} read anyway, ~${m.readGuard.savedTokensApprox} tokens saved`);
   console.log(`Procedures: ${m.procedures.total}${m.procedures.used.length ? ` | opened in the last ${m.procedures.windowDays} days: ${m.procedures.used.slice(0, 5).map((x) => `${x.name} (${x.reads})`).join(", ")}` : ""}${m.procedures.worthASkill.length ? ` | used often enough to offer as a skill (with the user's yes): ${m.procedures.worthASkill.join(", ")}` : ""}`);

@@ -120,13 +120,19 @@ function relatedPages(P, tr, cfg) {
 function editedPages(P, tr, cfg) {
   if (!(tr.edited || []).length || L.config(P).decay.watchFiles === false) return [];
   const ends = tr.edited.map((f) => "/" + String(f).replace(/\\/g, "/").toLowerCase());
-  const { namedFiles } = require("./decay");
+  const { namedFiles, knownRepos } = require("./decay");
+  const repos = knownRepos(P, { maxEpisodes: 500 }).map((r) => path.basename(r).toLowerCase());
   const out = [];
   for (const f of L.wikiPages(P)) {
     let fm, body;
     try { ({ fm, body } = L.fmOf(fs.readFileSync(f, "utf8"))); } catch { continue; }
     if (fm.type === "lesson") continue;
-    const hit = namedFiles(body).filter((rel) => ends.some((e) => e.endsWith("/" + rel.toLowerCase())));
+    // A page that names a project (a known repo's folder name) only counts the files edited inside that project, so a
+    // common path such as src/index.ts edited in another project does not pull it in.
+    const text = `${path.basename(f, ".md")} ${fm.title || ""} ${[].concat(fm.tags || []).join(" ")} ${body}`.toLowerCase();
+    const named = repos.filter((r) => r.length >= 3 && text.includes(r));
+    const inNamed = (e) => !named.length || named.some((r) => e.includes("/" + r + "/"));
+    const hit = namedFiles(body).filter((rel) => ends.some((e) => inNamed(e) && e.endsWith("/" + rel.toLowerCase())));
     if (hit.length) out.push({ name: path.basename(f, ".md"), tldr: clean(String(fm.tldr || ""), 300), excerpt: cleanExcerpt(body, cfg.reviewChars), edited: hit.slice(0, 3) });
     if (out.length >= cfg.reviewPages) break;
   }

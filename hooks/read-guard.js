@@ -17,10 +17,8 @@ function staleNote(P, input, file, h) {
     if (!rel || rel.startsWith("..") || path.isAbsolute(rel) || !abs.endsWith(".md")) return;
     const name = path.basename(abs, ".md");
     if (/^(index|log)$/.test(name) && path.dirname(abs) === P.wiki) return;
-    const hits = require("../src/decay").changedFiles(P, { pages: [abs], maxChecks: 5, timeoutMs: 700, maxEpisodes: 200 });
-    if (!hits.length) return;
-    const what = hits.slice(0, 2).map((c) => (c.gone ? `${c.file} (no longer in ${c.repo})` : `${c.file} (changed in ${c.repo} on ${c.date})`)).join(", ");
-    h.add("stale:" + name, `- [[${name}]] was last updated ${hits[0].updated}, but the code it names moved on since: ${what}${hits.length > 2 ? ` (+${hits.length - 2})` : ""}. Check the code before relying on the page, and offer to update it.`, () => L.logAccess(P, "stale-page", { page: name }));
+    const line = require("../src/decay").staleLine(P, abs);
+    if (line) h.add("stale:" + name, `- ${line}`, () => L.logAccess(P, "stale-page", { page: name }));
   } catch {}
 }
 
