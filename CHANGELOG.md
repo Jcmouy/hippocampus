@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.5
+From a review of 0.9.4: the Mac check, the inbox notes and the session-start cue.
+- **The Mac check runs weekly and on demand.** GitHub often never assigns a macOS machine, and the job is cancelled after 15 minutes without running a test, so a commit with nothing wrong showed a red check. The macOS tests now run every Monday and from the Actions tab (Run workflow); Linux and Windows still run on every change.
+- **A review of notes only is remembered.** A review was remembered only when it recorded a decision on a candidate, so after reviewing just your `inbox.md` notes the cue kept counting the ones you kept. `hippo candidates done` ends a review, and `/brain inbox` runs it last.
+- **A search tells new notes from kept ones.** `hippo find` and `memory_find` called every note unreviewed; a note you kept at a review is now listed as kept.
+- **The cue keeps its last line.** Over its token budget the cue was cut from the end, so the line on how to search the memory and verify it went first. It now lists fewer open loops before cutting anything, and that line always stays.
+
 ## 0.9.4
 From a review of 0.9.3: three small fixes around the inbox notes and manual installs.
 - **A note you keep stops being counted.** The session-start cue counted every note in `inbox.md`, so one you chose to keep for later showed as waiting in every session. It now counts only the notes added since the last review (a review is remembered when it records its decisions).

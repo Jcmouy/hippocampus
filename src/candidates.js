@@ -6,6 +6,7 @@
 //        hippo candidates tidy [--json]   (groups the pending queue before a review; changes nothing)
 // accept and reject take several ids at once, so a review the user confirms in one answer is recorded in one command.
 //        hippo candidates auto [--dry-run] | undo <id>   (opt-in earned-trust auto-accept; see src/autoaccept.js)
+//        hippo candidates done   (ends a review: the notes still in inbox.md were kept, so the cue stops counting them)
 "use strict";
 const fs = require("fs");
 const path = require("path");
@@ -154,6 +155,11 @@ function run(argv) {
     }
     const dupIds = [...t.covered.map((x) => x.id), ...t.groups.flatMap((g) => g.dups.map((d) => d.id))];
     if (dupIds.length) console.log(`\nIf the user agrees with every likely reject: hippo candidates reject ${dupIds.join(" ")} --note duplicate`);
+  } else if (cmd === "done") {
+    // accept and reject already remember this; a review with no candidate decision (only notes) ends here.
+    L.markInboxReviewed(P);
+    const n = L.inboxNotes(P).length;
+    console.log(`Review recorded: ${n} note(s) kept in inbox.md; the session-start cue counts only notes added after this.`);
   } else if (cmd === "stats") {
     console.log(JSON.stringify(stats(P)));
   } else if (cmd === "auto") {
@@ -172,7 +178,7 @@ function run(argv) {
     const r = require("./autoaccept").undo(P, ids[0]);
     if (!r.ok) { console.error(r.why); process.exit(1); }
     console.log(`${ids[0]}: taken back (${r.why}); recorded as rejected.`);
-  } else { console.error("usage: hippo candidates list|tidy|show <id>|accept <id>...|reject <id>...|stats|auto [--dry-run]|undo <id>"); process.exit(2); }
+  } else { console.error("usage: hippo candidates list|tidy|show <id>|accept <id>...|reject <id>...|done|stats|auto [--dry-run]|undo <id>"); process.exit(2); }
 }
 module.exports = { all, stats, oldest, tidy, run };
 if (require.main === module) run(process.argv.slice(2));

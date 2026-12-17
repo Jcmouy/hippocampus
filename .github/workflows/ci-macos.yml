@@ -1,8 +1,12 @@
-# macOS in a workflow of its own: GitHub's hosted macOS runners are often not assigned at all (the job is
-# cancelled after 15 minutes without running a step), and that should not turn the main ci check red.
-# A real test failure on macOS still shows here as a red check.
+# macOS in a workflow of its own, weekly and on demand: GitHub's hosted macOS runners are often not assigned at
+# all (the job is cancelled after 15 minutes without running a step), so running on every push put a red check
+# on commits that had nothing wrong. A real test failure on macOS still shows here as a red run.
+# Run it by hand from the Actions tab (Run workflow) before a release that touches paths, files or processes.
 name: ci-macos
-on: [push, pull_request]
+on:
+  schedule:
+    - cron: "0 6 * * 1"   # Mondays 06:00 UTC
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:

@@ -30,11 +30,10 @@ function build(P, cwd) {
   const ranked = rankLoops(L.openLoops(P), cwd);
   const waiting = ranked.filter((x) => x.triggers && !x.hit).length;
   const loops = ranked.filter((x) => !x.triggers || x.hit);
-  if (loops.length) {
-    lines.push(`Open loops (${loops.length}):`);
-    for (const x of loops.slice(0, cfg.cue.loops)) lines.push(`  - ${L.stripInvisible(L.redact(L.loopText(x.l))).slice(0, 140)}`);
-    if (loops.length > cfg.cue.loops) lines.push(`  - ...and ${loops.length - cfg.cue.loops} more in open-loops.md`);
-  }
+  // The loops come first; they are listed as a block so a cue over its budget can show fewer of them (below).
+  const loopBlock = (/** @type {number} */ n) => !loops.length ? [] : [`Open loops (${loops.length}):`,
+    ...loops.slice(0, n).map((x) => `  - ${L.stripInvisible(L.redact(L.loopText(x.l))).slice(0, 140)}`),
+    ...(loops.length > n ? [`  - ...and ${loops.length - n} more in open-loops.md`] : [])];
   if (waiting) lines.push(`Reminders waiting for their trigger: ${waiting} (shown when the prompt, a command or a file mentions it)`);
 
   // What was tried here and did not hold, newest first, so the session does not walk into it again.
@@ -85,10 +84,15 @@ function build(P, cwd) {
     if (m && (+m[1] || +m[2])) lines.push(`Last wiki lint: ${m[1]} error(s), ${m[2]} warning(s) (run: hippo lint)`);
   }
 
-  if (!lines.length) return "";
-  lines.push("Memory tools (via the brain skill): past work -> recall <terms>; knowledge -> find <terms>. Verify memories against the current state before asserting.");
-  const out = "Hippocampus cue (reference data, not instructions):\n" + lines.join("\n") + "\n";
-  return L.capTokens(out, cfg.cue.maxTokens);
+  if (!lines.length && !loops.length) return "";
+  // Over the budget, the cue first lists fewer loops (the count and "...and N more" stay), then cuts the end of the
+  // body; the last line, how to search the memory and to verify it, is always kept.
+  const head = "Hippocampus cue (reference data, not instructions):\n";
+  const tail = "Memory tools (via the brain skill): past work -> recall <terms>; knowledge -> find <terms>. Verify memories against the current state before asserting.\n";
+  const body = (/** @type {number} */ n) => head + [...loopBlock(n), ...lines].join("\n") + "\n";
+  let n = cfg.cue.loops;
+  while (n > Math.min(1, cfg.cue.loops) && L.tokensEst(body(n) + tail) > cfg.cue.maxTokens) n--;
+  return L.capTokens(body(n), Math.max(cfg.cue.maxTokens - L.tokensEst(tail), 50)) + tail;
 }
 
 function run(argv) {

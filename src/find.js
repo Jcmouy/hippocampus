@@ -93,8 +93,9 @@ function lineHits(P, terms) {
   // A tie goes to the line added last (the files are appended to), so the newest of equally good matches is listed.
   const pick = (rows, text) => rows.filter((r) => !r.unsafe).map((r, i) => ({ r, i, n: hits(text(r)) })).filter((x) => x.n >= need).sort((a, b) => b.n - a.n || b.i - a.i).slice(0, 3).map((x) => x.r);
   const loops = L.openLoops(P).map((l) => ({ text: L.stripInvisible(l), unsafe: L.suspicious(l) }));
-  // The user's own notes in inbox.md, not reviewed yet: listed so a search does not miss them, marked as such.
-  const notes = L.inboxNotes(P).map((n) => L.stripInvisible(L.stripPrivate(n)).trim()).filter(Boolean).map((text) => ({ text, unsafe: L.suspicious(text) }));
+  // The user's own notes in inbox.md: listed so a search does not miss them, marked as new (not reviewed yet) or kept.
+  const fresh = new Set(L.newInboxNotes(P));
+  const notes = L.inboxNotes(P).map((n) => ({ text: L.stripInvisible(L.stripPrivate(n)).trim(), kept: !fresh.has(n) })).filter((n) => n.text).map((n) => ({ ...n, unsafe: L.suspicious(n.text) }));
   return { dead: pick(require("./deadends").read(P), (d) => `${d.project} ${d.tried} ${d.why}`), errors: pick(require("./errors").read(P), (e) => `${e.error} ${e.fix}`), loops: pick(loops, (l) => l.text), notes: pick(notes, (n) => n.text) };
 }
 
@@ -117,7 +118,7 @@ function run(argv) {
   for (const d of more.dead) console.log(`- dead end (dead-ends.md line ${d.line}): ${require("./deadends").show(d)}`);
   for (const l of more.loops) console.log(`- open loop (open-loops.md): ${L.redact(L.loopText(l.text)).slice(0, 160)}`);
   for (const e of more.errors) console.log(`- known error (known-errors.md line ${e.line}): ${L.redact(e.error).slice(0, 140)} | fix: ${L.redact(e.fix).slice(0, 140)}`);
-  for (const n of more.notes) console.log(`- unreviewed note (inbox.md): ${L.redact(n.text).slice(0, 160)}`);
+  for (const n of more.notes) console.log(`- ${n.kept ? "note kept after a review" : "unreviewed note"} (inbox.md): ${L.redact(n.text).slice(0, 160)}`);
 }
 module.exports = { search, searchEpisodes, rank, lineHits, run };
 if (require.main === module) run(process.argv.slice(2));
