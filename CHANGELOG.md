@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.10
+From a review of 0.10.9.
+- **An option with no value says so.** An option that takes a value but got none (`hippo decay --apply` with no page, `hippo recall x --project` with no name, `--out`, `--max`, `--fix` and the like) now stops with one line and exit code 2, instead of being ignored. Before, `hippo decay --apply` with no page only printed the report.
+
 ## 0.10.9
 Docs only.
 - **Help text.** `hippo help` now lists `--project` for `recall`, `auto` for `candidates`, and `check` for `errors` and `deadends`; `docs/reference.md` lists `undo` and `auto` with `candidates`.

@@ -34,6 +34,12 @@ if (!cmd || cmd === "help" || cmd === "--help" || !Object.prototype.hasOwnProper
   console.log(`hippo <command> [--vault dir]   (hippo --version prints the version)\n\nGetting started (day to day, you talk to Claude: "/brain ..."):\n${START.map(line).join("\n")}\n\nEverything else:\n${more.map(line).join("\n")}\n\nFull reference: https://github.com/Jcmouy/hippocampus/blob/main/docs/reference.md`);
   process.exit(cmd && cmd !== "help" && cmd !== "--help" ? 2 : 0);
 }
+// An option that takes a value but got none (at the end, or followed by another --option) stops with one line instead
+// of being ignored: "hippo decay --apply" with no page would otherwise only print the report.
+const VALUED = ["--apply", "--restore", "--project", "--repo", "--out", "--tag", "--status", "--max", "--days", "--fix", "--why",
+  "--note", "--page", "--trigger", "--session", "--transcript", "--cwd", "--keep-transcripts", "--extra-pattern"];
+const missing = rest.find((a, i) => VALUED.includes(a) && (rest[i + 1] === undefined || /^--[a-z][\w-]*$/i.test(rest[i + 1])));
+if (missing) { console.error(`hippo ${cmd}: ${missing} needs a value (see hippo help)`); process.exit(2); }
 // Commands that read or write a vault stop with one clear line when there is none, instead of printing empty results
 // (or creating stray files). Hooks call src/ directly and stay silent.
 const NO_VAULT_NEEDED = ["init", "install", "uninstall", "doctor", "scan", "connect", "mcp", "recall"];

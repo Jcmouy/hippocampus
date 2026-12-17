@@ -140,7 +140,7 @@ The MCP server is **read-only**: `memory_find`, `memory_read_page`, `memory_reca
 | `hippo mcp` | read-only MCP server |
 | `hippo connect <client>` | how to use the vault from Codex, Cursor, VS Code, Gemini CLI or Claude Desktop (prints, writes nothing) |
 
-All commands take `--vault <dir>` (default: `HIPPO_HOME`, then the plugin's Vault folder option, else `~/brain`). `hippo --version` prints the version.
+All commands take `--vault <dir>` (default: `HIPPO_HOME`, then the plugin's Vault folder option, else `~/brain`). `hippo --version` prints the version. An option that takes a value (`--apply`, `--project`, `--out`, `--max` and the like) stops with an error when it has none, instead of being ignored.
 
 ## Configuration
 Optional `<vault>/.hippocampus.json` (every key is optional):
