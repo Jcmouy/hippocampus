@@ -57,21 +57,26 @@ function plan(settings, { vault, autoMemory, keepTranscripts, shellForm }) {
 }
 
 /** Copies every skill in skill/ (brain, brain-review) to <claudeHome>/skills/<name>; returns the folders. */
-function copySkill(claudeHome, dry) {
+/** The skills a manual install copies, file by file, as they are written into ~/.claude/skills (doctor compares them). */
+function skillFiles(claudeHome) {
   const out = [];
   for (const name of fs.readdirSync(path.join(ROOT, "skill"))) {
     const src = path.join(ROOT, "skill", name);
     if (!fs.existsSync(path.join(src, "SKILL.md"))) continue;
     const dest = path.join(claudeHome, "skills", name);
-    out.push(dest);
-    if (dry) continue;
-    fs.mkdirSync(dest, { recursive: true });
-    for (const f of fs.readdirSync(src)) {
-      const t = fs.readFileSync(path.join(src, f), "utf8").split("${CLAUDE_PLUGIN_ROOT}").join(ROOT); // the plugin gets this from Claude Code; a manual install fills it in
-      fs.writeFileSync(path.join(dest, f), t);
-    }
+    // The plugin gets ${CLAUDE_PLUGIN_ROOT} from Claude Code; a manual install fills it in.
+    const files = fs.readdirSync(src).map((f) => ({ dest: path.join(dest, f), text: fs.readFileSync(path.join(src, f), "utf8").split("${CLAUDE_PLUGIN_ROOT}").join(ROOT) }));
+    out.push({ name, dest, files });
   }
   return out;
+}
+function copySkill(claudeHome, dry) {
+  const skills = skillFiles(claudeHome);
+  if (!dry) for (const s of skills) {
+    fs.mkdirSync(s.dest, { recursive: true });
+    for (const f of s.files) fs.writeFileSync(f.dest, f.text);
+  }
+  return skills.map((s) => s.dest);
 }
 
 function run(argv, { uninstall = false } = {}) {
@@ -115,5 +120,5 @@ function run(argv, { uninstall = false } = {}) {
 - A memory is a claim about the past: verify it against the current code or site before asserting it.\n`);
   console.log("Restart Claude Code so the hooks load. Check with: hippo doctor");
 }
-module.exports = { plan, removeOurs, run };
+module.exports = { plan, removeOurs, skillFiles, run };
 if (require.main === module) run(process.argv.slice(2), { uninstall: process.argv.includes("--uninstall") });

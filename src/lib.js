@@ -35,6 +35,7 @@ function paths(vault = vaultDir()) {
     knownErrors: path.join(vault, "known-errors.md"),
     deadEnds: path.join(vault, "dead-ends.md"),
     inboxNotes: path.join(vault, "inbox.md"),
+    inboxReviewed: path.join(vault, ".inbox-reviewed.json"),
     hookSeen: path.join(vault, ".hook-seen.json"),
     map: path.join(vault, ".map.html"),
     // Which files this session already read, for the read guard: short-lived session state, so it lives in the temp
@@ -273,6 +274,19 @@ function inboxNotes(P) {
   return stripBom(fs.readFileSync(P.inboxNotes, "utf8")).split(/\r?\n/).filter((l) => /^[-*] +\S/.test(l)).map((l) => l.replace(/^[-*] +/, ""))
     .filter((l) => !/^triaged\b/i.test(l)); // a line that only records an earlier triage is not a note
 }
+const noteSig = (/** @type {string} */ t) => String(t).toLowerCase().replace(/\s+/g, " ").trim();
+/** Remembers the notes inbox.md holds when a review records its decisions, so a note the user keeps is not counted again. */
+function markInboxReviewed(P) {
+  if (!fs.existsSync(P.vault)) return;
+  try { fs.writeFileSync(P.inboxReviewed, JSON.stringify({ at: new Date().toISOString(), notes: inboxNotes(P).map(noteSig) }, null, 1) + "\n"); } catch {}
+}
+/** The notes added to inbox.md since the last review (all of them before the first one). */
+function newInboxNotes(P) {
+  let seen = [];
+  try { seen = JSON.parse(fs.readFileSync(P.inboxReviewed, "utf8")).notes || []; } catch {}
+  const s = new Set(seen);
+  return inboxNotes(P).filter((n) => !s.has(noteSig(n)));
+}
 function wikiPages(P, { archive = false } = {}) {
   return walk(P.wiki)
     .filter((f) => f.endsWith(".md") && !(path.dirname(f) === P.wiki && /^(index|log)\.md$/.test(path.basename(f))))
@@ -445,5 +459,5 @@ module.exports = {
   tokenize, STOPWORDS, stripPrivate, stripBom, readStrength, writeStrength, reinforce, lessonEvent, lessonScore, markLesson,
   expandHome, vaultDir, paths, config, DEFAULTS, noteLanguage, redact, stripInvisible, suspicious, tokensEst, capTokens,
   SECRET_PATTERNS, INJECTION_RES, INVISIBLE_TEST, listTranscripts, readTranscript, parseFrontmatter, fmOf, walk,
-  readJsonl, appendJsonl, logAccess, openLoops, inboxNotes, wikiPages, loopTriggers, loopText, triggerMatches, isShellTool, SHELL_TOOLS, triggeredLoops, seenOnce, forgetSeen, hintLines, writeAtomic, lockSleep, unlockSleep, hookContext, words, jaccard, overlap, today, norm, eolOf, slug, flag, opt, positional,
+  readJsonl, appendJsonl, logAccess, openLoops, inboxNotes, markInboxReviewed, newInboxNotes, wikiPages, loopTriggers, loopText, triggerMatches, isShellTool, SHELL_TOOLS, triggeredLoops, seenOnce, forgetSeen, hintLines, writeAtomic, lockSleep, unlockSleep, hookContext, words, jaccard, overlap, today, norm, eolOf, slug, flag, opt, positional,
 };

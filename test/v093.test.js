@@ -55,7 +55,7 @@ test("notes in inbox.md are counted for the cue, not the lines that record a tri
   assert.doesNotMatch(require("../src/cue").build(P, "/x"), /inbox\.md/);
   fs.appendFileSync(P.inboxNotes, "\n- Triaged 2026-12-09: two drafts became lessons\n- 2026-12-10 (lesson draft) stage files, not hunks\n* read https://example.com/post later\n  - a sub-point\n");
   assert.strictEqual(L.inboxNotes(P).length, 2);
-  assert.match(require("../src/cue").build(P, "/x"), /Notes in inbox\.md waiting for triage: 2/);
+  assert.match(require("../src/cue").build(P, "/x"), /New notes in inbox\.md since the last review: 2/);
 });
 
 test("the review skills and the template know inbox.md is triaged in /brain inbox", () => {

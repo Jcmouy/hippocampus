@@ -133,6 +133,7 @@ function run(argv) {
       L.appendJsonl(P.decisions, { id: x.id, decision: cmd === "accept" ? "accepted" : "rejected", ts: new Date().toISOString(), page: page || undefined, note: note || undefined, kind: x.kind });
       console.log(`${x.id}: ${cmd}ed${page ? " -> " + page : ""}.${added}`);
     }
+    L.markInboxReviewed(P); // the inbox notes were in the same review: the ones still there were kept
     if (cmd === "accept" && picked.some((x) => !A.APPLIED_KINDS.includes(x.kind))) console.log("(Recording a decision edits no page; /brain inbox drafts the page with you.)");
   } else if (cmd === "tidy") {
     const t = tidy(P);

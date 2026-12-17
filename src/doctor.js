@@ -6,7 +6,7 @@ const L = require("./lib");
 
 function run(argv) {
   const P = L.paths(L.vaultDir(argv));
-  const ok = (b, m, fix) => console.log(`${b ? "ok  " : "FIX "} ${m}${!b && fix ? `\n       -> ${fix}` : ""}`);
+  const ok = (b, m, fix) => (console.log(`${b ? "ok  " : "FIX "} ${m}${!b && fix ? `\n       -> ${fix}` : ""}`), b);
   const major = +process.versions.node.split(".")[0];
   ok(major >= 22, `node ${process.versions.node} (needs 22+)`, "install Node.js 22 or newer (Node 18 and 20 are past end of life)");
   ok(fs.existsSync(path.join(P.vault, "wiki", "index.md")), `vault at ${P.vault}`, `hippo init "${P.vault}"`);
@@ -36,8 +36,12 @@ function run(argv) {
     ok(hooks.includes("read-guard.js"), "hook read-guard.js registered", "added in 0.7.0: re-run hippo install to stop re-reads of unchanged files");
     const m = hooks.match(/"--vault","((?:\\\\|[^"\\])+)"|--vault \\"((?:\\\\|[^"\\])+)\\"/);
     if (m) ok(path.resolve(JSON.parse(`"${m[1] || m[2]}"`)) === P.vault, `hooks point at this vault`, "re-run hippo install with the right --vault");
-    ok(fs.existsSync(path.join(P.claudeHome, "skills", "brain", "SKILL.md")), "skill /brain installed", "hippo install");
-    ok(fs.existsSync(path.join(P.claudeHome, "skills", "brain-review", "SKILL.md")), "skill brain-review installed", "added in 0.9.2: re-run hippo install");
+    // The skills are copies: after a git pull of Hippocampus they stay as they were until hippo install runs again.
+    for (const s of require("./install").skillFiles(P.claudeHome)) {
+      const have = (f) => { try { return fs.readFileSync(f.dest, "utf8"); } catch { return null; } };
+      if (!ok(fs.existsSync(path.join(s.dest, "SKILL.md")), `skill ${s.name} installed`, "re-run hippo install")) continue;
+      ok(s.files.every((f) => have(f) === f.text), `skill ${s.name} matches this version of Hippocampus`, "re-run hippo install (it changed since the last install, or was edited by hand)");
+    }
     ok(/PowerShell/.test(hooks), "hooks also listen to the PowerShell tool", "added in 0.9.2: re-run hippo install so reminders show for PowerShell commands too");
   }
   // Check the very claude that sleep and bench will run, started the same way (no model call: --version only).

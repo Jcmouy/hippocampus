@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.4
+From a review of 0.9.3: three small fixes around the inbox notes and manual installs.
+- **A note you keep stops being counted.** The session-start cue counted every note in `inbox.md`, so one you chose to keep for later showed as waiting in every session. It now counts only the notes added since the last review (a review is remembered when it records its decisions).
+- **A search finds your notes.** `hippo find`, and `memory_find` for other assistants, also list a matching note from `inbox.md`, marked as not reviewed yet.
+- **`hippo doctor` sees out-of-date skills.** A manual install copies the skills, so after a `git pull` they stayed as they were. Doctor now compares them with the current ones and says to run `hippo install` again; the reference says how to update. The plugin is not affected.
+
 ## 0.9.3
 From a review of 0.9.2: one gap closed and one connection made.
 - **Your inbox notes get reviewed.** Notes in `inbox.md` (yours, or a lesson Claude offered to jot there) were never read again: `/brain inbox` only looked at the review queue. It now proposes what to do with each note in the same list (a lesson, an open loop, a source to ingest, or keep it), removes a note once it lives elsewhere, and the session-start cue says how many notes are waiting.
