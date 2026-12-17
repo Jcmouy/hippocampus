@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.9
+Docs only.
+- **Help text.** `hippo help` now lists `--project` for `recall`, `auto` for `candidates`, and `check` for `errors` and `deadends`; `docs/reference.md` lists `undo` and `auto` with `candidates`.
+
 ## 0.10.8
 From a review of 0.10.7.
 - **Past sessions by project, wherever they started.** `hippo recall --project <name>` now also finds sessions that edited files in that project, not only those started in it, so a session started in the home folder that worked on a repo is no longer left out.
