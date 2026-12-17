@@ -51,14 +51,14 @@ const DEFAULTS = {
   guard: { enabled: true, minScore: 2.5, minTerms: 2, maxLessons: 1, maxTokens: 120 },
   knownErrors: { enabled: true, minCoverage: 0.8, maxTokens: 150 },
   deadEnds: { enabled: true, cue: 2, minWords: 3, minCoverage: 0.6, maxHints: 1 },
-  decay: { unusedDays: 90, draftDays: 30, verifiedDays: 180, deadEndDays: 180, knownErrorDays: 180 },
+  decay: { unusedDays: 90, draftDays: 30, verifiedDays: 180, deadEndDays: 180, knownErrorDays: 180, watchFiles: true },
   index: { maxTokens: 8000 },
   lessons: { review: 3, boost: 0.1, autoArchive: true, archiveDays: 120, maxArchivePerRun: 3, noticeDays: 7, triggerAfter: 2 },
   readGuard: { enabled: true, minBytes: 2000, maxBytes: 10000000 },
   sleepContext: { loops: 20, rejected: 10, deadEnds: 10 },
   procedures: { skillAfter: 5, windowDays: 30 },
   size: { maxWikiToRaw: 1.0, minWikiTokens: 20000, maxPageTokens: 3000 },
-  review: { nudgeDays: 7, autoAccept: false, autoMinReviews: 20, autoMinRate: 0.8, autoMaxPerRun: 3 },
+  review: { nudgeDays: 7, autoAccept: false, autoMinReviews: 20, autoMinRate: 0.8, autoMaxPerRun: 3, learnFromReviews: true, minKindDecisions: 20, minKindRate: 0.3, expireDays: 30 },
 };
 /**
  * The language sleep writes notes in: "auto" (the language the user writes in during the session) or a language name
@@ -182,8 +182,23 @@ function listTranscripts(P = paths()) {
   return out.sort((a, b) => b.mtime - a.mtime);
 }
 /** Reads only user prompts and assistant prose (never tool inputs/outputs, which carry most secrets and untrusted data). */
+/**
+ * Whether a tool call brought outside content into the session, and which kind (never its input or output): web pages
+ * and searches, another MCP server, or a shell command that fetches from the network. Hippocampus's own tools are not
+ * outside content. Used to tag what sleep proposes with where it came from.
+ * @param {any} b a tool_use block
+ */
+function outsideTool(b) {
+  const n = String((b && b.name) || "");
+  if (n === "WebFetch" || n === "WebSearch") return n;
+  if (/^mcp__/.test(n)) { const server = n.split("__")[1] || ""; return /hippocampus/i.test(server) ? "" : `mcp:${server.replace(/[^\w.-]/g, "").slice(0, 40)}`; }
+  const cmd = String((b && b.input && b.input.command) || "");
+  if ((n === "Bash" || n === "PowerShell") && /(^|[\s;&|(])(curl|wget|Invoke-WebRequest|Invoke-RestMethod|iwr|irm|gh api|git clone)\b/i.test(cmd)) return `${n} (network)`;
+  return "";
+}
 function readTranscript(file) {
-  const meta = { session: path.basename(file, ".jsonl"), cwd: "", title: "", start: "", end: "", turns: [] };
+  /** @type {{session: string, cwd: string, title: string, start: string, end: string, turns: Array<{role: string, ts: string, text: string}>, outside: string[]}} */
+  const meta = { session: path.basename(file, ".jsonl"), cwd: "", title: "", start: "", end: "", turns: [], outside: [] };
   let raw;
   try { raw = fs.readFileSync(file, "utf8"); } catch { return meta; }
   for (const line of raw.split("\n")) {
@@ -193,6 +208,10 @@ function readTranscript(file) {
     if (o.type === "ai-title" && o.aiTitle) meta.title = o.aiTitle;
     if (o.cwd && !meta.cwd) meta.cwd = o.cwd;
     if (o.sessionId) meta.session = o.sessionId;
+    // Outside content read by the session or a subagent of it (names only, never what was read).
+    if (o.message && o.type === "assistant" && Array.isArray(o.message.content)) {
+      for (const b of o.message.content) if (b && b.type === "tool_use") { const k = outsideTool(b); if (k && !meta.outside.includes(k)) meta.outside.push(k); }
+    }
     if (!o.message || o.isSidechain || o.isMeta) continue;
     if (o.type !== "user" && o.type !== "assistant") continue;
     const c = o.message.content;
@@ -458,6 +477,6 @@ const hookContext = (event, text) => JSON.stringify({ hookSpecificOutput: { hook
 module.exports = {
   tokenize, STOPWORDS, stripPrivate, stripBom, readStrength, writeStrength, reinforce, lessonEvent, lessonScore, markLesson,
   expandHome, vaultDir, paths, config, DEFAULTS, noteLanguage, redact, stripInvisible, suspicious, tokensEst, capTokens,
-  SECRET_PATTERNS, INJECTION_RES, INVISIBLE_TEST, listTranscripts, readTranscript, parseFrontmatter, fmOf, walk,
+  SECRET_PATTERNS, INJECTION_RES, INVISIBLE_TEST, listTranscripts, readTranscript, outsideTool, parseFrontmatter, fmOf, walk,
   readJsonl, appendJsonl, logAccess, openLoops, inboxNotes, markInboxReviewed, newInboxNotes, wikiPages, loopTriggers, loopText, triggerMatches, isShellTool, SHELL_TOOLS, triggeredLoops, seenOnce, forgetSeen, hintLines, writeAtomic, lockSleep, unlockSleep, hookContext, words, jaccard, overlap, today, norm, eolOf, slug, flag, opt, positional,
 };

@@ -1,5 +1,5 @@
 // Forgetting = lowering accessibility, never silent deletion. Report-only by default.
-// Usage: hippo decay                  -> report of pages to re-verify or archive
+// Usage: hippo decay                  -> report of pages to re-verify or archive (also pages naming a code file that changed since)
 //        hippo decay --apply <page>   -> move ONE page to wiki/archive/, update the index, log it (a user-approved action)
 //        hippo decay --restore <page> -> move it back (undo)
 "use strict";
@@ -57,6 +57,84 @@ function oldKnownErrors(P) {
   const E = require("./errors");
   const used = new Set(L.readJsonl(P.access).filter((a) => a.tool === "known-error" && a.key && daysSince(a.ts) <= days).map((a) => a.key));
   return E.read(P).filter((k) => k.date).map((k) => ({ ...k, age: daysSince(k.date) })).filter((k) => Number.isFinite(k.age) && k.age > days && !used.has(E.key(k)));
+}
+
+/** The git repos this vault knows: the vault itself and the projects its episodes ran in, where they still exist. */
+function knownRepos(P) {
+  const found = new Map();
+  const add = (p) => {
+    const dir = L.expandHome(String(p || "").trim());
+    if (!dir || found.has(L.norm(dir))) return;
+    try { if (fs.existsSync(path.join(dir, ".git"))) found.set(L.norm(dir), dir); } catch {}
+  };
+  add(P.vault);
+  for (const f of L.walk(P.episodes).filter((x) => x.endsWith(".md"))) {
+    const { fm } = L.fmOf(fs.readFileSync(f, "utf8"));
+    add(fm.project);
+    for (const x of [].concat(fm.projects || [])) add(x);
+  }
+  return [...found.values()];
+}
+const VAULT_DIRS = /^(wiki|raw|episodes|inbox|memory|template)\//; // the vault's own files, which change all the time
+/** Relative file paths a page names (src/lib/start-point.ts), without links, URLs or the vault's own folders. */
+function namedFiles(body) {
+  const text = String(body).replace(/\b[a-z][a-z0-9+.-]*:\/\/\S+/gi, " ").replace(/\[\[[^\]]*\]\]/g, " ");
+  const out = new Set();
+  for (const m of text.matchAll(/(?<![\w.:/\\~-])((?:[\w.-]+\/)+[\w.-]+\.[A-Za-z][A-Za-z0-9]{0,5})(?![\w/])/g)) {
+    const rel = m[1].replace(/^\.\//, "");
+    if (!VAULT_DIRS.test(rel) && !rel.split("/").includes("..")) out.add(rel);
+  }
+  return [...out];
+}
+/** One git question with a short timeout; "" when git is missing or says nothing. */
+function git(repo, args) {
+  const r = require("child_process").spawnSync("git", ["-C", repo, ...args], { encoding: "utf8", windowsHide: true, timeout: 5000 });
+  return r.status === 0 ? String(r.stdout || "").trim() : "";
+}
+/**
+ * Pages that name a code file which changed after the page was last updated, or which is gone from its repo (deleted
+ * or moved), so the page may describe code that is no longer there. The repo is the one known repo that has the file,
+ * or, for a file gone from all of them, the one repo the page names whose history had it; when the page names repos
+ * and none of them has the file, or more than one could be meant, the file is skipped rather than guessed.
+ * Report only (hippo decay), with decay.watchFiles: false to turn it off; it runs git, so it stays out of the hooks.
+ * @returns {Array<{name: string, file: string, repo: string, date: string, gone: boolean, updated: string}>}
+ */
+function changedFiles(P, { maxChecks = 300 } = {}) {
+  if (L.config(P).decay.watchFiles === false) return [];
+  const repos = knownRepos(P);
+  if (!repos.length) return [];
+  const out = [];
+  const cache = new Map();
+  const lastChange = (repo, rel) => {
+    const k = `${repo}\n${rel}`;
+    if (!cache.has(k)) cache.set(k, cache.size < maxChecks ? git(repo, ["log", "-1", "--format=%cs", "--", rel]) : "");
+    return cache.get(k);
+  };
+  for (const f of L.wikiPages(P)) {
+    const { fm, body } = L.fmOf(fs.readFileSync(f, "utf8"));
+    const updated = String(fm.updated || fm.created || "");
+    if (!/^\d{4}-\d{2}-\d{2}/.test(updated)) continue;
+    const files = namedFiles(body);
+    if (!files.length) continue;
+    const text = `${path.basename(f, ".md")} ${fm.title || ""} ${[].concat(fm.tags || []).join(" ")} ${body}`.toLowerCase();
+    const named = repos.filter((r) => path.basename(r).length >= 3 && text.includes(path.basename(r).toLowerCase()));
+    for (const rel of files) {
+      const have = repos.filter((r) => { try { return fs.existsSync(path.join(r, rel)); } catch { return false; } });
+      let repo = "", gone = false;
+      if (have.length) {
+        const pick = named.length ? have.filter((r) => named.includes(r)) : have;
+        if (pick.length !== 1) continue; // another repo is meant, or the page does not say which one
+        repo = pick[0];
+      } else {
+        const had = (named.length ? named : repos).filter((r) => lastChange(r, rel));
+        if (had.length !== 1) continue; // never in a known repo (an example path), or more than one could be meant
+        repo = had[0]; gone = true;
+      }
+      const date = lastChange(repo, rel);
+      if (date && (gone || date > updated.slice(0, 10))) out.push({ name: path.basename(f, ".md"), file: rel, repo: path.basename(repo), date, gone, updated: updated.slice(0, 10) });
+    }
+  }
+  return out;
 }
 
 /** Moves one page to wiki/archive/, updates the index and logs why. Reversible with --restore. */
@@ -152,11 +230,16 @@ function run(argv) {
   const rows = report(P);
   console.log(`decay report. Thresholds: unused ${cfg.unusedDays}d, draft ${cfg.draftDays}d, verified ${cfg.verifiedDays}d.`);
   const old = oldDeadEnds(P), oldErr = oldKnownErrors(P);
+  for (const c of changedFiles(P)) {
+    const row = rows.find((r) => r.name === c.name) || (rows.push({ name: c.name, reasons: [] }), rows[rows.length - 1]);
+    row.reasons.push(c.gone ? `names ${c.file}, which is no longer in ${c.repo} (deleted or moved, ${c.date}): update or re-verify`
+      : `names ${c.file}, which changed in ${c.repo} on ${c.date}, after this page's last update (${c.updated}): re-verify`);
+  }
   if (!rows.length && !old.length && !oldErr.length) console.log("nothing to review.");
   for (const r of rows) console.log(`- [[${r.name}]]\n    ${r.reasons.join("\n    ")}`);
   if (old.length) console.log(`Dead ends older than ${cfg.deadEndDays} days and not brought up in that time (check the reason still holds; delete the line in dead-ends.md if not):\n${old.map((d) => `- line ${d.line}, ${d.age} days: ${d.tried.slice(0, 100)}`).join("\n")}`);
   if (oldErr.length) console.log(`Known errors older than ${cfg.knownErrorDays} days and not brought up in that time (check the fix still works; delete the line in known-errors.md if not):\n${oldErr.map((k) => `- line ${k.line}, ${k.age} days: ${k.error.slice(0, 100)}`).join("\n")}`);
   console.log("\nThis report changes nothing. Archiving is per page and needs the user's approval: hippo decay --apply <page>. The one exception: with lessons.autoArchive on, sleep archives lessons that no session confirmed (undo with --restore).");
 }
-module.exports = { report, oldDeadEnds, oldKnownErrors, run, archivePage, weakLessons, autoArchiveLessons };
+module.exports = { report, oldDeadEnds, oldKnownErrors, changedFiles, namedFiles, knownRepos, run, archivePage, weakLessons, autoArchiveLessons };
 if (require.main === module) run(process.argv.slice(2));

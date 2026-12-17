@@ -1,6 +1,7 @@
 // Retrieval over the wiki beyond the index: BM25 ranking (no dependencies) with field weights
 // (name, title and aliases count most, then tags and tldr, then body); shows backlinks.
 // Lessons that sessions keep confirming rank a little higher (config lessons.boost per confirmation, up to 5).
+// The golden-questions page (the answer key) is left out unless the query asks for it by name.
 // Usage: hippo find <terms...> [--max 8] [--archive] [--json]
 "use strict";
 const fs = require("fs");
@@ -44,10 +45,16 @@ function rank(pages, q) {
   }).filter((r) => r.s > 0);
 }
 
+/**
+ * The golden-questions page is the answer key for lint and bench: it names every question and the page that answers it,
+ * so it matches nearly any question better than the answer itself. Search leaves it out unless the query says "golden".
+ */
+const ANSWER_KEY = "golden-questions";
 function search(P, terms, { max = 8, archive = false } = {}) {
   const q = [...new Set(L.tokenize(terms.join(" ")))];
   if (!q.length) return [];
-  const pages = docs(P, archive);
+  const wantKey = q.some((t) => t.startsWith("golden"));
+  const pages = docs(P, archive).filter((p) => wantKey || p.name !== ANSWER_KEY);
   const strength = L.readStrength(P).lessons, boost = L.config(P).lessons.boost;
   const backlinks = {};
   for (const p of pages) for (const l of new Set(p.links)) (backlinks[l] ||= []).push(p.name);

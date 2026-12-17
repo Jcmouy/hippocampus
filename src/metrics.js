@@ -86,6 +86,8 @@ function run(argv) {
   console.log(`Pages: ${m.pages.total} (${Object.entries(m.pages.byStatus).map(([k, v]) => `${v} ${k}`).join(", ") || "none"}) | archived: ${m.archived}`);
   console.log(`Episodes: ${m.episodes} | Open loops: ${m.openLoops.open} open, ${m.openLoops.closed} closed`);
   console.log(`Candidates: ${m.candidates.pending} pending, ${m.candidates.accepted} accepted, ${m.candidates.rejected} rejected${m.candidates.autoAccepted ? `, ${m.candidates.autoAccepted} auto-accepted` : ""}, acceptance ${m.candidates.acceptanceRate ?? "n/a"}; auto-accept ${m.candidates.autoAccept}`);
+  const kinds = Object.entries(m.candidates.byKind || {});
+  if (kinds.length || m.candidates.expired) console.log(`  by kind: ${kinds.map(([k, v]) => `${k} ${Math.round(v.rate * 100)}% of ${v.accepted + v.rejected}`).join(", ") || "none yet"}${m.candidates.heldBack.length ? ` | held back (you keep few, so sleep proposes at most 1 per session, backed by your words): ${m.candidates.heldBack.join(", ")}` : ""}${m.candidates.expired ? ` | expired unreviewed: ${m.candidates.expired}` : ""}`);
   console.log(`Sleep: ${m.sleep.sessionsConsolidated} sessions consolidated, $${m.sleep.totalUsd} total ($${m.sleep.avgUsd} avg)`);
   console.log(`Retrieval: recall ${m.retrieval.recallCalls} (${m.retrieval.recallWithHits} with hits), find ${m.retrieval.findCalls}, wiki pages opened ${m.retrieval.pageReads}, prompt hints ${m.retrieval.promptHints}`);
   console.log(`Lessons: ${m.lessons.total} (${m.lessons.confirmed} confirmed by a session, ${m.lessons.confirmations} confirmations; ${m.lessons.brokenAgain} broken again, ${m.lessons.shownWrong} shown wrong, ${m.lessons.atZero} at score 0) | auto-archived: ${m.lessons.autoArchived}`);

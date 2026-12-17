@@ -4,7 +4,7 @@
 //
 // What it may accept: only a [lesson/...] written by sleep (kept as a draft lesson page, low confidence), a
 // [known-error] line and a [dead-end] line. Never a correction, an open loop, a page proposal, an imported lesson pack, a possible duplicate,
-// or anything with instruction-like or invisible text: those always wait for the user. Each run accepts a few at most
+// anything that rests on outside content (origin: outside), or anything with instruction-like or invisible text: those always wait for the user. Each run accepts a few at most
 // (review.autoMaxPerRun), every one is logged with auto: true and named in the next session-start cue, and
 // "hippo candidates undo <id>" takes it back (the page is archived, never deleted; a line is removed). Undoing counts as a rejection,
 // so the acceptance rate, and with it this permission, drops if the auto-accepted items are not good.
@@ -44,6 +44,7 @@ function ineligible(x) {
   if (/-pack-/.test(x.file)) return "imported";
   if (x.flagged) return "suspicious";
   if (/possible duplicate of/.test(x.body)) return "duplicate";
+  if (/^origin: outside\b/m.test(x.body)) return "outside"; // it rests on a web page or another tool the user may not have read
   if (L.suspicious(`${x.title}\n${x.body}`) || L.SECRET_PATTERNS.some(([re]) => re.test(`${x.title}\n${x.body}`))) return "suspicious";
   if (x.kind === "known-error" && !(/^error: .+$/m.test(x.body) && /^fix: .+$/m.test(x.body))) return "malformed";
   if (x.kind === "dead-end" && !(/^tried: .+$/m.test(x.body) && /^why: .+$/m.test(x.body))) return "malformed";
@@ -70,8 +71,9 @@ function writeLesson(P, x) {
   const plain = (v) => String(v).replace(/\[\[([^\]|#]+)(?:[|#][^\]]*)?\]\]/g, "$1");
   const yaml = (v) => plain(v).replace(/[\r\n]+/g, " ").replace(/:/g, " -").replace(/^[\s\[\]{}"'#>|*&!%@`,-]+/, "").trim();
   const lines = plain(x.body).split("\n");
-  const text = lines.filter((l) => !/^evidence: /.test(l)).join(" ").replace(/\s+/g, " ").trim();
+  const text = lines.filter((l) => !/^(evidence|origin): /.test(l)).join(" ").replace(/\s+/g, " ").trim();
   const evidence = (lines.find((l) => /^evidence: /.test(l)) || "").replace(/^evidence: /, "");
+  const origin = ((lines.find((l) => /^origin: /.test(l)) || "").match(/^origin: (\w+)/) || [])[1] || "";
   const tldr = yaml(text).slice(0, 200) || "Auto-accepted lesson";
   const title = yaml(x.title).slice(0, 80) || "Auto-accepted lesson";
   fs.mkdirSync(dir, { recursive: true });
@@ -89,7 +91,7 @@ origin: auto-accepted candidate ${x.id}
 
 ${text}
 
-Evidence (from the session, not verified): ${evidence || "(none)"}
+Evidence (from the session, not verified): ${evidence || "(none)"}${origin ? ` (origin: ${origin})` : ""}
 
 Auto-accepted on ${L.today()} because you had turned on auto-accept and trusted most of what sleep proposed. It is a draft: confirm it, edit it, or take it back with \`hippo candidates undo ${x.id}\`.
 `);

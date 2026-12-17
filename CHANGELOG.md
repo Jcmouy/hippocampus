@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.0
+Five additions that make learning follow your reviews and keep the memory honest about what changed.
+- **It learns from your reviews.** Once you have decided 20 candidates of one kind and kept fewer than 30% of them, sleep proposes at most one of that kind per session, and only one your own words in the session back. `hippo metrics` and `candidates stats` show the rate per kind and what is held back. Settings: `review.learnFromReviews`, `minKindDecisions`, `minKindRate`.
+- **Each candidate says where it came from.** An `origin:` line says whether your words back it, the session worked it out, or it may rest on outside content the session read (a web page, another MCP server, a network command). Only the kind of tool is recorded, never what it returned. `candidates list` marks outside ones, the review checks them against the source, and auto-accept never takes one.
+- **Old candidates expire.** A candidate unreviewed for 30 days (`review.expireDays`) leaves the queue when sleep runs. It counts as neither accepted nor rejected and may be proposed again; `candidates list --expired` shows them, `candidates undo <id>` brings one back, and `candidates expire` runs it now.
+- **The answer key stays out of search.** The golden-questions page names every question and its answer page, so it ranked first for most questions and filled prompt hints. Search, prompt hints, sleep's page review and `memory_find` now leave it out unless you search for "golden".
+- **Pages whose code changed are flagged.** `hippo decay` lists a page that names a code file (such as `src/lib/cart.ts`) which changed in its git repo after the page's `updated:` date, or is gone from it. It looks in the vault's repo and the repos your sessions ran in, and skips a path it cannot place in exactly one repo. `decay.watchFiles: false` turns it off.
+
 ## 0.9.5
 From a review of 0.9.4: the Mac check, the inbox notes and the session-start cue.
 - **The Mac check runs weekly and on demand.** GitHub often never assigns a macOS machine, and the job is cancelled after 15 minutes without running a test, so a commit with nothing wrong showed a red check. The macOS tests now run every Monday and from the Actions tab (Run workflow); Linux and Windows still run on every change.

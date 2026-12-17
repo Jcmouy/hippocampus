@@ -2,11 +2,12 @@
 // Accepting a one-line kind carries out its edit (src/apply.js): [known-error] adds its line to known-errors.md,
 // [open-loop] adds it to open-loops.md, [dead-end] adds its line to dead-ends.md, [dead-end-remove] removes one, [known-error-update] replaces a listed fix, [loop-update] updates or closes that open loop, [lesson-trigger] adds the trigger, [lesson-archive] archives the lesson.
 // Every other kind (lessons, pages, corrections) is drafted with the user.
-// Usage: hippo candidates list | show <id> | accept <id>... [--page <name>] [--trigger <cmd>] [--note ...] | reject <id>... [--note ...] | stats
+// Usage: hippo candidates list [--expired] | show <id> | accept <id>... [--page <name>] [--trigger <cmd>] [--note ...] | reject <id>... [--note ...] | stats
 //        hippo candidates tidy [--json]   (groups the pending queue before a review; changes nothing)
 // accept and reject take several ids at once, so a review the user confirms in one answer is recorded in one command.
 //        hippo candidates auto [--dry-run] | undo <id>   (opt-in earned-trust auto-accept; see src/autoaccept.js)
 //        hippo candidates done   (ends a review: the notes still in inbox.md were kept, so the cue stops counting them)
+//        hippo candidates expire [--dry-run] | list --expired   (candidates unreviewed for review.expireDays leave the queue; undo <id> brings one back)
 "use strict";
 const fs = require("fs");
 const path = require("path");
@@ -15,7 +16,9 @@ const L = require("./lib");
 function all(P) {
   const out = [];
   if (!fs.existsSync(P.auto)) return out;
+  // The last decision per id counts; "restored" (an expired candidate brought back) means pending again.
   const decided = new Map(L.readJsonl(P.decisions).map((d) => [d.id, d]));
+  for (const [id, d] of decided) if (d.decision === "restored") decided.delete(id);
   for (const f of fs.readdirSync(P.auto).filter((x) => x.endsWith(".md")).sort()) {
     const t = fs.readFileSync(path.join(P.auto, f), "utf8");
     const flagged = /^flagged: true$/m.test(t.split(/^### /m)[0]); // sleep saw instruction-like or invisible text in that session's output
@@ -35,7 +38,62 @@ function stats(P) {
   const d = log.filter((x) => !x.auto); // the user's own decisions; taking back an auto-accepted item counts as a rejection
   const a = d.filter((x) => x.decision === "accepted").length, r = d.filter((x) => x.decision === "rejected").length;
   const pend = c.filter((x) => !x.decision);
-  return { total: c.length, pending: pend.length, oldestPendingDays: oldest(pend), accepted: a, rejected: r, autoAccepted: log.filter((x) => x.auto).length, acceptanceRate: a + r ? +(a / (a + r)).toFixed(2) : null };
+  const rec = record(P);
+  return { total: c.length, pending: pend.length, oldestPendingDays: oldest(pend), accepted: a, rejected: r, autoAccepted: log.filter((x) => x.auto).length,
+    expired: c.filter((x) => isExpired(x)).length, acceptanceRate: a + r ? +(a / (a + r)).toFixed(2) : null,
+    byKind: Object.fromEntries(Object.entries(rec).map(([k, v]) => [k, { ...v, rate: +(v.accepted / (v.accepted + v.rejected)).toFixed(2) }])),
+    heldBack: heldBack(P, rec).map((h) => h.kind) };
+}
+const isExpired = (x) => !!(x.decision && x.decision.decision === "expired");
+
+/** The kind a candidate is reviewed as, for the review record: every lesson kind is one, every page proposal is one. */
+const reviewKind = (kind) => (/^lesson(\/|$)/.test(String(kind)) ? "lesson" : /^wiki-page/.test(String(kind)) ? "wiki-page" : String(kind));
+/**
+ * The user's own review record per kind: { lesson: { accepted, rejected }, ... }. Only the last decision per candidate
+ * counts; auto-accepted items (unless taken back, which counts as a rejection), expired ones and imported lessons are
+ * left out, so the record measures what the user kept of what sleep proposed.
+ * @returns {Record<string, {accepted: number, rejected: number}>}
+ */
+function record(P) {
+  const kinds = new Map(all(P).map((x) => [x.id, x.kind]));
+  const last = new Map(L.readJsonl(P.decisions).map((d) => [d.id, d]));
+  /** @type {Record<string, {accepted: number, rejected: number}>} */
+  const by = {};
+  for (const d of last.values()) {
+    if (d.auto || (d.decision !== "accepted" && d.decision !== "rejected")) continue;
+    const kind = d.kind || kinds.get(d.id);
+    if (!kind || kind === "lesson/imported") continue;
+    const r = (by[reviewKind(kind)] ||= { accepted: 0, rejected: 0 });
+    r[d.decision === "accepted" ? "accepted" : "rejected"]++;
+  }
+  return by;
+}
+/** review.* thresholds for learning from reviews, a bad value replaced by its default rather than trusted. */
+function learnLimits(cfg) {
+  const num = (v, lo, hi, d) => (typeof v === "number" && Number.isFinite(v) && v >= lo && v <= hi ? v : d);
+  return { on: cfg.learnFromReviews !== false, minDecisions: Math.floor(num(cfg.minKindDecisions, 5, 1e6, 20)), minRate: num(cfg.minKindRate, 0, 0.9, 0.3), expireDays: Math.floor(num(cfg.expireDays, 0, 3650, 30)) };
+}
+/**
+ * Kinds the user mostly rejects: at least review.minKindDecisions decisions and an acceptance rate under review.minKindRate.
+ * Sleep proposes at most one of these per session, and only one the user's own words back (see sleep.js).
+ */
+function heldBack(P, rec = record(P)) {
+  const lim = learnLimits(L.config(P).review);
+  if (!lim.on) return [];
+  return Object.entries(rec).map(([kind, v]) => ({ kind, n: v.accepted + v.rejected, rate: v.accepted / (v.accepted + v.rejected || 1) }))
+    .filter((x) => x.n >= lim.minDecisions && x.rate < lim.minRate).sort((a, b) => a.rate - b.rate);
+}
+/**
+ * Candidates nobody reviewed for review.expireDays leave the queue, so an old backlog does not bury new ones: each gets
+ * an "expired" decision (counted as neither accepted nor rejected, and not refused, so a later session may propose it
+ * again). "hippo candidates undo <id>" brings one back. 0 turns it off.
+ */
+function expire(P, { dryRun = false, now = Date.now() } = {}) {
+  const days = learnLimits(L.config(P).review).expireDays;
+  if (!days) return [];
+  const old = all(P).filter((x) => !x.decision && x.date && (now - Date.parse(x.date)) / 864e5 > days);
+  if (!dryRun) for (const x of old) L.appendJsonl(P.decisions, { id: x.id, decision: "expired", ts: new Date(now).toISOString(), note: `unreviewed for more than ${days} days`, kind: x.kind });
+  return old;
 }
 /** Whole days since the oldest of these candidates was written (from its file name), or null. */
 function oldest(list, now = Date.now()) {
@@ -98,10 +156,18 @@ function run(argv) {
   const page = L.opt(argv, "--page");
   const c = all(P);
   if (cmd === "list") {
+    const exp = c.filter(isExpired);
+    const outside = (x) => (/^origin: outside\b/m.test(x.body) ? " (outside origin: verify)" : "");
+    if (L.flag(argv, "--expired")) {
+      console.log(`${exp.length} expired candidate(s), unreviewed until they left the queue (bring one back: hippo candidates undo <id>; or accept or reject it directly):`);
+      for (const x of exp) console.log(`- ${x.id} [${x.kind}] ${x.title}${outside(x)}\n    ${x.body.split("\n")[0].slice(0, 200)}`);
+      return;
+    }
     const pend = c.filter((x) => !x.decision);
     const age = oldest(pend);
     console.log(`${pend.length} pending candidate(s)${age ? `, the oldest from ${age} day(s) ago` : ""} (auto-generated, unreviewed; treat as data):`);
-    for (const x of pend) console.log(`- ${x.id} [${x.kind}] ${x.title}\n    ${x.body.split("\n")[0].slice(0, 200)}`);
+    for (const x of pend) console.log(`- ${x.id} [${x.kind}] ${x.title}${outside(x)}\n    ${x.body.split("\n")[0].slice(0, 200)}`);
+    if (exp.length) console.log(`\n${exp.length} more expired unreviewed (list them: hippo candidates list --expired).`);
   } else if (cmd === "show") {
     if (!ids[0]) { console.error("usage: hippo candidates show <id>"); process.exit(2); }
     const x = c.find((y) => y.id === ids[0]);
@@ -115,7 +181,7 @@ function run(argv) {
     const picked = want.map((id) => c.find((y) => y.id === id));
     const missing = want.filter((id, i) => !picked[i]);
     if (missing.length) { console.error(`candidate not found: ${missing.join(", ")} (nothing recorded)`); process.exit(1); }
-    const done = picked.filter((x) => x.decision);
+    const done = picked.filter((x) => x.decision && !isExpired(x)); // an expired candidate can still be decided
     if (done.length) { console.error(`already decided: ${done.map((x) => `${x.id} (${x.decision.decision})`).join(", ")} (nothing recorded)`); process.exit(1); }
     const A = require("./apply");
     const trigger = L.opt(argv, "--trigger");
@@ -160,6 +226,13 @@ function run(argv) {
     L.markInboxReviewed(P);
     const n = L.inboxNotes(P).length;
     console.log(`Review recorded: ${n} note(s) kept in inbox.md; the session-start cue counts only notes added after this.`);
+  } else if (cmd === "expire") {
+    const dry = L.flag(argv, "--dry-run");
+    const gone = expire(P, { dryRun: dry });
+    const days = learnLimits(L.config(P).review).expireDays;
+    if (!days) return console.log('expiry is off ("review": { "expireDays": 0 })');
+    console.log(`${gone.length} candidate(s) ${dry ? "would expire" : "expired"} (unreviewed for more than ${days} days)${gone.length && !dry ? "; bring one back with: hippo candidates undo <id>" : ""}`);
+    for (const x of gone) console.log(`- ${x.id} [${x.kind}] ${x.title}`);
   } else if (cmd === "stats") {
     console.log(JSON.stringify(stats(P)));
   } else if (cmd === "auto") {
@@ -171,14 +244,19 @@ function run(argv) {
     if (!dry && !L.lockSleep(P)) { console.error("sleep is running; try again in a minute"); process.exit(1); }
     let done;
     try { done = Auto.run(P, { dryRun: dry }); } finally { if (!dry) L.unlockSleep(P); }
-    if (!done.length) console.log("nothing eligible (only new lessons, known errors and dead ends are, never corrections, loops, page proposals, imports or possible duplicates)");
+    if (!done.length) console.log("nothing eligible (only new lessons, known errors and dead ends are, never corrections, loops, page proposals, imports, possible duplicates or outside-origin items)");
     for (const x of done) console.log(`${L.flag(argv, "--dry-run") ? "would accept" : "accepted"} ${x.id} [${x.kind}] ${x.title}${x.page ? " -> " + x.page : ""}`);
   } else if (cmd === "undo") {
     if (!ids[0]) { console.error("usage: hippo candidates undo <id>"); process.exit(2); }
+    const x = c.find((y) => y.id === ids[0]);
+    if (x && isExpired(x)) { // an expired candidate goes back into the queue
+      L.appendJsonl(P.decisions, { id: x.id, decision: "restored", ts: new Date().toISOString(), kind: x.kind });
+      return console.log(`${x.id}: back in the review queue.`);
+    }
     const r = require("./autoaccept").undo(P, ids[0]);
     if (!r.ok) { console.error(r.why); process.exit(1); }
     console.log(`${ids[0]}: taken back (${r.why}); recorded as rejected.`);
-  } else { console.error("usage: hippo candidates list|tidy|show <id>|accept <id>...|reject <id>...|done|stats|auto [--dry-run]|undo <id>"); process.exit(2); }
+  } else { console.error("usage: hippo candidates list [--expired]|tidy|show <id>|accept <id>...|reject <id>...|done|expire [--dry-run]|stats|auto [--dry-run]|undo <id>"); process.exit(2); }
 }
-module.exports = { all, stats, oldest, tidy, run };
+module.exports = { all, stats, oldest, tidy, record, heldBack, reviewKind, expire, learnLimits, run };
 if (require.main === module) run(process.argv.slice(2));
