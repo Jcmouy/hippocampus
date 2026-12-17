@@ -42,7 +42,9 @@ function transcripts(P, terms, { days = 90, max = 8, project = "" } = {}) {
   for (const t of L.listTranscripts(P)) {
     if (t.mtime < cutoff) continue;
     const tr = L.readTranscript(t.file);
-    if (project && !fold(tr.cwd || t.dir).includes(project)) continue;
+    // A session counts for a project when it ran there or edited files there (one started in the home folder that
+    // worked on a repo has the home folder as its cwd).
+    if (project && !fold(tr.cwd || t.dir).includes(project) && !tr.edited.some((f) => fold(f).includes(project))) continue;
     for (const turn of tr.turns) {
       const s = score(turn.text);
       if (s >= need) hits.push({ s, ts: turn.ts, role: turn.role, text: turn.text, cwd: tr.cwd, title: tr.title, session: tr.session });

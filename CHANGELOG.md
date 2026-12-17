@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.8
+From a review of 0.10.7.
+- **Past sessions by project, wherever they started.** `hippo recall --project <name>` now also finds sessions that edited files in that project, not only those started in it, so a session started in the home folder that worked on a repo is no longer left out.
+- **Docs.** `--project` is listed with `hippo recall` in `docs/reference.md`.
+
 ## 0.10.7
 From a review of 0.10.6.
 - **One repo, listed once.** A repo written in two letter cases in the same session (as Windows allows, `E:\Proj\Shop` and `e:\proj\shop`) is now listed once in the episode's projects, and sleep reads its docs once.

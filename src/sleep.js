@@ -313,7 +313,6 @@ function parseJson(text) {
 const clean = (s, n = 400) => L.redact(L.stripInvisible(String(s || ""))).replace(/\s+/g, " ").trim().replace(/^#+\s*/, "").slice(0, n);
 const arr = (a, n, len) => (Array.isArray(a) ? a.slice(0, n).map((x) => clean(x, len)).filter(Boolean) : []);
 
-/** Git repos the session actually touched (so the cue can match the real project, not only the launch folder). */
 /** Git repos (root folders) of the files the session edited, outside the vault: the surest sign of what it worked on. */
 function editedRepos(P, tr) {
   const D = require("./deadends"), v = L.norm(P.vault);
@@ -325,6 +324,7 @@ function editedRepos(P, tr) {
   }
   return [...out.values()];
 }
+/** Git repos the session actually touched (so the cue can match the real project, not only the launch folder). */
 function detectRepos(P, tr) {
   // Keyed by the normalized path: Windows paths ignore case, so E:\Proj\Shop and e:\proj\shop are one repo.
   const found = new Map(editedRepos(P, tr).map((r) => [L.norm(r), r]));
