@@ -91,13 +91,19 @@ function heldBack(P, rec = record(P)) {
 function expire(P, { dryRun = false, now = Date.now() } = {}) {
   const days = learnLimits(L.config(P).review).expireDays;
   if (!days) return [];
-  // A candidate brought back with undo starts a new wait from that day, so the next sleep run does not expire it again.
-  const restored = new Map();
-  for (const d of L.readJsonl(P.decisions)) if (d.decision === "restored" && d.ts) restored.set(d.id, Date.parse(d.ts));
-  const since = (x) => Math.max(Date.parse(x.date), restored.get(x.id) || 0);
+  const since = waitStart(P);
   const old = all(P).filter((x) => !x.decision && x.date && (now - since(x)) / 864e5 > days);
   if (!dryRun) for (const x of old) L.appendJsonl(P.decisions, { id: x.id, decision: "expired", ts: new Date(now).toISOString(), note: `unreviewed for more than ${days} days`, kind: x.kind });
   return old;
+}
+/**
+ * When each candidate's wait for review began, in ms: the day it was written, or the day undo brought it back from
+ * expiry, so a restored candidate starts a new wait instead of expiring (or being called about to expire) at once.
+ */
+function waitStart(P) {
+  const restored = new Map();
+  for (const d of L.readJsonl(P.decisions)) if (d.decision === "restored" && d.ts) restored.set(d.id, Date.parse(d.ts));
+  return (/** @type {{id: string, date?: string}} */ x) => Math.max(Date.parse(x.date || "") || 0, restored.get(x.id) || 0);
 }
 /** Whole days since the oldest of these candidates was written (from its file name), or null. */
 function oldest(list, now = Date.now()) {
@@ -262,5 +268,5 @@ function run(argv) {
     console.log(`${ids[0]}: taken back (${r.why}); recorded as rejected.`);
   } else { console.error("usage: hippo candidates list [--expired]|tidy|show <id>|accept <id>...|reject <id>...|done|expire [--dry-run]|stats|auto [--dry-run]|undo <id>"); process.exit(2); }
 }
-module.exports = { all, stats, oldest, tidy, record, heldBack, reviewKind, expire, learnLimits, run };
+module.exports = { all, stats, oldest, tidy, record, heldBack, reviewKind, expire, learnLimits, waitStart, run };
 if (require.main === module) run(process.argv.slice(2));

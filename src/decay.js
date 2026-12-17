@@ -76,12 +76,15 @@ function knownRepos(P) {
   return [...found.values()];
 }
 const VAULT_DIRS = /^(wiki|raw|episodes|inbox|memory|template)\//; // the vault's own files, which change all the time
-/** Relative file paths a page names (src/lib/start-point.ts), without links, URLs or the vault's own folders. */
+/**
+ * Relative file paths a page names (src/lib/start-point.ts, or src\\lib\\start-point.ts as Windows writes it, read as
+ * the same path), without links, URLs, absolute paths or the vault's own folders.
+ */
 function namedFiles(body) {
   const text = String(body).replace(/\b[a-z][a-z0-9+.-]*:\/\/\S+/gi, " ").replace(/\[\[[^\]]*\]\]/g, " ");
   const out = new Set();
-  for (const m of text.matchAll(/(?<![\w.:/\\~-])((?:[\w.-]+\/)+[\w.-]+\.[A-Za-z][A-Za-z0-9]{0,5})(?![\w/])/g)) {
-    const rel = m[1].replace(/^\.\//, "");
+  for (const m of text.matchAll(/(?<![\w.:/\\~-])((?:[\w.-]+[/\\])+[\w.-]+\.[A-Za-z][A-Za-z0-9]{0,5})(?![\w/\\])/g)) {
+    const rel = m[1].replace(/\\/g, "/").replace(/^\.\//, "");
     if (!VAULT_DIRS.test(rel) && !rel.split("/").includes("..")) out.add(rel);
   }
   return [...out];
