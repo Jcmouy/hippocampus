@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.7
+From a review of 0.10.6.
+- **One repo, listed once.** A repo written in two letter cases in the same session (as Windows allows, `E:\Proj\Shop` and `e:\proj\shop`) is now listed once in the episode's projects, and sleep reads its docs once.
+
 ## 0.10.6
 From a review of 0.10.5: project features now work when Claude Code starts in your home folder.
 - **Project from the files you edited.** A session started in the home folder (which is no project) used to propose open loops and dead ends with no project. Sleep now tags them with the one repo whose files the session edited, and lists the repos it edited in the episode.

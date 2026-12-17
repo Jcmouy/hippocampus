@@ -326,19 +326,20 @@ function editedRepos(P, tr) {
   return [...out.values()];
 }
 function detectRepos(P, tr) {
-  const found = new Set(editedRepos(P, tr));
+  // Keyed by the normalized path: Windows paths ignore case, so E:\Proj\Shop and e:\proj\shop are one repo.
+  const found = new Map(editedRepos(P, tr).map((r) => [L.norm(r), r]));
   const text = tr.turns.map((t) => t.text).join("\n");
   const re = /(?:[A-Za-z]:\\[^\s"'`*<>|?,;)\]]+|(?:~|\/)(?:[\w.@-]+\/)+[\w.@-]+)/g;
   for (const m of text.matchAll(re)) {
     let p = L.expandHome(m[0].replace(/[.\\/]+$/, ""));
     for (let i = 0; i < 8 && p.length > 3; i++) {
-      try { if (fs.existsSync(path.join(p, ".git"))) { found.add(p); break; } } catch {}
+      try { if (fs.existsSync(path.join(p, ".git"))) { if (!found.has(L.norm(p))) found.set(L.norm(p), p); break; } } catch {}
       const up = path.dirname(p);
       if (up === p) break;
       p = up;
     }
   }
-  return [...found].filter((p) => L.norm(p) !== L.norm(P.vault)).slice(0, 4);
+  return [...found.values()].filter((p) => L.norm(p) !== L.norm(P.vault)).slice(0, 4);
 }
 
 /** Cheap deterministic dedupe against what the vault already knows (no tokens spent). */
