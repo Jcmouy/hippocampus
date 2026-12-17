@@ -58,8 +58,12 @@ test("numbers with a decimal comma or thousands separators are read as written",
   assert.deepStrictEqual(n("1.234,5 km"), [["distance", "1234500"]]);
 });
 
-test("the conflicts module has no non-ASCII characters in its source", () => {
-  assert.doesNotMatch(fs.readFileSync(path.join(__dirname, "..", "src", "conflicts.js"), "utf8"), /[^\x00-\x7F]/);
+test("the code has no non-ASCII characters (src, hooks, bin)", () => {
+  const root = path.join(__dirname, "..");
+  for (const dir of ["src", "hooks", "bin"]) for (const f of fs.readdirSync(path.join(root, dir)).filter((x) => /\.(js|json)$/.test(x))) {
+    const bad = fs.readFileSync(path.join(root, dir, f), "utf8").split(/\r?\n/).findIndex((l) => /[^\x00-\x7F]/.test(l));
+    assert.strictEqual(bad, -1, `${dir}/${f} line ${bad + 1} has a non-ASCII character`);
+  }
 });
 
 // ---- review in one answer ----

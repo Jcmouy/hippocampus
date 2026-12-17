@@ -7,7 +7,10 @@ jobs:
     strategy:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
-        node: [22, 24]
+        node: [22, 26]   # the minimum and the newest LTS everywhere; Node 24 on Linux
+        include:
+          - os: ubuntu-latest
+            node: 24
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -28,5 +31,4 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm install --no-save --no-package-lock typescript@5.9.3 @types/node@22.20.8
-      - run: npx tsc -p .
+      - run: npm run typecheck

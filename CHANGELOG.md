@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.1
+From a review of 0.9.0: four small fixes, nothing in how Hippocampus behaves changes.
+- **CI tests Node 26**, the newest long-term-support release, on Linux, Windows and macOS, besides Node 22 everywhere and Node 24 on Linux.
+- **The settings example lists every setting.** `sleep.inputChars`, `sleep.turnChars` and `sleep.quietMinutes` were missing from it in `docs/reference.md`; a test now fails if the example and the defaults in the code differ.
+- **The code is plain ASCII everywhere.** One comment had an accented letter; the test that checked one file now checks every file in `src`, `hooks` and `bin`.
+- **`npm run typecheck` works on any machine.** It installs the same pinned TypeScript that CI uses (without saving it to `package.json`) and then checks the code. CI now runs that same command.
+
 ## 0.9.0
 Node 22 is now the minimum, and CI type-checks the code.
 - **Node 22 or newer.** Node 18 and 20 are past end of life (March 2025 and March 2026). `hippo doctor` now asks for Node 22, and CI tests Node 22 and 24 on Linux, Windows and macOS. Nothing in the code needs Node 22 yet, so an older Node keeps working until it does, but it is no longer tested.
