@@ -60,7 +60,7 @@ function oldKnownErrors(P) {
 }
 
 /** The git repos this vault knows: the vault itself and the projects its episodes ran in, where they still exist. */
-function knownRepos(P) {
+function knownRepos(P, { maxEpisodes = Infinity } = {}) {
   const found = new Map();
   const add = (p) => {
     const dir = L.expandHome(String(p || "").trim());
@@ -68,7 +68,9 @@ function knownRepos(P) {
     try { if (fs.existsSync(path.join(dir, ".git"))) found.set(L.norm(dir), dir); } catch {}
   };
   add(P.vault);
-  for (const f of L.walk(P.episodes).filter((x) => x.endsWith(".md"))) {
+  // Episode files start with their date, so the newest come last; a hook reads only the newest maxEpisodes.
+  const eps = L.walk(P.episodes).filter((x) => x.endsWith(".md")).sort((a, b) => path.basename(a).localeCompare(path.basename(b)));
+  for (const f of eps.slice(-Math.min(eps.length, maxEpisodes))) {
     const { fm } = L.fmOf(fs.readFileSync(f, "utf8"));
     add(fm.project);
     for (const x of [].concat(fm.projects || [])) add(x);
@@ -90,8 +92,8 @@ function namedFiles(body) {
   return [...out];
 }
 /** One git question with a short timeout; "" when git is missing or says nothing. */
-function git(repo, args) {
-  const r = require("child_process").spawnSync("git", ["-C", repo, ...args], { encoding: "utf8", windowsHide: true, timeout: 5000 });
+function git(repo, args, timeout = 5000) {
+  const r = require("child_process").spawnSync("git", ["-C", repo, ...args], { encoding: "utf8", windowsHide: true, timeout });
   return r.status === 0 ? String(r.stdout || "").trim() : "";
 }
 /**
@@ -99,22 +101,30 @@ function git(repo, args) {
  * or moved), so the page may describe code that is no longer there. The repo is the one known repo that has the file,
  * or, for a file gone from all of them, the one repo the page names whose history had it; when the page names repos
  * and none of them has the file, or more than one could be meant, the file is skipped rather than guessed.
- * Report only (hippo decay), with decay.watchFiles: false to turn it off; it runs git, so it stays out of the hooks.
+ * Reported by hippo decay, and for one page by the read hook when Claude opens it (pages, with a short git timeout and
+ * a few checks, so the hook stays fast); decay.watchFiles: false turns both off.
+ * @param {any} P
+ * @param {{maxChecks?: number, pages?: string[] | null, timeoutMs?: number, maxEpisodes?: number}} [opts]
  * @returns {Array<{name: string, file: string, repo: string, date: string, gone: boolean, updated: string}>}
  */
-function changedFiles(P, { maxChecks = 300 } = {}) {
+function changedFiles(P, opts = {}) {
+  const { maxChecks = 300, pages = null, timeoutMs = 5000, maxEpisodes = Infinity } = opts;
   if (L.config(P).decay.watchFiles === false) return [];
-  const repos = knownRepos(P);
+  const list = pages || L.wikiPages(P);
+  if (pages && !pages.some((f) => { try { return namedFiles(L.fmOf(fs.readFileSync(f, "utf8")).body).length > 0; } catch { return false; } })) return [];
+  const repos = knownRepos(P, { maxEpisodes });
   if (!repos.length) return [];
   const out = [];
   const cache = new Map();
   const lastChange = (repo, rel) => {
     const k = `${repo}\n${rel}`;
-    if (!cache.has(k)) cache.set(k, cache.size < maxChecks ? git(repo, ["log", "-1", "--format=%cs", "--", rel]) : "");
+    if (!cache.has(k)) cache.set(k, cache.size < maxChecks ? git(repo, ["log", "-1", "--format=%cs", "--", rel], timeoutMs) : "");
     return cache.get(k);
   };
-  for (const f of L.wikiPages(P)) {
-    const { fm, body } = L.fmOf(fs.readFileSync(f, "utf8"));
+  for (const f of list) {
+    let text0;
+    try { text0 = fs.readFileSync(f, "utf8"); } catch { continue; }
+    const { fm, body } = L.fmOf(text0);
     const updated = String(fm.updated || fm.created || "");
     if (!/^\d{4}-\d{2}-\d{2}/.test(updated)) continue;
     const files = namedFiles(body);

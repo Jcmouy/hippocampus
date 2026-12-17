@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.2
+Pages that describe code now find out when the code moves on, during the session and not only in `hippo decay`.
+- **A note when you open a stale page.** When Claude opens a wiki page that names a code file which changed after the page's last update (or is gone), the read hook adds a short note, once per session: check the code before relying on the page, and offer to update it.
+- **Sleep checks the pages you touched.** When a session edited a file that a page names, sleep shows that page to the model first, so it can propose a correction if the page no longer matches. Only the paths of edited files are read, never what was written. `decay.watchFiles: false` turns both off.
+- **Windows paths.** A page that writes a path as `src\lib\cart.ts` is checked like `src/lib/cart.ts`.
+- **Undo and the expiry warning.** A candidate you bring back with `candidates undo` is no longer called about to expire at session start.
+
 ## 0.10.1
 From a review of 0.10.0.
 - **Origin is stricter.** A short message of yours no longer marks a long proposal as yours: your words have to cover most of the proposal.

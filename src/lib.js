@@ -196,10 +196,10 @@ function outsideTool(b) {
   return "";
 }
 /** Reads only user prompts and assistant prose (never tool inputs/outputs, which carry most secrets and untrusted data);
- * of tool calls it keeps only the kind of outside content they brought in (outsideTool). */
+ * of tool calls it keeps only the kind of outside content they brought in (outsideTool) and the paths of edited files. */
 function readTranscript(file) {
-  /** @type {{session: string, cwd: string, title: string, start: string, end: string, turns: Array<{role: string, ts: string, text: string}>, outside: string[]}} */
-  const meta = { session: path.basename(file, ".jsonl"), cwd: "", title: "", start: "", end: "", turns: [], outside: [] };
+  /** @type {{session: string, cwd: string, title: string, start: string, end: string, turns: Array<{role: string, ts: string, text: string}>, outside: string[], edited: string[]}} */
+  const meta = { session: path.basename(file, ".jsonl"), cwd: "", title: "", start: "", end: "", turns: [], outside: [], edited: [] };
   let raw;
   try { raw = fs.readFileSync(file, "utf8"); } catch { return meta; }
   for (const line of raw.split("\n")) {
@@ -211,7 +211,14 @@ function readTranscript(file) {
     if (o.sessionId) meta.session = o.sessionId;
     // Outside content read by the session or a subagent of it (names only, never what was read).
     if (o.message && o.type === "assistant" && Array.isArray(o.message.content)) {
-      for (const b of o.message.content) if (b && b.type === "tool_use") { const k = outsideTool(b); if (k && !meta.outside.includes(k)) meta.outside.push(k); }
+      for (const b of o.message.content) if (b && b.type === "tool_use") {
+        const k = outsideTool(b);
+        if (k && !meta.outside.includes(k)) meta.outside.push(k);
+        // The paths of files the session edited (never their content), so sleep can review pages that name them.
+        const inp = b.input || {};
+        const f = /^(Edit|Write|MultiEdit|NotebookEdit)$/.test(String(b.name || "")) ? String(inp.file_path || inp.notebook_path || "") : "";
+        if (f && meta.edited.length < 200) { const abs = path.resolve(o.cwd || meta.cwd || ".", f); if (!meta.edited.includes(abs)) meta.edited.push(abs); }
+      }
     }
     if (!o.message || o.isSidechain || o.isMeta) continue;
     if (o.type !== "user" && o.type !== "assistant") continue;
