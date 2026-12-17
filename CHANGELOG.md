@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.1
+From a review of 0.10.0.
+- **Origin is stricter.** A short message of yours no longer marks a long proposal as yours: your words have to cover most of the proposal.
+- **Undo lasts.** A candidate you bring back with `candidates undo` starts a new 30-day wait instead of expiring again at the next sleep.
+- **Expired is not reviewed.** A session whose candidates only expired is consolidated again when it grows.
+- **Fewer false alarms in decay.** A page that records a file's removal is no longer flagged once it was updated after the removal.
+- **A warning before expiry.** The session-start cue says how many candidates leave the queue within 3 days.
+
 ## 0.10.0
 Five additions that make learning follow your reviews and keep the memory honest about what changed.
 - **It learns from your reviews.** Once you have decided 20 candidates of one kind and kept fewer than 30% of them, sleep proposes at most one of that kind per session, and only one your own words in the session back. `hippo metrics` and `candidates stats` show the rate per kind and what is held back. Settings: `review.learnFromReviews`, `minKindDecisions`, `minKindRate`.
