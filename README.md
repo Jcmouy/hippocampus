@@ -21,7 +21,7 @@ Talk to Claude as usual. When you want the memory directly:
 - `/brain what did we decide about the API?` asks your notes.
 - `/brain recall the login bug` searches past sessions.
 - `/brain ingest https://example.org/article` saves a source.
-- `/brain inbox` reviews what it learned (about two minutes, about once a week).
+- `/brain inbox` reviews what it learned and the notes you left in `inbox.md` (about two minutes, about once a week).
 - `/brain lint` checks the notes for broken links, secrets and contradictions.
 
 With the plugin the skill is called `/hippocampus:brain`. Notes are written in the language you talk to Claude in.

@@ -3,7 +3,7 @@
 "use strict";
 const COMMANDS = {
   init: "create a vault from the template",
-  install: "add hooks and the /brain skill to Claude Code",
+  install: "add hooks and the brain and brain-review skills to Claude Code",
   uninstall: "remove the hooks (your vault is not touched)",
   doctor: "check the installation",
   cue: "print the session-start cue",

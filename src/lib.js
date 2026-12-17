@@ -34,6 +34,7 @@ function paths(vault = vaultDir()) {
     strength: path.join(vault, ".lesson-strength.json"),
     knownErrors: path.join(vault, "known-errors.md"),
     deadEnds: path.join(vault, "dead-ends.md"),
+    inboxNotes: path.join(vault, "inbox.md"),
     hookSeen: path.join(vault, ".hook-seen.json"),
     map: path.join(vault, ".map.html"),
     // Which files this session already read, for the read guard: short-lived session state, so it lives in the temp
@@ -266,6 +267,12 @@ function openLoops(P) {
   if (!fs.existsSync(P.loops)) return [];
   return stripBom(fs.readFileSync(P.loops, "utf8")).split(/\r?\n/).filter((l) => /^- \[ \] /.test(l)).map((l) => l.replace(/^- \[ \] /, ""));
 }
+/** The user's notes in inbox.md (its top-level list items), waiting to be triaged in "/brain inbox". */
+function inboxNotes(P) {
+  if (!fs.existsSync(P.inboxNotes)) return [];
+  return stripBom(fs.readFileSync(P.inboxNotes, "utf8")).split(/\r?\n/).filter((l) => /^[-*] +\S/.test(l)).map((l) => l.replace(/^[-*] +/, ""))
+    .filter((l) => !/^triaged\b/i.test(l)); // a line that only records an earlier triage is not a note
+}
 function wikiPages(P, { archive = false } = {}) {
   return walk(P.wiki)
     .filter((f) => f.endsWith(".md") && !(path.dirname(f) === P.wiki && /^(index|log)\.md$/.test(path.basename(f))))
@@ -438,5 +445,5 @@ module.exports = {
   tokenize, STOPWORDS, stripPrivate, stripBom, readStrength, writeStrength, reinforce, lessonEvent, lessonScore, markLesson,
   expandHome, vaultDir, paths, config, DEFAULTS, noteLanguage, redact, stripInvisible, suspicious, tokensEst, capTokens,
   SECRET_PATTERNS, INJECTION_RES, INVISIBLE_TEST, listTranscripts, readTranscript, parseFrontmatter, fmOf, walk,
-  readJsonl, appendJsonl, logAccess, openLoops, wikiPages, loopTriggers, loopText, triggerMatches, isShellTool, SHELL_TOOLS, triggeredLoops, seenOnce, forgetSeen, hintLines, writeAtomic, lockSleep, unlockSleep, hookContext, words, jaccard, overlap, today, norm, eolOf, slug, flag, opt, positional,
+  readJsonl, appendJsonl, logAccess, openLoops, inboxNotes, wikiPages, loopTriggers, loopText, triggerMatches, isShellTool, SHELL_TOOLS, triggeredLoops, seenOnce, forgetSeen, hintLines, writeAtomic, lockSleep, unlockSleep, hookContext, words, jaccard, overlap, today, norm, eolOf, slug, flag, opt, positional,
 };

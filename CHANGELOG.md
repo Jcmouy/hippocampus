@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.3
+From a review of 0.9.2: one gap closed and one connection made.
+- **Your inbox notes get reviewed.** Notes in `inbox.md` (yours, or a lesson Claude offered to jot there) were never read again: `/brain inbox` only looked at the review queue. It now proposes what to do with each note in the same list (a lesson, an open loop, a source to ingest, or keep it), removes a note once it lives elsewhere, and the session-start cue says how many notes are waiting.
+- **The review skill cannot repair links on its own.** `brain-review` blocked `lint --fix-links` only when the flag came right after `lint`; with `--vault` first it ran without asking. Any `lint` with `--fix-links` or `--report` is now blocked there, whatever the order.
+- **`hippo help`** says that `install` adds both skills.
+
 ## 0.9.2
 From a review of the hooks and the skill: reminders now reach PowerShell commands, and reviews cost the main conversation less.
 - **Reminders for PowerShell commands.** On Windows, Claude Code runs commands with a PowerShell tool as well as Bash. The hooks listened only to Bash, so a dead end, a lesson's trigger, a `@when` reminder or a known error's fix never showed for a PowerShell command. They now listen to both, and "is not recognized as the name of a cmdlet" counts as an error. With `hippo install`, re-run it (`hippo doctor` says so); the plugin gets it on update.

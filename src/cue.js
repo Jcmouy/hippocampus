@@ -68,6 +68,9 @@ function build(P, cwd) {
       ? `Candidates awaiting the user's review: ${pend.length}, the oldest from ${age} days ago. Nothing becomes knowledge until it is reviewed: once this session, at a natural pause, offer a quick review ("/brain inbox", about 2 minutes: hippo candidates tidy groups the likely duplicates, you propose a verdict for each, the user answers once)`
       : `Candidates awaiting the user's review: ${pend.length} (the user can say "/brain inbox")`);
   }
+  // The user's own notes in inbox.md are triaged in the same review, so they do not sit there unread.
+  const notes = L.inboxNotes(P).length;
+  if (notes) lines.push(`Notes in inbox.md waiting for triage: ${notes} (reviewed in "/brain inbox" too)`);
 
   const autoDone = require("./autoaccept").recent(P, cfg.lessons.noticeDays);
   if (autoDone.length) lines.push(`Auto-accepted without review (review.autoAccept): ${autoDone.slice(-3).map((d) => `${d.page || (d.deadEnd || d.kind === "dead-end" ? "a dead end" : "a known error")} (${d.id})`).join(", ")}${autoDone.length > 3 ? ` (+${autoDone.length - 3})` : ""} (tell the user once; undo: hippo candidates undo <id>)`);
