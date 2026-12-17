@@ -6,8 +6,8 @@ jobs:
   test:
     strategy:
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-        node: [22, 26]   # the minimum and the newest LTS everywhere; Node 24 on Linux
+        os: [ubuntu-latest, windows-latest]
+        node: [22, 26]   # the minimum and the newest LTS; Node 24 on Linux; macOS runs in ci-macos.yml
         include:
           - os: ubuntu-latest
             node: 24

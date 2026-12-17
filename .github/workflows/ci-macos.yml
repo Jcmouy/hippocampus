@@ -1,0 +1,21 @@
+# macOS in a workflow of its own: GitHub's hosted macOS runners are often not assigned at all (the job is
+# cancelled after 15 minutes without running a step), and that should not turn the main ci check red.
+# A real test failure on macOS still shows here as a red check.
+name: ci-macos
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22   # the minimum; newer Node versions are tested on Linux and Windows
+      - run: npm test
+      - name: Template vault lints clean
+        shell: bash
+        run: node bin/hippo.js init "$RUNNER_TEMP/vault" && node bin/hippo.js lint --vault "$RUNNER_TEMP/vault"
+      - name: No secrets in the repository
+        run: node bin/hippo.js scan .
