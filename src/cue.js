@@ -7,7 +7,7 @@ const L = require("./lib");
 
 /**
  * Open loops in the order to show them for a context (a project folder, file or command): those whose @when trigger
- * matches it, then those tagged with its project, then the rest; newest first within each group, so a long list does
+ * matches it, then those tagged with its project (or a tag its name starts with, as qu-hay for qu-hay-web), then the rest; newest first within each group, so a long list does
  * not show the same oldest loops every time. Used by the session-start cue and by other assistants (MCP).
  */
 function rankLoops(lines, ctx) {
@@ -17,7 +17,7 @@ function rankLoops(lines, ctx) {
   const tagOf = (l) => ((l.match(/^\d{4}-\d{2}-\d{2} \(([^)]*)\)/) || [])[1] || "").toLowerCase();
   const dateOf = (l) => (l.match(/^(\d{4}-\d{2}-\d{2})/) || [])[1] || "";
   const rows = lines.map((l, i) => ({ l, i, triggers: L.loopTriggers(l).length > 0, hit: here(l) }));
-  const rel = (x) => (x.hit ? 0 : (proj && tagOf(x.l) === proj) || (base && x.l.toLowerCase().includes(base)) ? 1 : 2);
+  const rel = (x) => (x.hit ? 0 : (proj && require("./deadends").tagFits(tagOf(x.l), proj)) || (base && x.l.toLowerCase().includes(base)) ? 1 : 2);
   return rows.sort((a, b) => rel(a) - rel(b) || dateOf(b.l).localeCompare(dateOf(a.l)) || b.i - a.i);
 }
 

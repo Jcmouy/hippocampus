@@ -57,6 +57,24 @@ function projectOf(cwd) {
   }
   return projectName(cwd);
 }
+/** The root folder of the git repository a folder sits in, or "" (none, or only the home folder or a drive root). */
+function repoRoot(dir) {
+  let d = String(dir || "");
+  if (!d || !path.isAbsolute(d)) return "";
+  for (let i = 0; i < 30 && d; i++) {
+    if (isHomeOrRoot(d)) return "";
+    try { if (fs.existsSync(path.join(d, ".git"))) return d; } catch {}
+    const up = path.dirname(d);
+    if (up === d) return "";
+    d = up;
+  }
+  return "";
+}
+/**
+ * True when a project tag fits a project name: the same name, or the start of it before a dash, so one tag can cover
+ * a family of repos ("shop" for shop-api and shop-web). Prefixes shorter than 3 letters must match exactly.
+ */
+const tagFits = (tag, name) => !!tag && !!name && (tag === name || (tag.length >= 3 && name.startsWith(tag + "-")));
 const clean = (s, n) => L.redact(L.stripInvisible(L.stripPrivate(String(s || "")))).replace(/[\r\n|]+/g, " ").replace(/\s+/g, " ").trim().slice(0, n);
 
 /** Shared words over the shorter side (0 to 1); short texts count too, since a dead end is often a few words. */
@@ -118,13 +136,13 @@ function match(P, text, { minWords, minCoverage } = L.config(P).deadEnds) {
     .filter((d) => d.hit >= Math.min(minWords, d.sig.length) && d.coverage >= minCoverage).sort((a, b) => b.coverage - a.coverage || b.hit - a.hit);
 }
 
-/** True when a dead end's project is this folder's project, or one of the folders it sits in. */
+/** True when a dead end's project is this folder's project, or one of the folders it sits in (see tagFits). */
 function inProject(d, cwd) {
   if (!d.project) return false;
   // Folders below the home folder only: the user's own name, or "users", is not a project.
   const n = L.norm(cwd), h = L.norm(os.homedir());
   const segs = (h && n.startsWith(h + "/") ? n.slice(h.length + 1) : n).split("/").map((x) => projectName(x)).filter(Boolean);
-  return d.project === projectOf(cwd) || segs.includes(d.project);
+  return tagFits(d.project, projectOf(cwd)) || segs.some((x) => tagFits(d.project, x));
 }
 /** The newest dead ends of one project (its repo or folder name), for the session-start cue. */
 function forProject(P, cwd, n = L.config(P).deadEnds.cue) {
@@ -164,5 +182,5 @@ function run(argv) {
     process.exitCode = bad || risky.length ? 1 : 0;
   } else { console.error("usage: hippo deadends list | add <tried> --why <why> [--project <name>] | match <text> | check"); process.exit(2); }
 }
-module.exports = { read, add, remove, removeTried, rawLine, hint, key, match, nearest, similarity, forProject, inProject, projectName, projectOf, show, run, LINE, HEADER };
+module.exports = { read, add, remove, removeTried, rawLine, hint, key, match, nearest, similarity, forProject, inProject, projectName, projectOf, repoRoot, tagFits, show, run, LINE, HEADER };
 if (require.main === module) run(process.argv.slice(2));

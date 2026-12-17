@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.6
+From a review of 0.10.5: project features now work when Claude Code starts in your home folder.
+- **Project from the files you edited.** A session started in the home folder (which is no project) used to propose open loops and dead ends with no project. Sleep now tags them with the one repo whose files the session edited, and lists the repos it edited in the episode.
+- **One tag for a family of repos.** A tag such as `(qu-hay)` now counts for `qu-hay-web` and `qu-hay-api` too (a name that starts with the tag and a dash; tags shorter than 3 letters must match exactly), in the session-start cue, `memory_open_loops` and dead-end hints.
+- **Sleep sees the dead ends of the repos you worked in,** not only of the folder the session started in, so it can say when one no longer holds.
+
 ## 0.10.5
 From a review of 0.10.4.
 - **No false "gone" note after a cleanup.** A code file removed in the same commit that updated the page naming it (or before that commit, the same day) no longer makes `decay` and the stale-page note call the page out of date. The tie is settled by the commit times in the vault's git history.

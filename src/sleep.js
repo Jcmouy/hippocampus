@@ -174,7 +174,8 @@ function relatedDeadEnds(P, tr, n) {
   if (!n || !L.config(P).deadEnds.enabled) return [];
   const D = require("./deadends");
   const terms = new Set(sessionTerms(tr));
-  return D.read(P).filter((d) => !d.unsafe).map((d) => ({ d, score: (D.inProject(d, tr.cwd) ? 3 : 0) + d.sig.filter((w) => terms.has(w)).length }))
+  const places = [tr.cwd, ...detectRepos(P, tr)].filter(Boolean); // where it started and the repos it worked in
+  return D.read(P).filter((d) => !d.unsafe).map((d) => ({ d, score: (places.some((c) => D.inProject(d, c)) ? 3 : 0) + d.sig.filter((w) => terms.has(w)).length }))
     .filter((x) => x.score >= 2).sort((a, b) => b.score - a.score).slice(0, n)
     .map((x, i) => ({ id: `D${i + 1}`, line: D.rawLine(P, x.d.line), tried: x.d.tried, why: x.d.why }));
 }
@@ -313,8 +314,19 @@ const clean = (s, n = 400) => L.redact(L.stripInvisible(String(s || ""))).replac
 const arr = (a, n, len) => (Array.isArray(a) ? a.slice(0, n).map((x) => clean(x, len)).filter(Boolean) : []);
 
 /** Git repos the session actually touched (so the cue can match the real project, not only the launch folder). */
+/** Git repos (root folders) of the files the session edited, outside the vault: the surest sign of what it worked on. */
+function editedRepos(P, tr) {
+  const D = require("./deadends"), v = L.norm(P.vault);
+  const out = new Map();
+  for (const f of tr.edited || []) {
+    if (L.norm(f).startsWith(v + "/")) continue;
+    const r = D.repoRoot(path.dirname(String(f)));
+    if (r && L.norm(r) !== v && !out.has(L.norm(r))) out.set(L.norm(r), r);
+  }
+  return [...out.values()];
+}
 function detectRepos(P, tr) {
-  const found = new Set();
+  const found = new Set(editedRepos(P, tr));
   const text = tr.turns.map((t) => t.text).join("\n");
   const re = /(?:[A-Za-z]:\\[^\s"'`*<>|?,;)\]]+|(?:~|\/)(?:[\w.@-]+\/)+[\w.@-]+)/g;
   for (const m of text.matchAll(re)) {
@@ -471,7 +483,10 @@ function writeOutputs(P, tr, j, reviewed = [], shownLessons = [], shownLoops = [
   const D = require("./deadends");
   const deadEnds = (Array.isArray(j.dead_ends) ? j.dead_ends : []).slice(0, 3).map((x) => ({ tried: clean(x && x.tried, 200), why: clean(x && x.why, 240), evidence: clean(x && x.evidence, 200) }))
     .filter((x) => x.tried && x.why && L.tokenize(x.tried).length >= 2 && D.nearest(P, x.tried).score < 0.8 && !wasRejected(`${x.tried} ${x.why}`) && !isPending("dead-end", `${x.tried} ${x.why}`)); // already listed, refused or queued: drop
-  const project = D.projectOf(tr.cwd); // the repo (or folder) the session ran in, which is what the session-start cue matches
+  // The repo (or folder) the session ran in, which is what the session-start cue matches; a session started in the home
+  // folder has none, so the one repo whose files it edited stands in.
+  const edRepos = editedRepos(P, tr);
+  const project = D.projectOf(tr.cwd) || (edRepos.length === 1 ? D.projectName(edRepos[0]) : "");
   const deadById = new Map(shownDead.map((d) => [d.id, d]));
   const deadUpdates = [];
   for (const x of Array.isArray(j.dead_end_updates) ? j.dead_end_updates.slice(0, 2) : []) {
@@ -680,5 +695,5 @@ function run(argv) {
     if (!DRY) { try { const ok = require("./autoaccept").run(P); if (ok.length) log("auto-accepted:", ok.map((x) => x.id).join(", ")); } catch (e) { log("auto-accept error:", e.message); } }
   } finally { if (!DRY) unlock(); }
 }
-module.exports = { run, writeOutputs, originOf, editedPages, buildInput, inputStats, detectRepos, PROMPT, languageRule, relatedPages, relatedLessons, relatedLoops, relatedRejected, repoDocs, runModel, claudeBin, spawnClaude, winQuote, npmTarget };
+module.exports = { run, writeOutputs, originOf, editedPages, editedRepos, relatedDeadEnds, buildInput, inputStats, detectRepos, PROMPT, languageRule, relatedPages, relatedLessons, relatedLoops, relatedRejected, repoDocs, runModel, claudeBin, spawnClaude, winQuote, npmTarget };
 if (require.main === module) run(process.argv.slice(2));
