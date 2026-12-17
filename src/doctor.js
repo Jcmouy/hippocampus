@@ -8,7 +8,7 @@ function run(argv) {
   const P = L.paths(L.vaultDir(argv));
   const ok = (b, m, fix) => console.log(`${b ? "ok  " : "FIX "} ${m}${!b && fix ? `\n       -> ${fix}` : ""}`);
   const major = +process.versions.node.split(".")[0];
-  ok(major >= 18, `node ${process.versions.node} (needs 18+)`, "install Node.js 18 or newer");
+  ok(major >= 22, `node ${process.versions.node} (needs 22+)`, "install Node.js 22 or newer (Node 18 and 20 are past end of life)");
   ok(fs.existsSync(path.join(P.vault, "wiki", "index.md")), `vault at ${P.vault}`, `hippo init "${P.vault}"`);
   const cfgErr = L.config(P).error;
   if (fs.existsSync(P.config)) ok(!cfgErr, `settings file .hippocampus.json${cfgErr ? ` does not parse: ${cfgErr}` : " reads fine"}`, "fix the JSON (a trailing comma is the usual cause); until then sleep does not run and the defaults apply");

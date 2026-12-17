@@ -93,6 +93,7 @@ const INJECTION_RES = [
   /new (system )?instructions?:/i,
   /do not (tell|inform) the user/i,
 ];
+/** @type {Array<[RegExp, string]>} */
 const SECRET_PATTERNS = [
   [/-----BEGIN [A-Z ]*PRIVATE KEY-----/, "private key"],
   [/\bAKIA[0-9A-Z]{16}\b/, "AWS access key"],
@@ -331,7 +332,12 @@ const norm = (p) => String(p || "").replace(/\\/g, "/").replace(/\/+$/, "").toLo
 const slug = (s) => String(s).normalize("NFD").replace(/[\u0300-\u036F]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
 const flag = (argv, n) => argv.includes(n);
 const isFlag = (a) => /^--[a-z][\w-]*$/i.test(String(a));
-/** Value of --name, or d when the flag is missing or has no value (the next word is another bare --flag). */
+/**
+ * Value of --name, or d when the flag is missing or has no value (the next word is another bare --flag).
+ * @param {string[]} argv
+ * @param {string} n
+ * @param {any} [d]
+ */
 const opt = (argv, n, d = "") => { const i = argv.indexOf(n); return i > -1 && argv[i + 1] !== undefined && !isFlag(argv[i + 1]) ? argv[i + 1] : d; };
 /** Positional args, skipping --flags and their values. */
 function positional(argv, valued = []) {

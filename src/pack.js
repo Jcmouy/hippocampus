@@ -25,6 +25,10 @@ function depersonalize(s) {
 const cleanText = (s, n) => depersonalize(L.redact(L.stripInvisible(L.stripPrivate(String(s || ""))))).trim().slice(0, n);
 const leftovers = (s) => [...L.SECRET_PATTERNS.filter(([re]) => re.test(s)).map(([, w]) => w), ...(L.suspicious(s) ? ["instruction-like or invisible text"] : [])];
 
+/**
+ * @param {any} P
+ * @param {{tag?: string, status?: string}} [opts]
+ */
 function exportPack(P, { tag, status } = {}) {
   const out = [], skipped = [];
   for (const f of L.wikiPages(P)) {

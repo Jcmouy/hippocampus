@@ -204,7 +204,8 @@ function claims(P) {
       labels: [...new Set([fm.title, ...aliases].map((x) => fold(x).trim()).filter((x) => x.length >= 4))],
       // Names matched in plain text keep their case ("Postgres", not "costs"), so a page titled with a common word
       // does not claim every sentence that uses that word.
-      names: [...new Set([fm.title, ...aliases].map((x) => deaccent(x).trim()).filter((x) => x.length >= 2 && /[A-Z0-9]/.test(x)))] };
+      names: [...new Set([fm.title, ...aliases].map((x) => deaccent(x).trim()).filter((x) => x.length >= 2 && /[A-Z0-9]/.test(x)))],
+      listed: /** @type {Set<string>} */ (new Set()) }; // filled below, from the page's Contradictions section
   });
   const byName = new Map(pages.map((p) => [p.name, p]));
   // One regular expression for every page name written in plain text, built once (a vault can have thousands of sentences).

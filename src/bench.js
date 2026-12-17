@@ -52,6 +52,7 @@ function measure(P) {
   };
 }
 
+/** @returns {any[]} */
 function live(P, m, max) {
   const all = L.config(P), cfg = all.sleep;
   const sleep = require("./sleep");

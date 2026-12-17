@@ -10,7 +10,7 @@ Claude starts every session with a blank slate. With Hippocampus:
 - **You stay in charge.** What it proposes waits for your OK. Reviewing takes one short exchange: Claude suggests a verdict for each item and you answer once.
 
 ## Install
-You need [Claude Code](https://code.claude.com) and Node.js 18 or newer, on Windows, macOS or Linux. Inside Claude Code:
+You need [Claude Code](https://code.claude.com) and Node.js 22 or newer, on Windows, macOS or Linux. Inside Claude Code:
 ```
 /plugin install hippocampus --marketplace Jcmouy/hippocampus
 ```

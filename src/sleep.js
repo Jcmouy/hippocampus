@@ -57,12 +57,13 @@ function npmTarget(bin) {
  * process tree (best effort: Windows may already have lost track of claude once cmd.exe is gone).
  */
 function spawnClaude(bin, args, opts = {}) {
+  /** @type {import("child_process").SpawnSyncOptionsWithStringEncoding} */
   const base = { encoding: "utf8", windowsHide: true, ...opts };
   if (process.platform !== "win32" || /\.exe$/i.test(bin)) return cp.spawnSync(bin, args, base);
   const t = npmTarget(bin);
   if (t) return cp.spawnSync(t.file, [...t.pre, ...args], base);
   const r = cp.spawnSync(winQuote(bin), args.map(winQuote), { ...base, shell: true });
-  if (r.error && r.error.code === "ETIMEDOUT" && r.pid) cp.spawnSync("taskkill", ["/pid", String(r.pid), "/T", "/F"], { windowsHide: true, timeout: 10000 });
+  if (r.error && /** @type {NodeJS.ErrnoException} */ (r.error).code === "ETIMEDOUT" && r.pid) cp.spawnSync("taskkill", ["/pid", String(r.pid), "/T", "/F"], { windowsHide: true, timeout: 10000 });
   return r;
 }
 const fullInput = (tr, cfg) => tr.turns.map((t) => `[${t.role}] ${L.redact(L.stripInvisible(t.text)).slice(0, cfg.turnChars)}`).join("\n\n");
@@ -226,8 +227,9 @@ function runModel(P, cfg, prompt) {
   let out = null;
   try { out = JSON.parse(r.stdout); } catch {}
   const reported = out && Number.isFinite(+out.total_cost_usd) ? +out.total_cost_usd : null;
-  const neverStarted = r.error && r.error.code === "ENOENT";
+  const neverStarted = r.error && /** @type {NodeJS.ErrnoException} */ (r.error).code === "ENOENT";
   if (r.error || r.status !== 0 || !out) {
+    /** @type {Error & {cost?: number, ran?: boolean}} */
     const e = new Error("claude failed: " + (r.error ? r.error.message : (r.stderr || r.stdout || "no output").slice(0, 300)));
     e.cost = neverStarted ? 0 : (reported ?? (+cfg.runBudgetUsd || 0));
     e.ran = !neverStarted;

@@ -13,7 +13,7 @@ function graph(P) {
     const t = fs.readFileSync(f, "utf8");
     const { fm, body } = L.fmOf(t);
     return { id: path.basename(f, ".md"), file: path.relative(P.vault, f).replace(/\\/g, "/"), type: String(fm.type || "page"), status: String(fm.status || ""),
-      tldr: L.stripInvisible(String(fm.tldr || "")).slice(0, 240), tokens: L.tokensEst(t), links: [...new Set([...body.matchAll(/\[\[([^\]|#]+)/g)].map((m) => m[1].trim()))] };
+      tldr: L.stripInvisible(String(fm.tldr || "")).slice(0, 240), tokens: L.tokensEst(t), links: [...new Set([...body.matchAll(/\[\[([^\]|#]+)/g)].map((m) => m[1].trim()))], in: 0, out: 0 };
   });
   const ids = new Set(nodes.map((n) => n.id));
   const archived = new Set(L.wikiPages(P, { archive: true }).map((f) => path.basename(f, ".md"))); // a link to an archived page is not broken (lint agrees)

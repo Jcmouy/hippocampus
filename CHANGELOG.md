@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.0
+Node 22 is now the minimum, and CI type-checks the code.
+- **Node 22 or newer.** Node 18 and 20 are past end of life (March 2025 and March 2026). `hippo doctor` now asks for Node 22, and CI tests Node 22 and 24 on Linux, Windows and macOS. Nothing in the code needs Node 22 yet, so an older Node keeps working until it does, but it is no longer tested.
+- **Type-checked JavaScript.** CI runs the TypeScript compiler over the plain JavaScript (`tsconfig.json`, `checkJs`, `npm run typecheck`). There is still no build step and nothing to install: TypeScript is fetched in CI only. The check found no bug; a few JSDoc type notes were added where the compiler could not infer a type.
+
 ## 0.8.8
 From a review of 0.8.7: two improvements to how open loops are listed.
 - **Other assistants get a shorter, better-ordered list.** The MCP `memory_open_loops` returned every open loop, oldest first, and put first only the ones whose trigger matched the context. It now uses the same order as the session-start cue (trigger matches, then loops tagged with the project, then newest first) and lists 15 at most, with a count of the rest; `limit: 0` lists them all. On a list of 47 loops that is less than half the text.

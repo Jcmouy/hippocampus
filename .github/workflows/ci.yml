@@ -7,10 +7,7 @@ jobs:
     strategy:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
-        node: [20, 22]
-        include:
-          - os: ubuntu-latest   # Node 18 is past end of life; one job keeps the "Node 18+" promise honest
-            node: 18
+        node: [22, 24]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -23,3 +20,13 @@ jobs:
         run: node bin/hippo.js init "$RUNNER_TEMP/vault" && node bin/hippo.js lint --vault "$RUNNER_TEMP/vault"
       - name: No secrets in the repository
         run: node bin/hippo.js scan .
+  typecheck:
+    # Type-checks the plain JavaScript (tsconfig.json, checkJs). Users install nothing: TypeScript is fetched here only.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-save --no-package-lock typescript@5.9.3 @types/node@22.20.8
+      - run: npx tsc -p .

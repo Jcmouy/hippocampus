@@ -19,7 +19,8 @@ function files(dir, out = []) {
 }
 function scan(dir, extra = []) {
   const found = [];
-  const patterns = [...L.SECRET_PATTERNS, ...extra.map((s) => [new RegExp(s, "i"), `custom pattern ${s}`])];
+  /** @type {Array<[RegExp, string]>} */
+  const patterns = [...L.SECRET_PATTERNS, ...extra.map((s) => /** @type {[RegExp, string]} */ ([new RegExp(s, "i"), `custom pattern ${s}`]))];
   for (const f of files(dir)) {
     const lines = L.stripBom(fs.readFileSync(f, "utf8")).split(/\r?\n/); // a leading BOM from a Windows editor is not hidden text
     lines.forEach((line, i) => {

@@ -156,14 +156,14 @@ function run(argv) {
   } else if (cmd === "stats") {
     console.log(JSON.stringify(stats(P)));
   } else if (cmd === "auto") {
-    const A = require("./autoaccept");
-    const g = A.gate(P);
+    const Auto = require("./autoaccept");
+    const g = Auto.gate(P);
     console.log(`auto-accept: ${g.why}`);
     if (!g.ok) return;
     const dry = L.flag(argv, "--dry-run");
     if (!dry && !L.lockSleep(P)) { console.error("sleep is running; try again in a minute"); process.exit(1); }
     let done;
-    try { done = A.run(P, { dryRun: dry }); } finally { if (!dry) L.unlockSleep(P); }
+    try { done = Auto.run(P, { dryRun: dry }); } finally { if (!dry) L.unlockSleep(P); }
     if (!done.length) console.log("nothing eligible (only new lessons, known errors and dead ends are, never corrections, loops, page proposals, imports or possible duplicates)");
     for (const x of done) console.log(`${L.flag(argv, "--dry-run") ? "would accept" : "accepted"} ${x.id} [${x.kind}] ${x.title}${x.page ? " -> " + x.page : ""}`);
   } else if (cmd === "undo") {
