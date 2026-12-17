@@ -42,7 +42,7 @@ const key = (k) => k.sig.join(" ");
 const unsafe = (line) => L.suspicious(line) || L.SECRET_PATTERNS.some(([re]) => re.test(line));
 
 // Words are matched in any case; an error code such as ENOENT only in capitals, so words like "else" or "every" don't count.
-const LOOKS_LIKE_ERROR = /\b(error|errno|exception|traceback|failed|failure|fatal|panic|denied|refused|not found|cannot|can't|unable|invalid)\b/i;
+const LOOKS_LIKE_ERROR = /\b(error|errno|exception|traceback|failed|failure|fatal|panic|denied|refused|not found|not recognized|cannot|can't|unable|invalid)\b/i; // "not recognized": PowerShell and cmd.exe for a missing command
 const ERROR_CODE = /\bE[A-Z]{3,}\b/;
 /** True when a text reads like an error message (the post-tool hook and the prompt hint only match known errors then). */
 const looksLikeError = (t) => LOOKS_LIKE_ERROR.test(t) || ERROR_CODE.test(t);

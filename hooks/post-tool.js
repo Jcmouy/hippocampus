@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// PostToolUse / PostToolUseFailure hook (Bash): when a command fails with an error listed in known-errors.md,
+// PostToolUse / PostToolUseFailure hook (Bash and PowerShell): when a command fails with an error listed in known-errors.md,
 // reminds Claude of the fix that worked before. Never blocks; each error is shown at most once per session.
 "use strict";
 const fs = require("fs");

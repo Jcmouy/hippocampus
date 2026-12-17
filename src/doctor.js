@@ -37,6 +37,8 @@ function run(argv) {
     const m = hooks.match(/"--vault","((?:\\\\|[^"\\])+)"|--vault \\"((?:\\\\|[^"\\])+)\\"/);
     if (m) ok(path.resolve(JSON.parse(`"${m[1] || m[2]}"`)) === P.vault, `hooks point at this vault`, "re-run hippo install with the right --vault");
     ok(fs.existsSync(path.join(P.claudeHome, "skills", "brain", "SKILL.md")), "skill /brain installed", "hippo install");
+    ok(fs.existsSync(path.join(P.claudeHome, "skills", "brain-review", "SKILL.md")), "skill brain-review installed", "added in 0.9.2: re-run hippo install");
+    ok(/PowerShell/.test(hooks), "hooks also listen to the PowerShell tool", "added in 0.9.2: re-run hippo install so reminders show for PowerShell commands too");
   }
   // Check the very claude that sleep and bench will run, started the same way (no model call: --version only).
   const sl = require("./sleep");

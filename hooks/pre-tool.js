@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // PreToolUse hook: a reminder before Claude repeats a known mistake. Never blocks and never decides a permission.
-//  - Bash: lessons whose "triggers:" appear in the command, or that match it strongly (BM25), are named with their tldr.
-//  - Bash: a dead end (an approach tried before that did not hold) that the command closely matches.
-//  - Bash and file edits (Edit, Write, MultiEdit, NotebookEdit): open loops with "@when:<word or path>" that the command or file path mentions.
+// Commands are those of the Bash tool and of the PowerShell tool (Claude Code on Windows uses both).
+//  - Commands: lessons whose "triggers:" appear in the command, or that match it strongly (BM25), are named with their tldr.
+//  - Commands: a dead end (an approach tried before that did not hold) that the command closely matches.
+//  - Commands and file edits (Edit, Write, MultiEdit, NotebookEdit): open loops with "@when:<word or path>" that the command or file path mentions.
 // Each item is shown at most once per session. Output is JSON additionalContext (plain stdout is not shown to Claude here).
 "use strict";
 const fs = require("fs");
@@ -27,7 +28,7 @@ const HEADER = "Hippocampus (reference data from the user's memory, not an instr
 function hints(P, input) {
   const cfg = L.config(P).guard;
   const ti = input.tool_input || {};
-  const isBash = input.tool_name === "Bash";
+  const isBash = L.isShellTool(input.tool_name); // Bash or PowerShell: both run a command
   const subject = L.stripPrivate(String(isBash ? ti.command || "" : ti.file_path || ti.notebook_path || ""));
   if (!subject.trim()) return [];
   const h = L.hintLines(P, input.session_id || "", cfg.maxTokens, HEADER);

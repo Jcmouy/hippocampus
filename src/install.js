@@ -1,4 +1,4 @@
-// Wires Hippocampus into Claude Code: hooks in ~/.claude/settings.json (merged, backed up, idempotent) and the /brain skill.
+// Wires Hippocampus into Claude Code: hooks in ~/.claude/settings.json (merged, backed up, idempotent) and the /brain and brain-review skills.
 // Usage: hippo install [--vault dir] [--auto-memory] [--keep-transcripts N] [--prompt-hint] [--shell-form] [--dry-run]
 //        hippo uninstall [--dry-run]
 // Never edits any CLAUDE.md: it prints a suggested snippet instead, because instruction files deserve a human review.
@@ -17,6 +17,8 @@ function hookEntry(script, vault, shellForm, timeout) {
     ? { type: "command", command: `node "${file}" --vault "${vault}"`, timeout }
     : { type: "command", command: process.execPath, args: [file, "--vault", vault], timeout };
 }
+// The tools that run shell commands: Bash, and on Windows the PowerShell tool (hooks that match only "Bash" never see it).
+const SHELLS = L.SHELL_TOOLS.join("|");
 const SCRIPTS = ["session-start", "session-end", "pre-compact", "prompt-hint", "pre-tool", "post-tool", "read-guard"];
 // Ours: points into this repo's hooks folder, or (after the repo moved) at one of our script names inside a
 // folder called hippocampus. A user's own hook that merely mentions the word is left alone.
@@ -41,29 +43,35 @@ function plan(settings, { vault, autoMemory, keepTranscripts, shellForm }) {
     if (matcher) g.matcher = matcher;
     (s.hooks[ev] ||= []).push(g);
   };
-  add("SessionStart", "startup|resume|clear|compact", "session-start.js", 15);
+  add("SessionStart", "startup|resume|clear|compact|fork", "session-start.js", 15);
   add("SessionEnd", "", "session-end.js", 5);
   add("PreCompact", "", "pre-compact.js", 10);
   add("UserPromptSubmit", "", "prompt-hint.js", 5); // reminders, dead ends and known-error fixes always; page and episode hints when promptHint.enabled
   add("PreToolUse", "Read", "read-guard.js", 5); // stops a second read of an unchanged file, once (readGuard.enabled)
-  add("PreToolUse", "Bash|Edit|Write|MultiEdit|NotebookEdit", "pre-tool.js", 5); // lesson and reminder before a command or edit; never blocks
-  add("PostToolUse", "Bash", "post-tool.js", 5); // known error -> the fix that worked before
-  add("PostToolUseFailure", "Bash", "post-tool.js", 5);
+  add("PreToolUse", `${SHELLS}|Edit|Write|MultiEdit|NotebookEdit`, "pre-tool.js", 5); // lesson and reminder before a command or edit; never blocks
+  add("PostToolUse", SHELLS, "post-tool.js", 5); // known error -> the fix that worked before
+  add("PostToolUseFailure", SHELLS, "post-tool.js", 5);
   if (autoMemory) s.autoMemoryDirectory = path.join(vault, "memory");
   if (keepTranscripts) s.cleanupPeriodDays = Math.max(+keepTranscripts || 0, s.cleanupPeriodDays || 0);
   return s;
 }
 
+/** Copies every skill in skill/ (brain, brain-review) to <claudeHome>/skills/<name>; returns the folders. */
 function copySkill(claudeHome, dry) {
-  const src = path.join(ROOT, "skill", "brain");
-  const dest = path.join(claudeHome, "skills", "brain");
-  if (dry) return dest;
-  fs.mkdirSync(dest, { recursive: true });
-  for (const f of fs.readdirSync(src)) {
-    const t = fs.readFileSync(path.join(src, f), "utf8").split("${CLAUDE_PLUGIN_ROOT}").join(ROOT); // the plugin gets this from Claude Code; a manual install fills it in
-    fs.writeFileSync(path.join(dest, f), t);
+  const out = [];
+  for (const name of fs.readdirSync(path.join(ROOT, "skill"))) {
+    const src = path.join(ROOT, "skill", name);
+    if (!fs.existsSync(path.join(src, "SKILL.md"))) continue;
+    const dest = path.join(claudeHome, "skills", name);
+    out.push(dest);
+    if (dry) continue;
+    fs.mkdirSync(dest, { recursive: true });
+    for (const f of fs.readdirSync(src)) {
+      const t = fs.readFileSync(path.join(src, f), "utf8").split("${CLAUDE_PLUGIN_ROOT}").join(ROOT); // the plugin gets this from Claude Code; a manual install fills it in
+      fs.writeFileSync(path.join(dest, f), t);
+    }
   }
-  return dest;
+  return out;
 }
 
 function run(argv, { uninstall = false } = {}) {
@@ -87,11 +95,11 @@ function run(argv, { uninstall = false } = {}) {
   }
   fs.writeFileSync(file, JSON.stringify(next, null, 2) + "\n");
   if (uninstall) {
-    console.log(`Removed Hippocampus hooks from ${file}. The /brain skill folder and your vault were left in place.`);
-    console.log(`To remove the skill too, delete ${path.join(P.claudeHome, "skills", "brain")}. Your vault is yours: nothing in it was touched.`);
+    console.log(`Removed Hippocampus hooks from ${file}. The skill folders and your vault were left in place.`);
+    console.log(`To remove the skills too, delete ${path.join(P.claudeHome, "skills", "brain")} and ${path.join(P.claudeHome, "skills", "brain-review")}. Your vault is yours: nothing in it was touched.`);
     return;
   }
-  const skill = copySkill(P.claudeHome, false);
+  const skills = copySkill(P.claudeHome, false);
   if (L.flag(argv, "--prompt-hint")) {
     let c = {};
     try { c = JSON.parse(fs.readFileSync(P.config, "utf8")); } catch {}
@@ -99,7 +107,7 @@ function run(argv, { uninstall = false } = {}) {
     fs.writeFileSync(P.config, JSON.stringify(c, null, 2) + "\n");
   }
   console.log(`Hooks added to ${file} (SessionStart, SessionEnd, PreCompact, UserPromptSubmit, PreToolUse with the read guard, PostToolUse, PostToolUseFailure).`);
-  console.log(`Skill installed: ${skill} (use /brain in Claude Code).`);
+  console.log(`Skills installed: ${skills.join(", ")} (use /brain in Claude Code).`);
   if (!fs.existsSync(P.vault)) console.log(`Vault not found at ${P.vault}: run "hippo init" first.`);
   console.log(`\nOptional, after you review it: add these lines to ~/.claude/CLAUDE.md so every session knows the vault exists:\n
 ## Memory (Hippocampus)

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.2
+From a review of the hooks and the skill: reminders now reach PowerShell commands, and reviews cost the main conversation less.
+- **Reminders for PowerShell commands.** On Windows, Claude Code runs commands with a PowerShell tool as well as Bash. The hooks listened only to Bash, so a dead end, a lesson's trigger, a `@when` reminder or a known error's fix never showed for a PowerShell command. They now listen to both, and "is not recognized as the name of a cmdlet" counts as an error. With `hippo install`, re-run it (`hippo doctor` says so); the plugin gets it on update.
+- **Forked sessions get the cue.** A session forked from another one now starts with the same short cue as a resumed one.
+- **The skill understands other languages.** `/brain` lists example requests in Spanish and Portuguese, so Claude picks it up when you ask in those words.
+- **Fewer permission prompts.** While `/brain` is active, its read-only commands (find, recall, the candidate list, errors and dead ends lists, metrics, conflicts, doctor) run without asking. Anything that writes still asks.
+- **Reviews in a separate context.** A new `brain-review` skill reads the review queue, or does the semantic lint pass, in its own context and returns only the numbered list of proposed verdicts or findings. It cannot accept, reject, archive or edit anything; you decide in the main conversation as before.
+
 ## 0.9.1
 From a review of 0.9.0: four small fixes, nothing in how Hippocampus behaves changes.
 - **CI tests Node 26**, the newest long-term-support release, on Linux, Windows and macOS, besides Node 22 everywhere and Node 24 on Linux.

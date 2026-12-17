@@ -356,6 +356,11 @@ const loopTriggers = (l) => [...String(l).matchAll(TRIGGER_RE)].map((m) => (m[1]
 const loopText = (l) => String(l).replace(TRIGGER_RE, "").replace(/\s{2,}/g, " ").trim();
 const normMatch = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036F]/g, "").replace(/\\/g, "/");
 /** A trigger with a slash or a dot matches as text (a path, a file name); a word matches a whole word or phrase. */
+/** The tools that run a shell command: Bash everywhere, and the PowerShell tool that Claude Code uses on Windows. */
+const SHELL_TOOLS = ["Bash", "PowerShell"];
+/** @param {unknown} name */
+const isShellTool = (name) => SHELL_TOOLS.includes(String(name || ""));
+
 function triggerMatches(trigger, haystack) {
   const t = normMatch(trigger), h = normMatch(haystack);
   if (!t || !h) return false;
@@ -433,5 +438,5 @@ module.exports = {
   tokenize, STOPWORDS, stripPrivate, stripBom, readStrength, writeStrength, reinforce, lessonEvent, lessonScore, markLesson,
   expandHome, vaultDir, paths, config, DEFAULTS, noteLanguage, redact, stripInvisible, suspicious, tokensEst, capTokens,
   SECRET_PATTERNS, INJECTION_RES, INVISIBLE_TEST, listTranscripts, readTranscript, parseFrontmatter, fmOf, walk,
-  readJsonl, appendJsonl, logAccess, openLoops, wikiPages, loopTriggers, loopText, triggerMatches, triggeredLoops, seenOnce, forgetSeen, hintLines, writeAtomic, lockSleep, unlockSleep, hookContext, words, jaccard, overlap, today, norm, eolOf, slug, flag, opt, positional,
+  readJsonl, appendJsonl, logAccess, openLoops, wikiPages, loopTriggers, loopText, triggerMatches, isShellTool, SHELL_TOOLS, triggeredLoops, seenOnce, forgetSeen, hintLines, writeAtomic, lockSleep, unlockSleep, hookContext, words, jaccard, overlap, today, norm, eolOf, slug, flag, opt, positional,
 };
