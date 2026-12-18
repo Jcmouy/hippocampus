@@ -48,7 +48,7 @@ function paths(vault = vaultDir()) {
 }
 
 const DEFAULTS = {
-  cue: { maxTokens: 400, loops: 5, dueDays: 7, oldLoopDays: 7, followUpDays: 7 },
+  cue: { maxTokens: 400, loops: 5, dueDays: 7, oldLoopDays: 7, followUpDays: 7, pickedDays: 7 },
   sleep: { enabled: true, model: "haiku", language: "auto", runBudgetUsd: 0.15, maxUsdPerDay: 0.5, maxRunsPerDay: 12, minUserTurns: 3, inputChars: 48000, turnChars: 1800, quietMinutes: 20, reviewPages: 3, reviewChars: 1200 },
   promptHint: { enabled: false, maxTokens: 120, minScore: 1.5, minTerms: 2, maxPages: 2, episodes: true, episodeMinScore: 2, maxEpisodes: 1 },
   guard: { enabled: true, minScore: 2.5, minTerms: 2, maxLessons: 1, maxTokens: 120, planCheck: true, planMaxTokens: 250 },

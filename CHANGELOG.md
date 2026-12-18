@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.24
+From a review of 0.10.23.
+- **Lint leaves closed to-dos alone.** A bad `@due`, `@after`, `@every` or `@size` on a closed line was warned about, though nothing reads a closed loop's tags. Only open loops are checked now.
+- **A lighter `/brain`.** Its instructions had grown to 11.6 KB, read in full on every use. The open-loop details moved to `loops.md`, which `/brain` reads only when loops come up, so every other use reads about 3 KB less.
+- **The pick is not lost.** When the loop `hippo loop next` picked is still open and unchanged at the next session start in its project, the note names it once (`cue.pickedDays`, 7). A due one is left out, since it already leads the note.
+- **Docs.** `/brain` says that this project's loops come before older ones in `hippo loop next`, and the README says you can ask what to do next.
+
 ## 0.10.23
 From a review of 0.10.22.
 - **`hippo loop next` says when the blocker was dropped.** A loop freed because the loop it needed was dropped was shown with "the loop it waited for is closed", as if that work were done. It now says the loop was dropped, not done, so you check this one is still wanted.

@@ -136,6 +136,7 @@ function lint(P) {
   // A due day that is not a real date is ignored by the cue, so the loop would never come up as due.
   const allLoopLines = fs.existsSync(P.loops) ? L.stripBom(fs.readFileSync(P.loops, "utf8")).split(/\r?\n/).filter((x) => /^- \[[ xX]\] /.test(x)) : [];
   if (fs.existsSync(P.loops)) L.stripBom(fs.readFileSync(P.loops, "utf8")).split(/\r?\n/).forEach((l, i) => {
+    if (!/^- \[ \] /.test(l)) return; // a closed loop's tags are never read (hippo loop reopen brings them back, and lint then)
     // A quoted value with no closing quote is not read as a tag: the loop waits on no one, or for no loop.
     for (const m of l.matchAll(/@(waiting|needs|when):"([^"]*)$/g)) warn(P.loops, `line ${i + 1}: "@${m[1]}:" opens a quote that never closes, so it is not read (write @${m[1]}:"${m[2].trim()}")`);
     for (const m of l.matchAll(/@(waiting|needs):(\s|$)/g)) warn(P.loops, `line ${i + 1}: "@${m[1]}:" has nothing after it, so it is not read`);

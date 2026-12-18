@@ -126,6 +126,29 @@ function build(P, cwd, opts = {}) {
     lines.push(`Waiting on ${L.loopWaiting(follow.l)} for ${follow.age} days: ${L.stripInvisible(L.redact(L.loopText(follow.l))).slice(0, 140)} (ask once whether to follow up, for example with a short draft for the user to send${w ? `; when the reply comes: hippo loop wait ${w} --off, or hippo loop close ${w}` : ""})`);
     if (opts.log) L.logAccess(P, "cue-follow-up", { key: follow.k, session: String(opts.session || "").slice(0, 80) });
   }
+  // A loop hippo loop next (or memory_next_loop) picked before this session, still open with the same text, free to move
+  // and this project's: named once, so the pick is not lost between sessions (a due one already leads the list). Picks older than cue.pickedDays are left.
+  const picked = (() => {
+    const days = Number(cfg.cue.pickedDays);
+    if (!(days > 0)) return null;
+    const at = new Map(), named = new Map();
+    for (const a of L.readJsonl(P.access)) {
+      if (a.tool === "loop-next" && a.key) at.set(String(a.key), Date.parse(a.ts));
+      if (a.tool === "cue-picked" && a.key) named.set(String(a.key), Date.parse(a.ts));
+    }
+    if (!at.size) return null;
+    const now = Date.now(), D = require("./deadends"), proj = D.projectOf(cwd);
+    const fits = (/** @type {string} */ l) => !proj || D.tagFits(((l.match(/^\d{4}-\d{2}-\d{2} \(([^)]*)\)/) || [])[1] || "").toLowerCase(), proj);
+    const rows = loops.map((x) => ({ ...x, k: L.waitKey(x.l) })).map((x) => ({ ...x, t: Number(at.get(x.k)) }))
+      .filter((x) => x.t > 0 && now - x.t <= days * 864e5 && !(Number(named.get(x.k)) >= x.t) && !x.due && !L.loopWaiting(x.l) && fits(x.l))
+      .sort((a, b) => b.t - a.t);
+    return rows[0] || null;
+  })();
+  if (picked) {
+    const w = require("./loop").wordsFor(P, picked.l);
+    lines.push(`Picked last time as the next thing to do, still open: ${showLoop(picked.l)} (mention it once${w ? `; when done: hippo loop close ${w}` : ""})`);
+    if (opts.log) L.logAccess(P, "cue-picked", { key: picked.k, session: String(opts.session || "").slice(0, 80) });
+  }
   if (waiting) lines.push(`Reminders waiting for their trigger: ${waiting} (shown when the prompt, a command or a file mentions it)`);
 
   // What was tried here and did not hold, newest first, so the session does not walk into it again.
