@@ -45,4 +45,31 @@ function match(P, text, cfg = L.config(P).loops, cwd = "") {
   }
   return rows.sort((a, b) => b.shared - a.shared || b.cover - a.cover).slice(0, cfg.maxHints);
 }
-module.exports = { workText, match, head, IS_COMMIT };
+/**
+ * The branch a merge just brought in: "git merge feature/x" (a remote's "origin/" taken off), git's "Merge branch 'x'",
+ * gh's "Deleted branch x", or, for "gh pr merge" with no branch named, the branch the folder is on. "" unless the merge
+ * landed, or for "gh pr merge 12", whose branch the output does not name.
+ */
+function mergedBranch(command, output, cwd = "") {
+  const cmd = String(command || ""), out = String(output || "").slice(0, 4000);
+  if (!LANDED.test(out)) return "";
+  const git = cmd.match(/\bgit(?:\s+-\S+(?:\s+\S+)?)*\s+merge\s+((?:-\S+\s+)*)([^\s;&|]+)/i);
+  if (git && !/^-/.test(git[2])) return git[2].replace(/^(?:origin|upstream)\//, "");
+  if (/\bgit\b/i.test(cmd) && /\bmerge\b/i.test(cmd)) {
+    const m = out.match(/^Merge (?:remote-tracking )?branch '([^']+)'/m);
+    return m ? m[1].replace(/^(?:origin|upstream)\//, "") : "";
+  }
+  if (!/\bgh\s+pr\s+merge\b/i.test(cmd)) return "";
+  const del = out.match(/Deleted (?:local |remote )?branch ([\w./-]+)/i);
+  if (del) return del[1];
+  const arg = (cmd.match(/\bpr\s+merge\s+((?:-\S+\s+)*)([^\s;&|]*)/i) || [])[2] || "";
+  if (/^\d+$|^#\d+$|^https?:/.test(arg)) return "";
+  return arg && !arg.startsWith("-") ? arg : cwd ? L.gitBranch(cwd) : "";
+}
+/** Open loops that come up only on that branch by name (@when:branch:<name>, not a prefix with "*"): once it is merged they never come up again. */
+function branchLoops(P, branch) {
+  if (!branch) return [];
+  const b = branch.toLowerCase();
+  return L.openLoops(P).filter((l) => L.loopTriggers(l).some((t) => t.startsWith("branch:") && !t.endsWith("*") && t.slice(7).toLowerCase() === b));
+}
+module.exports = { workText, match, head, mergedBranch, branchLoops, IS_COMMIT };

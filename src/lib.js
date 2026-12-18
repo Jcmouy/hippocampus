@@ -28,6 +28,7 @@ function paths(vault = vaultDir()) {
     // Closed loops older than loops.archiveDays, moved out of open-loops.md by hippo loop archive (nothing is deleted).
     loopsArchive: path.join(vault, "open-loops-archive.md"),
     access: path.join(vault, ".access-log.jsonl"),
+    accessArchive: path.join(vault, ".access-log-archive.jsonl"),
     sleepState: path.join(vault, ".sleep-state.json"),
     sleepLock: path.join(vault, ".sleep.lock"),
     decisions: path.join(vault, "inbox", "auto", ".decisions.jsonl"),
@@ -53,7 +54,7 @@ const DEFAULTS = {
   guard: { enabled: true, minScore: 2.5, minTerms: 2, maxLessons: 1, maxTokens: 120, planCheck: true, planMaxTokens: 250 },
   knownErrors: { enabled: true, minCoverage: 0.8, maxTokens: 150 },
   deadEnds: { enabled: true, cue: 2, minWords: 3, minCoverage: 0.6, maxHints: 1 },
-  decay: { unusedDays: 90, draftDays: 30, verifiedDays: 180, deadEndDays: 180, knownErrorDays: 180, loopDays: 30, loopDupes: 0.4, ignoredShows: 10, ignoredDays: 5, watchFiles: true },
+  decay: { unusedDays: 90, draftDays: 30, verifiedDays: 180, deadEndDays: 180, knownErrorDays: 180, loopDays: 30, loopDupes: 0.4, ignoredShows: 10, ignoredDays: 5, watchFiles: true, accessKeepDays: 365 },
   index: { maxTokens: 8000 },
   lessons: { review: 3, boost: 0.1, autoArchive: true, archiveDays: 120, maxArchivePerRun: 3, noticeDays: 7, triggerAfter: 2 },
   readGuard: { enabled: true, minBytes: 2000, maxBytes: 10000000 },
@@ -295,6 +296,45 @@ function logAccess(P, tool, extra) {
   if (!fs.existsSync(P.vault)) return; // never create a vault folder just to log a search
   try { appendJsonl(P.access, { ts: new Date().toISOString(), tool, ...extra }); } catch {}
 }
+/**
+ * Keeps the access log short: once its oldest entry is a month past decay.accessKeepDays, entries older than that move
+ * to .access-log-archive.jsonl (hippo metrics still counts them). The newest old entry of each mark the reminders read
+ * later (when a wait began, when a loop could move again, which page was last read) stays. Returns how many moved.
+ * Cheap when there is nothing to do: it reads only the start of a log over minBytes.
+ */
+const ACCESS_MARKS = new Set(["loop-wait", "loop-ready", "cue-ready", "cue-follow-up", "read", "dead-end", "known-error"]);
+function trimAccess(P, { now = Date.now(), minBytes = 1e6 } = {}) {
+  try {
+    const days = Number(config(P).decay.accessKeepDays);
+    if (!(days > 0) || !fs.existsSync(P.access) || fs.statSync(P.access).size < minBytes) return 0;
+    const cut = now - days * 864e5;
+    const fd = fs.openSync(P.access, "r"), buf = Buffer.alloc(4096), n = fs.readSync(fd, buf, 0, 4096, 0);
+    fs.closeSync(fd);
+    let first = 0;
+    try { first = Date.parse(JSON.parse(buf.toString("utf8", 0, n).split("\n")[0]).ts); } catch {}
+    if (!(first < cut - 30 * 864e5)) return 0;
+    // The newest old mark of each loop and page stays at the top for good, so after a full read the archive's time
+    // says when: the log is read in full at most once a week, not at every session end.
+    if (fs.existsSync(P.accessArchive) && now - fs.statSync(P.accessArchive).mtimeMs < 7 * 864e5) return 0;
+    const raw = fs.readFileSync(P.access, "utf8");
+    const rows = raw.split("\n").filter(Boolean).map((l) => { let a = null; try { a = JSON.parse(l); } catch {} return { l, a, t: a ? Date.parse(a.ts) : NaN }; });
+    const id = (/** @type {any} */ a) => [a.tool, a.key || "", a.page || "", a.who || "", [].concat(a.keys || []).join(",")].join("|");
+    const newest = new Map();
+    rows.forEach((r, i) => { if (r.t < cut && r.a && ACCESS_MARKS.has(r.a.tool)) newest.set(id(r.a), i); });
+    const keep = [], move = [];
+    rows.forEach((r, i) => { if (!(r.t < cut) || (r.a && ACCESS_MARKS.has(r.a.tool) && newest.get(id(r.a)) === i)) keep.push(r.l); else move.push(r.l); });
+    fs.appendFileSync(P.accessArchive, move.length ? move.join("\n") + "\n" : "");
+    fs.utimesSync(P.accessArchive, new Date(now), new Date(now));
+    // Lines another hook appended meanwhile are kept.
+    if (move.length) { const again = fs.readFileSync(P.access, "utf8"); writeAtomic(P.access, keep.join("\n") + "\n" + (again.startsWith(raw) ? again.slice(raw.length) : "")); }
+    // A vault made before this file existed ignores only the log itself: keep the archive out of git too.
+    const gi = path.join(P.vault, ".gitignore");
+    if (fs.existsSync(gi) && !/^\.access-log-archive\.jsonl$/m.test(fs.readFileSync(gi, "utf8"))) { const g = fs.readFileSync(gi, "utf8"); fs.writeFileSync(gi, g + (g.endsWith("\n") || !g ? "" : "\n") + ".access-log-archive.jsonl\n"); }
+    return move.length;
+  } catch { return 0; }
+}
+/** The access log with its archive (older entries first), for totals over all time (hippo metrics). */
+const readAccessAll = (P) => [...readJsonl(P.accessArchive), ...readJsonl(P.access)];
 function openLoops(P) {
   if (!fs.existsSync(P.loops)) return [];
   return stripBom(fs.readFileSync(P.loops, "utf8")).split(/\r?\n/).filter((l) => /^- \[ \] /.test(l)).map((l) => l.replace(/^- \[ \] /, ""));
@@ -610,5 +650,5 @@ module.exports = {
   tokenize, STOPWORDS, stripPrivate, stripBom, readStrength, writeStrength, reinforce, lessonEvent, lessonScore, markLesson,
   expandHome, vaultDir, paths, config, DEFAULTS, noteLanguage, redact, stripInvisible, suspicious, tokensEst, capTokens,
   SECRET_PATTERNS, INJECTION_RES, INVISIBLE_TEST, listTranscripts, readTranscript, outsideTool, parseFrontmatter, fmOf, walk,
-  readJsonl, appendJsonl, logAccess, openLoops, inboxNotes, markInboxReviewed, newInboxNotes, wikiPages, loopTriggers, loopText, triggerMatches, isShellTool, SHELL_TOOLS, triggeredLoops, seenOnce, forgetSeen, hintLines, writeAtomic, loopDue, loopAfter, loopSnoozed, loopNamedDay, loopDueDay, loopBack, loopEvery, parseEvery, addEvery, loopDate, daysUntil, dueLabel, loopShow, loopWaiting, loopNeeds, waitKey, gitBranch, branchMatches, validDay, lockSleep, unlockSleep, hookContext, words, jaccard, overlap, today, dayOf, dayTime, norm, eolOf, slug, flag, opt, positional,
+  readJsonl, appendJsonl, logAccess, trimAccess, readAccessAll, openLoops, inboxNotes, markInboxReviewed, newInboxNotes, wikiPages, loopTriggers, loopText, triggerMatches, isShellTool, SHELL_TOOLS, triggeredLoops, seenOnce, forgetSeen, hintLines, writeAtomic, loopDue, loopAfter, loopSnoozed, loopNamedDay, loopDueDay, loopBack, loopEvery, parseEvery, addEvery, loopDate, daysUntil, dueLabel, loopShow, loopWaiting, loopNeeds, waitKey, gitBranch, branchMatches, validDay, lockSleep, unlockSleep, hookContext, words, jaccard, overlap, today, dayOf, dayTime, norm, eolOf, slug, flag, opt, positional,
 };

@@ -5,12 +5,13 @@
 const fs = require("fs");
 const L = require("./lib");
 
-const ACTIONS = ["list", "add", "close", "drop", "snooze", "due", "wait", "reopen", "archive"];
+const ACTIONS = ["list", "next", "add", "close", "drop", "snooze", "due", "wait", "reopen", "archive"];
 const USAGE = "hippo loop close|drop|snooze|due <words from the loop> [--day YYYY-MM-DD | --days N]  (snooze: 7 days unless told)\n"
   + "hippo loop add \"<text>\" [--project name] [--due YYYY-MM-DD] [--when word] [--every week] [--after YYYY-MM-DD] [--waiting-on who] [--needs \"words from the loop it waits for\"] [--force]\n"
   + "hippo loop wait <words from the loop> --on <who> | --off  (waiting on someone else: shown apart, never offered as old)\n"
   + "hippo loop reopen <words from a closed loop>  (undoes a close or a drop, also one moved to open-loops-archive.md)\n"
   + "hippo loop list [words] [--project name] [--limit N] [--waiting]  (open loops only, in the session-start order)\n"
+  + "hippo loop next [--project name]  (the one open loop to do now, and why)\n"
   + "hippo loop archive [--days N] [--apply]  (moves loops closed more than N days ago to open-loops-archive.md; a dry run unless --apply)";
 
 /** The words of a loop that matching looks at: its project and text, without its leading date and its @tags. */
@@ -79,11 +80,11 @@ function heldKeys(P) {
  * The open loops held back before (keys from heldKeys) that no open loop holds now; each is logged as ready today,
  * so its age as an old loop counts from now and the next session start names it once.
  */
-function freedSince(P, before) {
+function freedSince(P, before, { dropped = false } = {}) {
   if (!before.size) return [];
   const open = L.openLoops(P), h = heldBy(P, open);
   const freed = open.filter((l) => before.has(L.waitKey(l)) && !h(l));
-  for (const l of freed) L.logAccess(P, "loop-ready", { key: L.waitKey(l), day: L.loopDate(l), freed: true });
+  for (const l of freed) L.logAccess(P, "loop-ready", { key: L.waitKey(l), day: L.loopDate(l), freed: true, ...(dropped ? { dropped: true } : {}) });
   return freed;
 }
 /**
@@ -92,17 +93,17 @@ function freedSince(P, before) {
  * loops freed from @needs that no session start has named yet (cue-ready).
  */
 function readyMarks(P) {
-  const since = new Map(), freed = new Map(), named = new Map();
+  const since = new Map(), freed = new Map(), named = new Map(), dropped = new Set();
   for (const a of L.readJsonl(P.access)) {
     const t = Date.parse(a.ts);
     if (!(t > 0)) continue;
     if (a.tool === "loop-held") for (const k of [].concat(a.needs || [], a.waiting || [])) since.set(String(k), t);
     if (a.tool === "loop-held") for (const k of [].concat(a.needs || [])) freed.set(String(k), t);
-    if (a.tool === "loop-ready" && a.key) { since.set(String(a.key), t); if (a.freed) freed.set(String(a.key), t); }
+    if (a.tool === "loop-ready" && a.key) { since.set(String(a.key), t); if (a.freed) freed.set(String(a.key), t); if (a.dropped) dropped.add(String(a.key)); else dropped.delete(String(a.key)); }
     if (a.tool === "cue-ready") for (const k of [].concat(a.keys || [])) named.set(String(k), t);
   }
   const pending = new Set([...freed].filter(([k, t]) => !(Number(named.get(k)) >= t)).map(([k]) => k));
-  return { since, pending };
+  return { since, pending, dropped };
 }
 /** Days a loop has been open and free to move: from its date, or from when it last waited (readyMarks), the later. */
 function startAge(l, marks, now = Date.now()) {
@@ -164,7 +165,7 @@ const waitTag = (/** @type {string} */ who) => `@waiting:${/\s/.test(who) ? `"${
  */
 function edit(P, action, words, opts = {}) {
   const fail = (/** @type {string} */ message) => ({ ok: false, message, before: "", after: "", added: /** @type {string[]} */ ([]) });
-  if (!ACTIONS.includes(action) || action === "add" || action === "list" || action === "archive") return fail(`Unknown action "${action}". ${USAGE}`);
+  if (!ACTIONS.includes(action) || action === "add" || action === "list" || action === "next" || action === "archive") return fail(`Unknown action "${action}". ${USAGE}`);
   if (!fs.existsSync(P.loops)) return fail("open-loops.md not found: there are no open loops.");
   const raw = fs.readFileSync(P.loops, "utf8"), eol = L.eolOf(raw);
   const lines = L.stripBom(raw).split(/\r?\n/);
@@ -199,12 +200,12 @@ function edit(P, action, words, opts = {}) {
   if (action === "wait" && !opts.off) L.logAccess(P, "loop-wait", { key: L.waitKey(after), who, day: L.loopDate(text) });
   const added = action === "close" ? require("./repeat").renew(P) : [];
   // Loops that waited for this one (@needs) and now wait for no open loop.
-  const freed = freedSince(P, before);
+  const freed = freedSince(P, before, { dropped: action === "drop" });
   // A wait that ended: the loop can move again from today (its age as an old loop counts from now).
   if (action === "wait" && opts.off) L.logAccess(P, "loop-ready", { key: L.waitKey(after), day: L.loopDate(text) });
   const note = action === "snooze" && L.loopDue(after) && L.loopAfter(after) > L.loopDue(after) ? ` (its due day ${L.loopDue(after)} comes first, so it stays hidden until it is overdue)` : "";
   const verb = { close: "Closed", drop: "Dropped", snooze: `Snoozed until ${L.loopAfter(after)}${note}`, due: `Due on ${L.loopDue(after)}`, wait: opts.off ? "No longer waiting" : `Waiting on ${who}` }[action];
-  return { ok: true, message: `${verb}: ${L.loopText(text).slice(0, 160)}${added.length ? `\nNext repeat added: ${added.map((a) => L.loopShow(a.replace(/^- \[ \] /, ""))).join("; ")}` : ""}${freed.length ? `\nNow ready (it waited for this one): ${freed.map((l) => L.loopText(l).slice(0, 120)).join("; ")}` : ""}`, before: line, after, added };
+  return { ok: true, message: `${verb}: ${L.loopText(text).slice(0, 160)}${added.length ? `\nNext repeat added: ${added.map((a) => L.loopShow(a.replace(/^- \[ \] /, ""))).join("; ")}` : ""}${freed.length ? (action === "drop" ? `\nNo longer held (it waited for the loop just dropped; drop it too if it depended on that one): ` : `\nNow ready (it waited for this one): `) + freed.map((l) => L.loopText(l).slice(0, 120)).join("; ") : ""}`, before: line, after, added };
 }
 
 /**
@@ -319,6 +320,49 @@ function list(P, o = {}) {
 }
 
 /**
+ * The one open loop to do now, and why: due or overdue first (soonest first), then one whose trigger matches the folder
+ * or branch, then one just freed by the loop it waited for, then the one free to move for the longest. Snoozed loops,
+ * loops held back by @needs and loops waiting on someone else (unless due) are skipped.
+ * @param {any} P
+ * @param {{context?: string, branch?: string, project?: string}} [o]
+ */
+function next(P, o = {}) {
+  let open = L.openLoops(P);
+  const all = open;
+  const proj = o.project ? require("./deadends").projectName(o.project).toLowerCase() : "";
+  if (proj) open = open.filter((l) => ((l.match(/^\d{4}-\d{2}-\d{2} \(([^)]*)\)/) || [])[1] || "").toLowerCase() === proj);
+  if (!open.length) return proj ? "No open loop matches." : "No open loops.";
+  const held = heldBy(P, all), marks = readyMarks(P), ctx = String(o.context || "");
+  const ranked = require("./cue").rankLoops(open, ctx, { dueDays: L.config(P).cue.dueDays, branch: o.branch || "" });
+  const skip = { held: 0, waiting: 0, snoozed: 0 };
+  const free = ranked.filter((x) => {
+    if (x.snoozed) return !++skip.snoozed;
+    if (held(x.l)) return !++skip.held;
+    if (L.loopWaiting(x.l) && !x.due) return !++skip.waiting;
+    return true;
+  });
+  if (!free.length) {
+    const why = [skip.held && `${skip.held} wait for another loop`, skip.waiting && `${skip.waiting} wait on someone else`, skip.snoozed && `${skip.snoozed} snoozed`].filter(Boolean).join(", ");
+    return `No open loop is free to move now${why ? ` (${why})` : ""}.`;
+  }
+  const age = (/** @type {any} */ x) => startAge(x.l, marks) ?? 0;
+  const tier = (/** @type {any} */ x) => (x.due ? 0 : x.hit ? 1 : marks.pending.has(L.waitKey(x.l)) ? 2 : 3);
+  const best = [...free].sort((a, b) => tier(a) - tier(b) || (a.due && b.due ? (a.left ?? 0) - (b.left ?? 0) : 0) || age(b) - age(a))[0];
+  const t = tier(best), left = best.left;
+  const why = t === 0 ? (best.back && L.loopDueDay(best.l, L.config(P).cue.dueDays) === "" ? "its snooze just ended" : left === null ? "it is due" : left < 0 ? `it is ${-left} day${left === -1 ? "" : "s"} overdue` : left === 0 ? "it is due today" : `it is due in ${left} day${left === 1 ? "" : "s"}`)
+    : t === 1 ? "its trigger matches this folder or branch"
+    : t === 2 ? "the loop it waited for is closed"
+    : `it has been free to move for ${age(best)} day${age(best) === 1 ? "" : "s"}, the longest of the open loops`;
+  const w = wordsFor(P, best.l);
+  return L.stripInvisible(L.redact([
+    `Next: ${L.loopShow(best.l)}`,
+    `Why: ${why}.`,
+    ...(w ? [`Done? hippo loop close ${w}   Not now? hippo loop snooze ${w}`] : []),
+    ...(free.length > 1 ? [`(${free.length - 1} other open loop${free.length === 2 ? " is" : "s are"} free to move; hippo loop list shows them.)`] : []),
+  ].join("\n")));
+}
+
+/**
  * Adds one open loop: "- [ ] <today> (<project>) <text> [@due:..] [@when:..] [@every:..] [@after:..] [@waiting:..]".
  * <private>...</private> text never reaches the file (it becomes "[private]"). Refuses a text
  * that looks like a secret or an instruction, a bad day or repeat, and (unless force) a loop that looks like one
@@ -387,6 +431,11 @@ function run(argv) {
     console.log(list(P, { context: pr || process.cwd(), branch: pr ? "" : L.gitBranch(process.cwd()), project: pr || "", words: words.join(" "), waiting: L.flag(argv, "--waiting"), limit: lim === undefined || lim === "" ? 0 : Number(lim), more: "(add --limit 0 to list them all)" }));
     return;
   }
+  if (action === "next") {
+    const pr = L.opt(argv, "--project");
+    console.log(next(P, { context: pr || process.cwd(), branch: pr ? "" : L.gitBranch(process.cwd()), project: pr || "" }));
+    return;
+  }
   if (action === "archive") {
     const d = L.opt(argv, "--days");
     const r = archive(P, { days: d === "" ? undefined : Number(d), apply: L.flag(argv, "--apply") });
@@ -400,4 +449,4 @@ function run(argv) {
   (r.ok ? console.log : console.error)(r.message);
   if (!r.ok) process.exit(1);
 }
-module.exports = { edit, add, list, find, blocker, circular, closedLines, heldBy, heldKeys, freedSince, readyMarks, startAge, archive, wordsFor, dayFor, cleanWho, waitTag, run, ACTIONS, USAGE };
+module.exports = { edit, add, list, next, find, needed, blocker, circular, closedLines, heldBy, heldKeys, freedSince, readyMarks, startAge, archive, wordsFor, dayFor, cleanWho, waitTag, run, ACTIONS, USAGE };

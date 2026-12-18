@@ -67,7 +67,9 @@ function call(P, name, a = {}) {
   }
   if (name === "memory_open_loops") {
     // Same order as the session-start cue, and capped, so a long list does not cost thousands of tokens; limit 0 lists all.
-    return require("./loop").list(P, { context: String(a.context || ""), limit: Number.isFinite(+a.limit) && +a.limit >= 0 ? Math.floor(+a.limit) : 15 });
+    // The git branch of the folder named as context, else of the folder the assistant runs in: branch reminders come up.
+    const ctx = String(a.context || ""), dir = ctx && require("fs").existsSync(ctx) ? ctx : process.cwd();
+    return require("./loop").list(P, { context: ctx, branch: L.gitBranch(dir), limit: Number.isFinite(+a.limit) && +a.limit >= 0 ? Math.floor(+a.limit) : 15 });
   }
   if (name === "memory_known_errors") {
     const m = require("./errors").match(P, String(a.text || "").slice(-20000));

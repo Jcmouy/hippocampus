@@ -1,5 +1,6 @@
 # local state written by the tools
 .access-log.jsonl
+.access-log-archive.jsonl
 .sleep-state.json
 .sleep.lock
 .sleep-cwd/

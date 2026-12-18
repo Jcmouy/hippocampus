@@ -66,7 +66,7 @@ function collect(P) {
   const costs = Object.values(sleep.processed || {}).map((p) => p.cost || 0);
   const total = costs.reduce((a, b) => a + b, 0);
   m.sleep = { sessionsConsolidated: costs.length, totalUsd: +total.toFixed(4), avgUsd: costs.length ? +(total / costs.length).toFixed(4) : 0 };
-  const acc = L.readJsonl(P.access);
+  const acc = L.readAccessAll(P); // with the archive: totals over all time
   m.retrieval = { recallCalls: acc.filter((a) => a.tool === "recall").length, recallWithHits: acc.filter((a) => a.tool === "recall" && a.hits > 0).length, findCalls: acc.filter((a) => a.tool === "find" && !(a.rank > 0)).length, pageReads: acc.filter((a) => a.tool === "read").length, promptHints: acc.filter((a) => a.tool === "hint").length, stalePageNotes: acc.filter((a) => a.tool === "stale-page").length };
   m.cueTokensApprox = L.tokensEst(require("./cue").build(P, P.vault));
   const idx = path.join(P.wiki, "index.md");

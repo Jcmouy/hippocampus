@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.10.21
+From a review of 0.10.20.
+- **The access log stays small.** `.access-log.jsonl` only grew, and every session start read all of it (a 100,000-line log took about 160 ms). Once it is over 1 MB, the end of a session moves entries older than `decay.accessKeepDays` (365) to `.access-log-archive.jsonl`, keeping the newest entry for each loop and page, so waits, reads and ready marks still count. `hippo metrics` reads both files.
+- **A dropped loop does not free the next one as "ready".** Dropping a loop another `@needs` said "Now ready", and the next session start said "Ready now", as if the work were done. Both now say "No longer held", and Claude asks whether to start the loop or drop it too.
+- **Branch reminders for other assistants.** `memory_open_loops` never named `@when:branch:` reminders, because it did not pass the git branch. It now uses the branch of the folder given as `context`, else of the folder the server runs in.
+- **Merged branch reminders.** When a `git merge` or `gh pr merge` of a branch lands, the note after the command names the reminders that come up only on that branch once, with the close command, since they will not come up again.
+- **The commit note names what waits.** A loop the commit may finish is shown with the loops that `@need` it, so you know closing it lets them move.
+- **`hippo loop next`.** Names one open loop to do now and why: due first, then one whose trigger matches here, then one just freed, then the one free to move the longest. It skips snoozed, held and waiting loops. `/brain` runs it without a prompt when you ask what to do next.
+
 ## 0.10.20
 From a review of 0.10.19.
 - **Loops that need each other.** Two loops whose `@needs` named each other were both hidden for good: the cue only counted them and `decay` skipped them. Neither is held now, and `hippo lint` says they wait for each other.

@@ -14,5 +14,7 @@ try {
     if (input.transcript_path) args.push("--transcript", String(input.transcript_path));
     detached("sleep.js", args);
   }
+  // The access log moves its oldest entries to an archive about once a month (decay.accessKeepDays).
+  if (fs.existsSync(P.vault)) L.trimAccess(P);
 } catch {}
 process.exit(0);

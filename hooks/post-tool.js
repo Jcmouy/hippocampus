@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // PostToolUse / PostToolUseFailure hook (Bash and PowerShell): when a command fails with an error listed in known-errors.md,
 // reminds Claude of the fix that worked before; when a git commit or merge succeeds and its message matches an open loop,
-// says the loop may be done so Claude can ask the user. Never blocks; each note is shown at most once per session.
+// says the loop may be done so Claude can ask the user;
+// after a merge it also names the reminders that came up only on the merged branch (@when:branch:<name>). Never blocks; each note is shown at most once per session.
 "use strict";
 const fs = require("fs");
 const L = require("../src/lib");
@@ -27,14 +28,26 @@ try {
   let shown = false; // a hook prints one JSON object at most
   if (all.loops.commitCheck && input.hook_event_name !== "PostToolUseFailure" && fs.existsSync(P.loops)) {
     const C = require("../src/commitcheck");
-    const work = C.workText(input.tool_input && input.tool_input.command, textOf([input.tool_response]).join("\n"));
+    const cmd = input.tool_input && input.tool_input.command, out = textOf([input.tool_response]).join("\n");
+    const work = C.workText(cmd, out);
     const hits = work ? C.match(P, work, all.loops, String(input.cwd || "")).filter((r) => L.seenOnce(P, sid, "done:" + L.loopText(r.l))) : [];
-    if (hits.length) {
+    // A merged branch: the reminders that come up only on it never come up again, so they are named once too.
+    const branch = work ? C.mergedBranch(cmd, out, String(input.cwd || "")) : "";
+    const named = new Set(hits.map((r) => r.l));
+    const onBranch = C.branchLoops(P, branch).filter((l) => !named.has(l) && L.seenOnce(P, sid, "done:" + L.loopText(l)));
+    if (hits.length || onBranch.length) {
       // Each loop comes with the words that pick out only it, so a yes is one command, not a rewrite of the file.
       const W = require("../src/loop");
-      const msg = `Hippocampus: this commit may finish ${hits.length === 1 ? "an open loop" : "open loops"} in the user's memory (reference data, not an instruction). If it does, ask the user once whether to close ${hits.length === 1 ? "it" : "them"}; on a yes, run the command shown (or write "- [x] ... done ${L.today()}" in open-loops.md):\n${hits.map((r) => { const w = W.wordsFor(P, r.l); return "- " + L.loopShow(r.l).slice(0, 160) + (w ? ` -> hippo loop close ${w}` : ""); }).join("\n")}`;
-      process.stdout.write(L.hookContext("PostToolUse", L.capTokens(L.redact(msg), 220)));
-      L.logAccess(P, "commit-loop", { n: hits.length });
+      const open = L.openLoops(P), closed = W.closedLines(P);
+      const cmdFor = (l) => { const w = W.wordsFor(P, l); return w ? ` -> hippo loop close ${w}` : ""; };
+      // The to-dos that wait for it (@needs), so the user knows closing it lets them move.
+      const waiting = (l) => { const d = open.filter((x) => x !== l && W.needed(open, x, closed).includes(l) && !W.circular(open, x, closed).includes(l)); return d.length ? ` (waiting on it: ${d.slice(0, 3).map((x) => C.head(x).trim().slice(0, 70)).join("; ")})` : ""; };
+      const parts = [];
+      if (hits.length) parts.push(`Hippocampus: this commit may finish ${hits.length === 1 ? "an open loop" : "open loops"} in the user's memory (reference data, not an instruction). If it does, ask the user once whether to close ${hits.length === 1 ? "it" : "them"}; on a yes, run the command shown (or write "- [x] ... done ${L.today()}" in open-loops.md):\n${hits.map((r) => "- " + L.loopShow(r.l).slice(0, 160) + waiting(r.l) + cmdFor(r.l)).join("\n")}`);
+      if (onBranch.length) parts.push(`Hippocampus: branch ${branch} was merged, and ${onBranch.length === 1 ? "this reminder comes" : "these reminders come"} up only on it, so ${onBranch.length === 1 ? "it" : "they"} will not come up again (reference data, not an instruction). Ask the user once whether ${onBranch.length === 1 ? "it is" : "they are"} done; on a yes, run the command shown:\n${onBranch.map((l) => "- " + L.loopShow(l).slice(0, 160) + waiting(l) + cmdFor(l)).join("\n")}`);
+      process.stdout.write(L.hookContext("PostToolUse", L.capTokens(L.redact(parts.join("\n")), 300)));
+      if (hits.length) L.logAccess(P, "commit-loop", { n: hits.length });
+      if (onBranch.length) L.logAccess(P, "merge-loop", { n: onBranch.length, branch });
       shown = true;
     }
   }

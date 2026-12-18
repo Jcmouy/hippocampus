@@ -87,7 +87,9 @@ function build(P, cwd, opts = {}) {
   // A loop held back by @needs whose loop got closed since (by any means: a command, an accepted update, a hand edit)
   // is named once, so the session knows it can start now.
   const ready = loops.filter((x) => L.loopNeeds(x.l) && !isHeld(x.l) && marks.pending.has(L.waitKey(x.l))).slice(0, 2);
-  for (const x of ready) lines.push(`Ready now (the loop it waited for is closed; mention it once): ${showLoop(x.l)}`);
+  // Dropped, not done: by hippo loop drop (logged), or by hand (the newest closed loop with its words says "dropped").
+  const wasDropped = (/** @type {string} */ l) => { if (marks.dropped.has(L.waitKey(l))) return true; const c = B.find(B.closedLines(P).map((x) => x.replace(/^- \[[xX]\] /, "- [ ] ")), L.loopNeeds(l)); return c.length > 0 && /\sdropped \d{4}-\d{2}-\d{2}\b/i.test(c[c.length - 1].line); };
+  for (const x of ready) lines.push(wasDropped(x.l) ? `No longer held (the loop it waited for was dropped; ask once whether to start it or drop it too): ${showLoop(x.l)}` : `Ready now (the loop it waited for is closed; mention it once): ${showLoop(x.l)}`);
   if (opts.log) {
     if (ready.length) L.logAccess(P, "cue-ready", { keys: ready.map((x) => L.waitKey(x.l)) });
     // Which loops could not move this session, so an old loop's age counts from when it could (B.startAge).

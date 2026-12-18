@@ -81,7 +81,7 @@ function reset(P, sessionId) {
 
 /** What the guard did, from the access log: stopped reads, reads Claude made anyway, and the tokens it likely saved. */
 function stats(P) {
-  const rows = L.readJsonl(P.access).filter((a) => a.tool === "read-guard");
+  const rows = L.readAccessAll(P).filter((a) => a.tool === "read-guard");
   const insisted = new Set(rows.filter((a) => a.action === "insist").map((a) => a.k));
   const denies = rows.filter((a) => a.action === "deny");
   const kept = denies.filter((a) => !insisted.has(a.k));
