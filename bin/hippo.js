@@ -14,7 +14,7 @@ const COMMANDS = {
   sleep: "consolidate sessions: --session <id> | --catchup [--dry-run]",
   candidates: "review queue: list [--expired] | tidy | show <id> | accept <id>... | reject <id>... | done | expire | undo <id> | auto [--dry-run] | stats",
   conflicts: "find pages that give different values for the same fact (model-free)",
-  loop: "list, add or change open loops: loop list [words] [--project P] | loop add \"<text>\" [--due day] [--when word] [--every week] | loop close|drop|snooze|due|reopen <words> [--day YYYY-MM-DD | --days N]",
+  loop: "list, add or change open loops: loop list [words] [--project P] [--waiting] | loop add \"<text>\" [--due day] [--when word] [--every week] [--waiting-on who] | loop close|drop|snooze|due|reopen <words> [--day YYYY-MM-DD | --days N] | loop wait <words> --on who | --off | loop archive [--days N] [--apply]",
   decay: "report pages to re-verify or archive (and old or overdue open loops); --apply / --restore <page>",
   split: "split a long page into a short hub and parts: split [<page> [--keep \"A,B\"] [--own \"C\"] [--apply]]",
   metrics: "health of the memory system",
@@ -38,10 +38,10 @@ if (!cmd || cmd === "help" || cmd === "--help" || !Object.prototype.hasOwnProper
 }
 // An option that takes a value but got none (at the end, or followed by another --option) stops with one line instead
 // of being ignored: "hippo decay --apply" with no page would otherwise only print the report.
-const VALUED = ["--apply", "--restore", "--project", "--repo", "--out", "--tag", "--status", "--max", "--days", "--day", "--due", "--when", "--every", "--after", "--fix", "--why", "--limit",
+const VALUED = ["--apply", "--restore", "--project", "--repo", "--out", "--tag", "--status", "--max", "--days", "--day", "--due", "--when", "--every", "--after", "--fix", "--why", "--limit", "--on", "--waiting-on",
   "--note", "--page", "--trigger", "--session", "--transcript", "--cwd", "--keep-transcripts", "--extra-pattern", "--keep", "--own"];
-// In split, --apply is a plain switch (the page is the first argument).
-const valued = cmd === "split" ? VALUED.filter((a) => a !== "--apply") : VALUED;
+// In split and loop archive, --apply is a plain switch (split's page is the first argument).
+const valued = cmd === "split" || (cmd === "loop" && rest.includes("archive")) ? VALUED.filter((a) => a !== "--apply") : VALUED;
 const missing = rest.find((a, i) => valued.includes(a) && (rest[i + 1] === undefined || /^--[a-z][\w-]*$/i.test(rest[i + 1])));
 if (missing) { console.error(`hippo ${cmd}: ${missing} needs a value (see hippo help)`); process.exit(2); }
 // Commands that read or write a vault stop with one clear line when there is none, instead of printing empty results

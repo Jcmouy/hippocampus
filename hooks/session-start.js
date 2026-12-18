@@ -29,6 +29,7 @@ try {
   }
   // Loops closed with @every since the last session get their next copy before the cue lists them.
   try { require("../src/repeat").renew(P); } catch {}
-  process.stdout.write(require("../src/cue").build(P, input.cwd || process.cwd()));
+  // The loops it shows are logged with the session id, so hippo decay can name reminders shown again and again but never touched.
+  process.stdout.write(require("../src/cue").build(P, input.cwd || process.cwd(), { log: true, session: String(input.session_id || "") }));
 } catch {}
 process.exit(0);

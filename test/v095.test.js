@@ -76,7 +76,7 @@ test("a cue over its budget shows fewer loops and keeps its last line", () => {
   const out = require("../src/cue").build(P, "/x");
   assert.ok(L.tokensEst(out) <= L.config(P).cue.maxTokens, `cue is ~${L.tokensEst(out)} tokens`);
   assert.match(out, /Open loops \(12\):/);
-  assert.match(out, /more in open-loops\.md/);
+  assert.match(out, /more \(hippo loop list shows them all\)/);
   assert.match(out, /New notes in inbox\.md since the last review: 1/);
   assert.match(out, /Verify memories against the current state before asserting\.\n$/);
   assert.ok((out.match(/^ {2}- 2026-12-/gm) || []).length < 5, "fewer than the usual 5 loops");

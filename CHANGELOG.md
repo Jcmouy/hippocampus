@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.10.17
+From a review of 0.10.16.
+- **Private text stays out of new loops.** `hippo loop add "call the bank about <private>card ...</private>"` wrote the private part into `open-loops.md`. It is now written as `[private]`, as everywhere else, in the text and in `--when`; `memory_add_loop` does the same.
+- **The cue points to the list.** Its "...and N more" line sent Claude to the whole `open-loops.md`; it now says `hippo loop list`, which shows only the open loops.
+- **No more `@repeated` in view.** A reopened repeat showed its bookkeeping tag in the cue and the list. The tag stays in the file and is no longer shown.
+- **Reminders passed over.** The session-start hook logs which loops the cue showed. `hippo decay` lists the ones shown in 10 or more sessions and never changed (`decay.ignoredShows`), and the review proposes closing, snoozing or dropping each.
+- **Waiting on someone else.** `@waiting:dana` marks a loop whose next step is another person's: `hippo loop wait <words> --on dana` (or `--off`), `hippo loop add ... --waiting-on dana`, `hippo loop list --waiting`. The cue only counts these unless one is due, `decay` never lists them as old, and `hippo metrics` counts them.
+- **`hippo loop archive`.** Moves loops closed more than 60 days ago (`loops.archiveDays`) to `open-loops-archive.md`; a dry run unless `--apply`. Nothing is deleted: `reopen` and `hippo metrics` read the archive too, and `decay` says how many could move.
+
 ## 0.10.16
 From a review of 0.10.15.
 - **The project name is not a shared word.** `hippo loop add "fix login bug"` in a project called qu-hay was refused as a copy of "fix the signup bug on mobile safari", because the project's name counted as two shared words. It no longer counts, as in `hippo decay`.

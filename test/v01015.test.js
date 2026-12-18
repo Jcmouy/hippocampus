@@ -87,6 +87,6 @@ test("hippo metrics shows whether the to-do list is worked through", () => {
   const v = freshVault(), P = L.paths(v);
   fs.writeFileSync(P.loops, `# Open loops\n\n- [ ] ${day(-40)} (shop) old one\n- [ ] ${day(-2)} (shop) due one @due:${day(2)}\n- [ ] ${day(-1)} (shop) later @after:${day(9)}\n- [x] ${day(-10)} (shop) done one done ${day(-3)}\n- [x] ${day(-9)} (shop) gone one dropped ${day(-1)}\n`);
   const out = cli("metrics", "--vault", v).stdout;
-  assert.match(out, /Open loops: 3 open \(1 older than 30 days, 1 due soon or overdue, 1 snoozed\), 2 closed in all/);
+  assert.match(out, /Open loops: 3 open \(1 older than 30 days, 1 due soon or overdue, 1 snoozed, 0 waiting on someone else\), 2 closed in all/);
   assert.match(out, /last 30 days: 4 added, 1 done, 1 dropped/);
 });

@@ -18,7 +18,7 @@ test("memory_open_loops lists the context's loops first, then newest first, 15 a
   const all = call(P, "memory_open_loops", {}).split("\n");
   assert.match(all[0], /web task number 20$/, "newest first");
   assert.strictEqual(all.filter((l) => l.startsWith("- ")).length, 15);
-  assert.match(all[all.length - 1], /and \d+ more in open-loops\.md/);
+  assert.match(all[all.length - 1], /and \d+ more \(call again with limit 0/);
   const api = call(P, "memory_open_loops", { context: "/w/api" }).split("\n");
   assert.strictEqual(api[0], "Apply now (their trigger matches the context):");
   assert.match(api[1], /deploy the api/);
@@ -26,7 +26,7 @@ test("memory_open_loops lists the context's loops first, then newest first, 15 a
   assert.match(api[4], /old api task/, "a loop tagged with the project comes before newer ones");
   const every = call(P, "memory_open_loops", { limit: 0 });
   assert.strictEqual(every.split("\n").filter((l) => l.startsWith("- ")).length, 22);
-  assert.doesNotMatch(every, /more in open-loops\.md/);
+  assert.doesNotMatch(every, /\d+ more/);
 });
 
 test("a tie goes to the newest loop in hippo find and in the loops sleep shows the model", () => {

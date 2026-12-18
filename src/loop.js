@@ -1,15 +1,17 @@
-// hippo loop: list, add, close, drop, snooze, date or reopen one open loop by a few of its words, so neither Claude nor the user has to
+// hippo loop: list, add, close, drop, snooze, date, mark as waiting or reopen one open loop by a few of its words, so neither Claude nor the user has to
 // read and rewrite open-loops.md by hand. Every change keeps the line (a closed loop stays as "- [x] ... done DATE"),
 // and closing a repeating loop adds its next copy. No model call.
 "use strict";
 const fs = require("fs");
 const L = require("./lib");
 
-const ACTIONS = ["list", "add", "close", "drop", "snooze", "due", "reopen"];
+const ACTIONS = ["list", "add", "close", "drop", "snooze", "due", "wait", "reopen", "archive"];
 const USAGE = "hippo loop close|drop|snooze|due <words from the loop> [--day YYYY-MM-DD | --days N]  (snooze: 7 days unless told)\n"
-  + "hippo loop add \"<text>\" [--project name] [--due YYYY-MM-DD] [--when word] [--every week] [--after YYYY-MM-DD] [--force]\n"
-  + "hippo loop reopen <words from a closed loop>  (undoes a close or a drop)\n"
-  + "hippo loop list [words] [--project name] [--limit N]  (open loops only, in the session-start order)";
+  + "hippo loop add \"<text>\" [--project name] [--due YYYY-MM-DD] [--when word] [--every week] [--after YYYY-MM-DD] [--waiting-on who] [--force]\n"
+  + "hippo loop wait <words from the loop> --on <who> | --off  (waiting on someone else: shown apart, never offered as old)\n"
+  + "hippo loop reopen <words from a closed loop>  (undoes a close or a drop, also one moved to open-loops-archive.md)\n"
+  + "hippo loop list [words] [--project name] [--limit N] [--waiting]  (open loops only, in the session-start order)\n"
+  + "hippo loop archive [--days N] [--apply]  (moves loops closed more than N days ago to open-loops-archive.md; a dry run unless --apply)";
 
 /** The words of a loop that matching looks at: its project and text, without its leading date and its @tags. */
 const loopWords = (/** @type {string} */ line) => new Set(L.tokenize(L.loopText(String(line).replace(/^- \[[ x]\] /i, "")).replace(/^\d{4}-\d{2}-\d{2} /, "")));
@@ -50,25 +52,41 @@ function dayFor(action, { day = "", days = "" } = {}) {
   if (!Number.isInteger(n) || n < 0 || n > 3660) return "";
   return L.dayOf(L.dayTime(L.today()) + n * 864e5 + 12 * 36e5); // noon, so a clock change never moves the day
 }
-/** Sets one @tag:day on a loop line, replacing any it had. */
-const setTag = (line, tag, day) => `${line.replace(new RegExp(`\\s*@${tag}:\\S+`, "g"), "").replace(/\s+$/, "")} @${tag}:${day}`;
+/** A loop line without one @tag (also a quoted one, as @waiting:"the landlord"). */
+const dropTag = (line, tag) => line.replace(new RegExp(`\\s*@${tag}:(?:"[^"]*"|\\S+)`, "g"), "").replace(/\s+$/, "");
+/** Sets one @tag:value on a loop line, replacing any it had. */
+const setTag = (line, tag, day) => `${dropTag(line, tag)} @${tag}:${day}`;
+/**
+ * Who a loop waits on, cleaned for the line: one line, no quotes or private text, 40 characters at most. bad is true
+ * for a name that looks like a secret, an instruction or another @tag.
+ */
+function cleanWho(/** @type {unknown} */ v) {
+  const who = L.stripInvisible(L.stripPrivate(String(v || ""))).replace(/["\r\n]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 40).trim();
+  if (!/[\p{L}\p{N}]/u.test(who)) return { who: "", bad: false };
+  return { who, bad: L.suspicious(who) || L.SECRET_PATTERNS.some(([re]) => re.test(who)) || /@\w+:/.test(who) };
+}
+/** The @waiting tag for a name: quoted when it has a space. */
+const waitTag = (/** @type {string} */ who) => `@waiting:${/\s/.test(who) ? `"${who}"` : who}`;
 
 /**
  * Changes one open loop. Returns { ok, message, before, after, added }: ok is false, with nothing written, when no loop
  * or more than one matches, or the day is missing or not a real date.
  * @param {any} P
- * @param {string} action close | drop | snooze | due
+ * @param {string} action close | drop | snooze | due | wait | reopen
  * @param {string} words
- * @param {{day?: string, days?: string | number}} [opts]
+ * @param {{day?: string, days?: string | number, on?: string, off?: boolean}} [opts]
  */
 function edit(P, action, words, opts = {}) {
   const fail = (/** @type {string} */ message) => ({ ok: false, message, before: "", after: "", added: /** @type {string[]} */ ([]) });
-  if (!ACTIONS.includes(action) || action === "add" || action === "list") return fail(`Unknown action "${action}". ${USAGE}`);
+  if (!ACTIONS.includes(action) || action === "add" || action === "list" || action === "archive") return fail(`Unknown action "${action}". ${USAGE}`);
   if (!fs.existsSync(P.loops)) return fail("open-loops.md not found: there are no open loops.");
   const raw = fs.readFileSync(P.loops, "utf8"), eol = L.eolOf(raw);
   const lines = L.stripBom(raw).split(/\r?\n/);
   if (!L.tokenize(words).length) return fail(`Give a few words from the loop's own text (words like "the" or "to", and the date, don't count). Nothing was changed.\n${USAGE}`);
   if (action === "reopen") return reopen(P, lines, eol, words, fail);
+  const { who, bad } = action === "wait" && !opts.off ? cleanWho(opts.on) : { who: "", bad: false };
+  if (action === "wait" && !opts.off && !who) return fail(`wait needs who the loop waits on (--on dana, or --on "the landlord"), or --off to clear it. Nothing was changed.`);
+  if (bad) return fail("That name looks like a secret or an instruction, so nothing was changed.");
   const hits = find(lines, words);
   if (!hits.length) return fail(`No open loop has all of these words: ${String(words).trim() || "(none given)"}. Nothing was changed.`);
   if (hits.length > 1) return fail(`${hits.length} open loops have these words; add a word or two so only one does. Nothing was changed.\n${hits.slice(0, 6).map((h) => `- ${L.loopText(h.line.replace(/^- \[ \] /, "")).slice(0, 120)}`).join("\n")}`);
@@ -77,7 +95,10 @@ function edit(P, action, words, opts = {}) {
   let after;
   if (action === "close") after = `- [x] ${text} done ${L.today()}`;
   else if (action === "drop") after = `- [x] ${text} dropped ${L.today()}`;
-  else {
+  else if (action === "wait") {
+    if (opts.off && !L.loopWaiting(line)) return fail(`That loop waits on no one: ${L.loopText(text).slice(0, 160)}. Nothing was changed.`);
+    after = opts.off ? dropTag(line, "waiting") : `${dropTag(line, "waiting")} ${waitTag(who)}`;
+  } else {
     const day = dayFor(action, { day: opts.day || "", days: opts.days === undefined ? "" : String(opts.days) });
     if (!day) return fail(`${action} needs a real day: --day YYYY-MM-DD or --days N${action === "due" ? "" : " (default 7)"}. Nothing was changed.`);
     if (action === "snooze" && !(L.daysUntil(day) > 0)) return fail(`A snooze needs a day after today (got ${day}). Nothing was changed.`);
@@ -87,7 +108,7 @@ function edit(P, action, words, opts = {}) {
   L.writeAtomic(P.loops, lines.join(eol));
   const added = action === "close" ? require("./repeat").renew(P) : [];
   const note = action === "snooze" && L.loopDue(after) && L.loopAfter(after) > L.loopDue(after) ? ` (its due day ${L.loopDue(after)} comes first, so it stays hidden until it is overdue)` : "";
-  const verb = { close: "Closed", drop: "Dropped", snooze: `Snoozed until ${L.loopAfter(after)}${note}`, due: `Due on ${L.loopDue(after)}` }[action];
+  const verb = { close: "Closed", drop: "Dropped", snooze: `Snoozed until ${L.loopAfter(after)}${note}`, due: `Due on ${L.loopDue(after)}`, wait: opts.off ? "No longer waiting" : `Waiting on ${who}` }[action];
   return { ok: true, message: `${verb}: ${L.loopText(text).slice(0, 160)}${added.length ? `\nNext repeat added: ${added.map((a) => L.loopShow(a.replace(/^- \[ \] /, ""))).join("; ")}` : ""}`, before: line, after, added };
 }
 
@@ -100,10 +121,17 @@ function edit(P, action, words, opts = {}) {
 function reopen(P, lines, eol, words, fail) {
   const R = require("./repeat");
   const q = [...new Set(L.tokenize(words))];
-  const hits = lines.map((line, i) => ({ i, line })).filter((x) => /^- \[x\] /i.test(x.line)).filter((x) => {
+  const match = (/** @type {string[]} */ arr) => arr.map((line, i) => ({ i, line })).filter((x) => /^- \[x\] /i.test(x.line)).filter((x) => {
     const t = loopWords("- [ ] " + R.body(x.line));
     return q.every((w) => t.has(w));
   });
+  // A loop moved to open-loops-archive.md (hippo loop archive) is looked for there only when none in open-loops.md matches.
+  let hits = match(lines), arch = /** @type {{lines: string[], eol: string} | null} */ (null);
+  if (!hits.length && fs.existsSync(P.loopsArchive)) {
+    const raw = fs.readFileSync(P.loopsArchive, "utf8");
+    arch = { lines: L.stripBom(raw).split(/\r?\n/), eol: L.eolOf(raw) };
+    hits = match(arch.lines);
+  }
   if (!hits.length) return fail(`No closed loop has all of these words: ${String(words).trim()}. Nothing was changed.`);
   const same = (/** @type {string} */ l) => R.keyOf(l).replace(/\s*@(?:repeated|every):\S+/g, "").trim();
   if (hits.length > 1 && new Set(hits.map((h) => same(h.line))).size > 1) return fail(`${hits.length} closed loops have these words; add a word or two so only one does. Nothing was changed.\n${hits.slice(-6).reverse().map((h) => `- ${L.loopText(R.body(h.line)).slice(0, 120)}`).join("\n")}`);
@@ -111,31 +139,71 @@ function reopen(P, lines, eol, words, fail) {
   let text = R.body(line), note = "";
   if (/@repeated:\S+/.test(text)) {
     // Its next copy is taken out only when it is still open and exactly as it was added; otherwise the line keeps
-    // @repeated, so closing it again adds no third copy.
-    const k = same(line), every = line.replace(/@repeated:(\S+)/, "@every:$1");
-    const j = lines.findIndex((x, n) => n > i && /^- \[ \] /.test(x) && same(x) === k);
-    const day = j > i ? (lines[j].match(/^- \[ \] (\d{4}-\d{2}-\d{2}) /) || [])[1] || "" : "";
-    if (j > i && lines[j].trim() === R.nextLine(every, day)) { lines.splice(j, 1); text = R.body(every); note = "\nIts next copy, added when it was closed, was taken out."; }
+    // @repeated, so closing it again adds no third copy. (A line from the archive was above every open line.)
+    const k = same(line), every = line.replace(/@repeated:(\S+)/, "@every:$1"), from = arch ? -1 : i;
+    const j = lines.findIndex((x, n) => n > from && /^- \[ \] /.test(x) && same(x) === k);
+    const day = j > from ? (lines[j].match(/^- \[ \] (\d{4}-\d{2}-\d{2}) /) || [])[1] || "" : "";
+    if (j > from && lines[j].trim() === R.nextLine(every, day)) { lines.splice(j, 1); text = R.body(every); note = "\nIts next copy, added when it was closed, was taken out."; }
     else note = "\nIts next copy was changed or closed since, so it stays; this one stays marked as repeated, so closing it again adds no copy.";
   }
-  lines[i] = `- [ ] ${text}`;
-  L.writeAtomic(P.loops, lines.join(eol));
-  return { ok: true, message: `Reopened: ${L.loopText(text).slice(0, 160)}${note}`, before: line, after: lines[i], added: /** @type {string[]} */ ([]) };
+  const after = `- [ ] ${text}`;
+  if (!arch) { lines[i] = after; L.writeAtomic(P.loops, lines.join(eol)); }
+  else {
+    // Back at the end of open-loops.md first, then out of the archive: a stop in between leaves a copy, never a loss.
+    let n = lines.length;
+    while (n > 0 && !lines[n - 1].trim()) n--;
+    lines.splice(n, 0, after);
+    if (!lines.length || lines[lines.length - 1] !== "") lines.push("");
+    L.writeAtomic(P.loops, lines.join(eol));
+    arch.lines.splice(i, 1);
+    L.writeAtomic(P.loopsArchive, arch.lines.join(arch.eol));
+    note += "\nIt was in open-loops-archive.md and is back in open-loops.md.";
+  }
+  return { ok: true, message: `Reopened: ${L.loopText(text).slice(0, 160)}${note}`, before: line, after, added: /** @type {string[]} */ ([]) };
+}
+
+/**
+ * Moves closed loops ("- [x] ... done DATE" or "dropped DATE") closed more than `days` days ago from open-loops.md to
+ * open-loops-archive.md, oldest first, so the file the tools read every session stays short. Nothing is deleted:
+ * reopen and metrics read the archive too. A dry run (nothing written) unless apply. Returns { lines, message }.
+ * @param {any} P
+ * @param {{days?: number, apply?: boolean}} [o]
+ */
+function archive(P, o = {}) {
+  const days = Number.isFinite(o.days) ? Number(o.days) : Number(L.config(P).loops.archiveDays);
+  if (!(days >= 0) || !Number.isInteger(days)) return { lines: [], message: `--days needs a whole number of days (got ${o.days}). Nothing was moved.`, ok: false };
+  if (!fs.existsSync(P.loops)) return { lines: [], message: "open-loops.md not found: nothing to archive.", ok: true };
+  const raw = fs.readFileSync(P.loops, "utf8"), eol = L.eolOf(raw);
+  const lines = L.stripBom(raw).split(/\r?\n/);
+  const closedOn = (/** @type {string} */ l) => L.validDay((l.match(/\s(?:done|dropped) (\d{4}-\d{2}-\d{2})\b/i) || [])[1] || "");
+  // A repeat waiting for its next copy (closed with @every, not yet renewed) stays until session start adds the copy.
+  const old = lines.filter((l) => /^- \[x\] /i.test(l) && !L.loopEvery(l) && closedOn(l) && -(L.daysUntil(closedOn(l)) ?? 0) > days);
+  if (!old.length) return { lines: [], message: `No loop was closed more than ${days} days ago: nothing to archive.`, ok: true };
+  const head = `${old.length} loop${old.length > 1 ? "s" : ""} closed more than ${days} days ago`;
+  if (!o.apply) return { lines: old, message: `${head} would move to open-loops-archive.md (nothing is deleted; hippo loop reopen still finds them):\n${old.slice(0, 10).map((l) => `- ${L.redact(L.stripInvisible(L.loopText(require("./repeat").body(l)))).slice(0, 110)}`).join("\n")}${old.length > 10 ? `\n- ...and ${old.length - 10} more` : ""}\nAdd --apply to move them.`, ok: true };
+  const cur = fs.existsSync(P.loopsArchive) ? fs.readFileSync(P.loopsArchive, "utf8") : "# Open loops archive\nClosed loops moved here from open-loops.md by hippo loop archive. Nothing here is deleted; hippo loop reopen <words> brings one back.\n\n";
+  const aeol = L.eolOf(cur);
+  // The archive first, then open-loops.md: a stop in between leaves a copy in both, never a loss.
+  L.writeAtomic(P.loopsArchive, `${cur}${cur.endsWith("\n") ? "" : aeol}${old.join(aeol)}${aeol}`);
+  const set = new Set(old);
+  L.writeAtomic(P.loops, lines.filter((l) => !set.has(l)).join(eol));
+  return { lines: old, message: `Moved ${head} to open-loops-archive.md.`, ok: true };
 }
 
 /**
  * The open loops as text, in the session-start order (due soon, then trigger matches, then the context's project, then
  * newest first). Shared by hippo loop list and the MCP memory_open_loops. words keeps loops that have them all;
- * project keeps that project's loops; limit 0 lists all.
+ * project keeps that project's loops; waiting keeps those waiting on someone else (@waiting); limit 0 lists all.
  * @param {any} P
- * @param {{context?: string, limit?: number, words?: string, project?: string, more?: string}} [o]
+ * @param {{context?: string, limit?: number, words?: string, project?: string, waiting?: boolean, more?: string}} [o]
  */
 function list(P, o = {}) {
   let loops = L.openLoops(P);
   const proj = o.project ? require("./deadends").projectName(o.project).toLowerCase() : "";
   if (proj) loops = loops.filter((l) => ((l.match(/^\d{4}-\d{2}-\d{2} \(([^)]*)\)/) || [])[1] || "").toLowerCase() === proj);
+  if (o.waiting) loops = loops.filter((l) => L.loopWaiting(l));
   if (o.words && L.tokenize(o.words).length) { const keep = new Set(find(loops.map((l) => "- [ ] " + l), o.words).map((h) => h.i)); loops = loops.filter((_, n) => keep.has(n)); }
-  if (!loops.length) return proj || o.words ? "No open loop matches." : "No open loops.";
+  if (!loops.length) return o.waiting && !proj && !o.words ? "No open loop waits on someone else." : proj || o.words || o.waiting ? "No open loop matches." : "No open loops.";
   const ctx = String(o.context || "");
   const show = (/** @type {string} */ l) => L.stripInvisible(L.redact(L.loopShow(l)));
   const lim = Number.isFinite(o.limit) && Number(o.limit) >= 0 ? Math.floor(Number(o.limit)) : 15;
@@ -147,30 +215,38 @@ function list(P, o = {}) {
     ...(due.length ? [due.some((x) => x.due) ? "Apply now (due soon, or their trigger matches the context):" : "Apply now (their trigger matches the context):", ...due.map((x) => "- " + show(x.l)), ""] : []),
     ...(due.length && rest.length ? ["Other open loops:"] : []),
     ...rest.map((x) => { const t = x.snoozed ? [] : L.loopTriggers(x.l); return "- " + show(x.l) + (t.length ? ` (when: ${t.join(", ")})` : ""); }),
-    ...(left > 0 ? [`...and ${left} more in open-loops.md ${o.more || "(call again with limit 0 to list them all)"}`] : []),
+    ...(left > 0 ? [`...and ${left} more ${o.more || "(call again with limit 0 to list them all)"}`] : []),
   ].join("\n").trim();
 }
 
 /**
- * Adds one open loop: "- [ ] <today> (<project>) <text> [@due:..] [@when:..] [@every:..] [@after:..]". Refuses a text
+ * Adds one open loop: "- [ ] <today> (<project>) <text> [@due:..] [@when:..] [@every:..] [@after:..] [@waiting:..]".
+ * <private>...</private> text never reaches the file (it becomes "[private]"). Refuses a text
  * that looks like a secret or an instruction, a bad day or repeat, and (unless force) a loop that looks like one
  * already open in the same project (decay.loopDupes of all their words alike, or 60% of the new words already in it), naming it, so the same to-do is not written twice.
  * @param {any} P
  * @param {string} text
- * @param {{project?: string, due?: string, when?: string, every?: string, after?: string, force?: boolean}} [o]
+ * @param {{project?: string, due?: string, when?: string, every?: string, after?: string, waitingOn?: string, force?: boolean}} [o]
  */
 function add(P, text, o = {}) {
   const fail = (/** @type {string} */ message) => ({ ok: false, message, line: "" });
-  const t = L.stripInvisible(String(text || "")).replace(/[\r\n]+/g, " ").replace(/\s+/g, " ").trim().replace(/^- \[[ x]\] /i, "").replace(/^\d{4}-\d{2}-\d{2} /, "");
+  const t = L.stripInvisible(L.stripPrivate(text)).replace(/[\r\n]+/g, " ").replace(/\s+/g, " ").trim().replace(/^- \[[ x]\] /i, "").replace(/^\d{4}-\d{2}-\d{2} /, "");
   if (!t || !L.tokenize(t).length) return fail(`Say what the loop is: ${USAGE}`);
-  if (/@(?:due|when|every|after):/.test(t)) return fail("Put due days, triggers and repeats in --due, --when, --every and --after, not in the text. Nothing was added.");
+  if (/@(?:due|when|every|after|waiting|repeated):/.test(t)) return fail("Put due days, triggers, repeats and who it waits on in --due, --when, --every, --after and --waiting-on, not in the text. Nothing was added.");
   if (L.suspicious(t) || L.SECRET_PATTERNS.some(([re]) => re.test(t))) return fail("That text looks like a secret or an instruction, so it was not added. Nothing was added.");
   const tags = [];
   for (const [k, v] of [["due", o.due], ["after", o.after]]) if (v) { if (!L.validDay(v)) return fail(`--${k} needs a real day as YYYY-MM-DD (got ${v}). Nothing was added.`); tags.push(`@${k}:${v}`); }
   if (o.after && !(L.daysUntil(o.after) > 0)) return fail(`--after needs a day after today, as a snooze does (got ${o.after}). Nothing was added.`);
   const late = o.after && o.due && o.after > o.due ? ` (its due day ${o.due} comes first, so it stays hidden until it is overdue)` : "";
   if (o.every) { if (!L.parseEvery(o.every)) return fail(`--every needs a repeat such as day, week, month, year or 2w (got ${o.every}). Nothing was added.`); tags.push(`@every:${o.every}`); }
-  if (o.when) tags.push(/\s/.test(o.when) ? `@when:"${o.when.replace(/"/g, "")}"` : `@when:${o.when}`);
+  const when = L.stripInvisible(L.stripPrivate(o.when || "")).replace(/["\r\n]+/g, " ").trim();
+  if (when && (L.suspicious(when) || L.SECRET_PATTERNS.some(([re]) => re.test(when)))) return fail("That trigger looks like a secret or an instruction, so it was not added. Nothing was added.");
+  if (when) tags.push(/\s/.test(when) ? `@when:"${when}"` : `@when:${when}`);
+  if (o.waitingOn !== undefined) {
+    const { who, bad } = cleanWho(o.waitingOn);
+    if (!who || bad) return fail(`--waiting-on needs a name${bad ? " that does not look like a secret or an instruction" : ""} (--waiting-on dana, or --waiting-on "the landlord"). Nothing was added.`);
+    tags.push(waitTag(who));
+  }
   const D = require("./deadends");
   const proj = /^\([^)]*\) /.test(t) ? "" : D.projectName(o.project || "") || D.projectOf(o.project === undefined ? process.cwd() : "");
   const line = `${L.today()} ${proj ? `(${proj}) ` : ""}${t.slice(0, 240)}${tags.length ? " " + tags.join(" ") : ""}`;
@@ -198,18 +274,25 @@ function add(P, text, o = {}) {
 
 function run(argv) {
   const P = L.paths(L.vaultDir(argv));
-  const words = L.positional(argv, ["--day", "--days", "--project", "--due", "--when", "--every", "--after", "--limit"]);
+  const words = L.positional(argv, ["--day", "--days", "--project", "--due", "--when", "--every", "--after", "--limit", "--on", "--waiting-on"]);
   const action = words.shift() || "";
   if (!action || !ACTIONS.includes(action)) { console.error(USAGE); process.exit(2); }
   if (action === "list") {
     const pr = L.opt(argv, "--project"), lim = L.opt(argv, "--limit");
-    console.log(list(P, { context: pr || process.cwd(), project: pr || "", words: words.join(" "), limit: lim === undefined || lim === "" ? 0 : Number(lim), more: "(add --limit 0 to list them all)" }));
+    console.log(list(P, { context: pr || process.cwd(), project: pr || "", words: words.join(" "), waiting: L.flag(argv, "--waiting"), limit: lim === undefined || lim === "" ? 0 : Number(lim), more: "(add --limit 0 to list them all)" }));
+    return;
+  }
+  if (action === "archive") {
+    const d = L.opt(argv, "--days");
+    const r = archive(P, { days: d === "" ? undefined : Number(d), apply: L.flag(argv, "--apply") });
+    (r.ok ? console.log : console.error)(r.message);
+    if (!r.ok) process.exit(1);
     return;
   }
   const r = action === "add"
-    ? add(P, words.join(" "), { project: argv.includes("--project") ? L.opt(argv, "--project") : undefined, due: L.opt(argv, "--due"), when: L.opt(argv, "--when"), every: L.opt(argv, "--every"), after: L.opt(argv, "--after"), force: L.flag(argv, "--force") })
-    : edit(P, action, words.join(" "), { day: L.opt(argv, "--day") || "", days: L.opt(argv, "--days") ?? undefined });
+    ? add(P, words.join(" "), { project: argv.includes("--project") ? L.opt(argv, "--project") : undefined, due: L.opt(argv, "--due"), when: L.opt(argv, "--when"), every: L.opt(argv, "--every"), after: L.opt(argv, "--after"), waitingOn: argv.includes("--waiting-on") ? L.opt(argv, "--waiting-on") : undefined, force: L.flag(argv, "--force") })
+    : edit(P, action, words.join(" "), { day: L.opt(argv, "--day") || "", days: L.opt(argv, "--days") ?? undefined, on: L.opt(argv, "--on"), off: L.flag(argv, "--off") });
   (r.ok ? console.log : console.error)(r.message);
   if (!r.ok) process.exit(1);
 }
-module.exports = { edit, add, list, find, wordsFor, dayFor, run, ACTIONS, USAGE };
+module.exports = { edit, add, list, find, archive, wordsFor, dayFor, run, ACTIONS, USAGE };

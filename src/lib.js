@@ -25,6 +25,8 @@ function paths(vault = vaultDir()) {
     episodes: path.join(vault, "episodes"),
     auto: path.join(vault, "inbox", "auto"),
     loops: path.join(vault, "open-loops.md"),
+    // Closed loops older than loops.archiveDays, moved out of open-loops.md by hippo loop archive (nothing is deleted).
+    loopsArchive: path.join(vault, "open-loops-archive.md"),
     access: path.join(vault, ".access-log.jsonl"),
     sleepState: path.join(vault, ".sleep-state.json"),
     sleepLock: path.join(vault, ".sleep.lock"),
@@ -51,14 +53,14 @@ const DEFAULTS = {
   guard: { enabled: true, minScore: 2.5, minTerms: 2, maxLessons: 1, maxTokens: 120, planCheck: true, planMaxTokens: 250 },
   knownErrors: { enabled: true, minCoverage: 0.8, maxTokens: 150 },
   deadEnds: { enabled: true, cue: 2, minWords: 3, minCoverage: 0.6, maxHints: 1 },
-  decay: { unusedDays: 90, draftDays: 30, verifiedDays: 180, deadEndDays: 180, knownErrorDays: 180, loopDays: 30, loopDupes: 0.4, watchFiles: true },
+  decay: { unusedDays: 90, draftDays: 30, verifiedDays: 180, deadEndDays: 180, knownErrorDays: 180, loopDays: 30, loopDupes: 0.4, ignoredShows: 10, watchFiles: true },
   index: { maxTokens: 8000 },
   lessons: { review: 3, boost: 0.1, autoArchive: true, archiveDays: 120, maxArchivePerRun: 3, noticeDays: 7, triggerAfter: 2 },
   readGuard: { enabled: true, minBytes: 2000, maxBytes: 10000000 },
   sleepContext: { loops: 20, rejected: 10, deadEnds: 10 },
   procedures: { skillAfter: 5, windowDays: 30 },
   size: { maxWikiToRaw: 1.0, minWikiTokens: 20000, maxPageTokens: 3000 },
-  loops: { commitCheck: true, minCoverage: 0.6, minTerms: 2, maxHints: 2 },
+  loops: { commitCheck: true, minCoverage: 0.6, minTerms: 2, maxHints: 2, archiveDays: 60 },
   mcp: { editLoops: false },
   review: { nudgeDays: 7, autoAccept: false, autoMinReviews: 20, autoMinRate: 0.8, autoMaxPerRun: 3, learnFromReviews: true, minKindDecisions: 20, minKindRate: 0.3, expireDays: 30 },
 };
@@ -416,7 +418,13 @@ const DUE_RE = /@due:(\S+)/g;
 const EVERY_RE = /@every:(\S+)/g;
 // A snooze: "@after:YYYY-MM-DD" keeps a loop out of the cue, the reminders and the old-loop prompt until that day.
 const AFTER_RE = /@after:(\S+)/g;
-const loopText = (l) => String(l).replace(TRIGGER_RE, "").replace(DUE_RE, "").replace(EVERY_RE, "").replace(AFTER_RE, "").replace(/\s{2,}/g, " ").trim();
+// Waiting for someone else (GTD's "waiting for"): "@waiting:dana" or "@waiting:\"the landlord\"". The cue shows these
+// apart, as a count, and never offers them as old loops: the next step is someone else's.
+const WAITING_RE = /@waiting:(?:"([^"]+)"|(\S+))/g;
+/** Who a loop waits on ("" when it waits on no one). */
+const loopWaiting = (l) => { const m = String(l).match(/@waiting:(?:"([^"]+)"|(\S+))/); return m ? String(m[1] || m[2]).trim() : ""; };
+// "@repeated:week" marks a repeat whose next copy was already added (src/repeat.js): bookkeeping, never shown.
+const loopText = (l) => String(l).replace(TRIGGER_RE, "").replace(DUE_RE, "").replace(EVERY_RE, "").replace(AFTER_RE, "").replace(WAITING_RE, "").replace(/@repeated:\S+/g, "").replace(/\s{2,}/g, " ").trim();
 const EVERY_UNITS = { d: "d", day: "d", days: "d", daily: "d", w: "w", week: "w", weeks: "w", weekly: "w", m: "m", month: "m", months: "m", monthly: "m", y: "y", year: "y", years: "y", yearly: "y" };
 /** A repeat as {n, unit: d|w|m|y} from "week", "2w", "monthly"..., or null when it is not one (hippo lint reports those). */
 function parseEvery(v) {
@@ -477,7 +485,7 @@ function dueLabel(l) {
   return own ? s : `${s}, the day its text names`;
 }
 /** A loop as the cue and other assistants show it: its text, with "[due in 5 days]" in front when it has a due day. */
-const loopShow = (l) => { const d = [dueLabel(l), loopEvery(l) ? `repeats every ${loopEvery(l)}` : "", loopSnoozed(l) ? `snoozed until ${loopAfter(l)}` : loopBack(l) ? `back from snooze since ${loopAfter(l)}` : ""].filter(Boolean).join(", "); return (d ? `[${d}] ` : "") + loopText(l); };
+const loopShow = (l) => { const d = [dueLabel(l), loopWaiting(l) ? `waiting on ${loopWaiting(l)}` : "", loopEvery(l) ? `repeats every ${loopEvery(l)}` : "", loopSnoozed(l) ? `snoozed until ${loopAfter(l)}` : loopBack(l) ? `back from snooze since ${loopAfter(l)}` : ""].filter(Boolean).join(", "); return (d ? `[${d}] ` : "") + loopText(l); };
 const normMatch = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036F]/g, "").replace(/\\/g, "/");
 /** A trigger with a slash or a dot matches as text (a path, a file name); a word matches a whole word or phrase. */
 /** The tools that run a shell command: Bash everywhere, and the PowerShell tool that Claude Code uses on Windows. */
@@ -562,5 +570,5 @@ module.exports = {
   tokenize, STOPWORDS, stripPrivate, stripBom, readStrength, writeStrength, reinforce, lessonEvent, lessonScore, markLesson,
   expandHome, vaultDir, paths, config, DEFAULTS, noteLanguage, redact, stripInvisible, suspicious, tokensEst, capTokens,
   SECRET_PATTERNS, INJECTION_RES, INVISIBLE_TEST, listTranscripts, readTranscript, outsideTool, parseFrontmatter, fmOf, walk,
-  readJsonl, appendJsonl, logAccess, openLoops, inboxNotes, markInboxReviewed, newInboxNotes, wikiPages, loopTriggers, loopText, triggerMatches, isShellTool, SHELL_TOOLS, triggeredLoops, seenOnce, forgetSeen, hintLines, writeAtomic, loopDue, loopAfter, loopSnoozed, loopNamedDay, loopDueDay, loopBack, loopEvery, parseEvery, addEvery, loopDate, daysUntil, dueLabel, loopShow, validDay, lockSleep, unlockSleep, hookContext, words, jaccard, overlap, today, dayOf, dayTime, norm, eolOf, slug, flag, opt, positional,
+  readJsonl, appendJsonl, logAccess, openLoops, inboxNotes, markInboxReviewed, newInboxNotes, wikiPages, loopTriggers, loopText, triggerMatches, isShellTool, SHELL_TOOLS, triggeredLoops, seenOnce, forgetSeen, hintLines, writeAtomic, loopDue, loopAfter, loopSnoozed, loopNamedDay, loopDueDay, loopBack, loopEvery, parseEvery, addEvery, loopDate, daysUntil, dueLabel, loopShow, loopWaiting, validDay, lockSleep, unlockSleep, hookContext, words, jaccard, overlap, today, dayOf, dayTime, norm, eolOf, slug, flag, opt, positional,
 };

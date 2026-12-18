@@ -32,7 +32,17 @@ function rankLoops(lines, ctx, { dueDays = 7 } = {}) {
   return rows.sort((a, b) => rel(a) - rel(b) || (a.due ? a.left - b.left : 0) || dateOf(b.l).localeCompare(dateOf(a.l)) || b.i - a.i);
 }
 
-function build(P, cwd) {
+/** A short fingerprint of a loop line as written: any edit (a snooze, a due day, new words) changes it. */
+const loopKey = (/** @type {string} */ l) => require("crypto").createHash("sha1").update(String(l)).digest("hex").slice(0, 10);
+
+/**
+ * The session-start cue. With log (session start only), the loops it shows are written to the access log with the
+ * session id, so hippo decay can list the ones shown in many sessions and never touched.
+ * @param {any} P
+ * @param {string} cwd
+ * @param {{log?: boolean, session?: string}} [opts]
+ */
+function build(P, cwd, opts = {}) {
   const cfg = L.config(P);
   const ncwd = L.norm(cwd);
   const lines = [];
@@ -41,8 +51,10 @@ function build(P, cwd) {
   // A loop due soon shows even while it waits for its trigger.
   const ranked = rankLoops(L.openLoops(P), cwd, { dueDays: cfg.cue.dueDays });
   const snoozed = ranked.filter((x) => x.snoozed).length;
-  const waiting = ranked.filter((x) => !x.snoozed && x.triggers && !x.hit && !x.due).length;
-  const loops = ranked.filter((x) => !x.snoozed && (!x.triggers || x.hit || x.due));
+  // A loop that waits on someone else (@waiting) is counted apart, not listed, unless it is due: the next step is theirs.
+  const onOthers = ranked.filter((x) => !x.snoozed && !x.due && L.loopWaiting(x.l)).length;
+  const waiting = ranked.filter((x) => !x.snoozed && x.triggers && !x.hit && !x.due && !L.loopWaiting(x.l)).length;
+  const loops = ranked.filter((x) => !x.snoozed && (!x.triggers || x.hit || x.due) && (x.due || !L.loopWaiting(x.l)));
   const showLoop = (/** @type {string} */ l) => L.stripInvisible(L.redact(L.loopShow(l))).slice(0, 140);
   // The newest loops fill the list, so an old one would never come back: one of the hidden loops older than
   // cue.oldLoopDays is added, this project's first, taking turns by the hour so each comes up in time.
@@ -65,8 +77,9 @@ function build(P, cwd) {
     return [`Open loops (${loops.length}${snoozed ? `, ${snoozed} snoozed` : ""}):`,
       ...loops.slice(0, n).map((x) => `  - ${showLoop(x.l)}`),
       ...(old ? [`  - still open after ${old.age} days (ask once: close, keep, snooze, or give it a due day?${oldWords(old.l)}): ${showLoop(old.l)}`] : []),
-      ...(more > 0 ? [`  - ...and ${more} more in open-loops.md`] : [])];
+      ...(more > 0 ? [`  - ...and ${more} more (hippo loop list shows them all)`] : [])];
   };
+  if (onOthers) lines.push(`Waiting on someone else: ${onOthers} (not listed; hippo loop list --waiting shows them)`);
   if (waiting) lines.push(`Reminders waiting for their trigger: ${waiting} (shown when the prompt, a command or a file mentions it)`);
 
   // What was tried here and did not hold, newest first, so the session does not walk into it again.
@@ -135,6 +148,10 @@ function build(P, cwd) {
   const body = (/** @type {number} */ n) => head + [...loopBlock(n), ...lines].join("\n") + "\n";
   let n = cfg.cue.loops;
   while (n > Math.min(1, cfg.cue.loops) && L.tokensEst(body(n) + tail) > cfg.cue.maxTokens) n--;
+  if (opts.log && loops.length) {
+    const old = oldOne(n), shown = [...loops.slice(0, n), ...(old ? [old] : [])];
+    L.logAccess(P, "cue-loops", { session: String(opts.session || "").slice(0, 80), keys: shown.map((x) => loopKey(x.l)) });
+  }
   return L.capTokens(body(n), Math.max(cfg.cue.maxTokens - L.tokensEst(tail), 50)) + tail;
 }
 
@@ -142,5 +159,5 @@ function run(argv) {
   const P = L.paths(L.vaultDir(argv));
   process.stdout.write(build(P, L.opt(argv, "--cwd", process.cwd())));
 }
-module.exports = { build, rankLoops, run };
+module.exports = { loopKey, build, rankLoops, run };
 if (require.main === module) run(process.argv.slice(2));
