@@ -193,8 +193,13 @@ function recentRepos(P) {
     try {
       if (!fs.existsSync(d)) continue;
       const { root, common } = C.headOf(d);
-      if (!root || !common || byCommon.has(L.norm(common))) continue;
-      byCommon.set(L.norm(common), { dir: root, name: path.basename(common) === ".git" ? path.basename(path.dirname(common)) : path.basename(root) });
+      if (!root || !common) continue;
+      // The real path: on Windows a worktree's link to its repository is written with long folder names, while the
+      // repository may be known by its short 8.3 name (C:\Users\RUNNER~1\...); both must give one key.
+      let key = common;
+      try { key = fs.realpathSync.native(common); } catch {}
+      if (byCommon.has(L.norm(key))) continue;
+      byCommon.set(L.norm(key), { dir: root, name: path.basename(common) === ".git" ? path.basename(path.dirname(common)) : path.basename(root) });
     } catch {}
   }
   return [...byCommon.values()];

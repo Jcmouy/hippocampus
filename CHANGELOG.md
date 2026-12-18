@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.10.31
+- **Fix:** on Windows, a repository opened as a worktree too could still have its stashes and branches listed twice, when the repository was known by its short folder name (`RUNNER~1`) and the worktree by the long one. Both now give the same real path.
+
 ## 0.10.30
 From a review of 0.10.29.
 - **Work on this computer only.** `hippo decay`, and so the weekly review, lists the local branches whose commits are on no remote branch, the oldest three days old or more (`decay.unpushedDays`), so Claude can ask whether to push them before a disk failure or a deleted folder loses them. Only in a repository that has a remote; a branch pushed once whose remote branch was deleted (merged on GitHub) is left out.
