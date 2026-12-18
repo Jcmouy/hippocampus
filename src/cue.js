@@ -95,26 +95,35 @@ function build(P, cwd, opts = {}) {
   for (const x of ready) own.add(x.l);
   // Commits made outside Claude Code since the last session here (by hand, or merged on GitHub): the same "this may
   // finish a loop" check as after a commit Claude runs, named once with the close command.
-  const commits = (() => { try { return require("./commitcheck").sinceLast(P, cwd, { save: !!opts.log }); } catch { return []; } })().filter((x) => !ready.some((y) => y.l === x.l));
+  const since = (() => { try { return require("./commitcheck").review(P, cwd, { save: !!opts.log }); } catch { return { loops: [], reverted: [], unfinished: [] }; } })();
+  const commits = since.loops.filter((x) => !ready.some((y) => y.l === x.l));
   for (const x of commits) own.add(x.l);
   if (commits.length) {
     lines.push(`Commits since the last session here may finish ${commits.length === 1 ? "an open loop" : "open loops"} (ask the user once whether to close ${commits.length === 1 ? "it" : "them"}; on a yes, run the command):`);
     for (const x of commits) { const w = B.wordsFor(P, x.l); lines.push(`  - ${showLoop(x.l)} (commit ${x.commit}: ${L.stripInvisible(L.redact(x.subject))})${w ? ` -> hippo loop close ${w}` : ""}`); }
     if (opts.log) L.logAccess(P, "cue-commits", { keys: commits.map((x) => L.waitKey(x.l)) });
   }
+  // A commit reverted since then: an approach that did not hold, unless it is already a dead end. Claude asks once.
+  const said = (/** @type {string} */ s) => L.stripInvisible(L.redact(s)).replace(/"/g, "'");
+  const proj = require("./deadends").projectOf(cwd);
+  for (const x of since.reverted) lines.push(`Reverted since the last session here: "${said(x.subject)}" (commit ${x.commit}). If it was an approach that did not hold, ask the user once whether to keep it as a dead end; on a yes: hippo deadends add "${said(x.subject)}" --why "<why it was reverted>"${proj ? ` --project ${proj}` : ""}`);
+  // A commit whose message says the work is not finished (WIP, TODO:, fixup!), with no later commit on it and no open loop for it.
+  for (const x of since.unfinished) lines.push(`Unfinished, by its message, since the last session here: "${said(x.subject)}" (commit ${x.commit}). If that work is still open, ask the user once whether to add a to-do; on a yes: hippo loop add "<what is left to do>"`);
+  if (opts.log && (since.reverted.length || since.unfinished.length)) L.logAccess(P, "cue-commit-notes", { reverted: since.reverted.length, unfinished: since.unfinished.length });
   for (const x of ready) lines.push(wasDropped(x.l) ? `No longer held (the loop it waited for was dropped; ask once whether to start it or drop it too): ${showLoop(x.l)}` : `Ready now (the loop it waited for is closed; mention it once): ${showLoop(x.l)}`);
   if (opts.log) {
     if (ready.length) L.logAccess(P, "cue-ready", { keys: ready.map((x) => L.waitKey(x.l)) });
     // Which loops could not move this session, so an old loop's age counts from when it could (B.startAge).
     if (held.size || others.length) L.logAccess(P, "loop-held", { needs: [...held].map((l) => L.waitKey(l)), waiting: others.map((x) => L.waitKey(x.l)) });
   }
-  if (onOthers) lines.push(`Waiting on someone else: ${onOthers} (not listed; hippo loop list --waiting shows them)`);
+  const onOthersLeft = others.filter((x) => !own.has(x.l)).length; // one named above (a commit may finish it) is not counted again
+  if (onOthersLeft) lines.push(`Waiting on someone else: ${onOthersLeft} (not listed; hippo loop list --waiting shows them)`);
   // A loop that has waited on someone for cue.followUpDays or more: ask once whether to follow up. The wait starts on the
   // day hippo loop wait (or an accepted loop update) set it, else on the loop's date; each loop is asked about at most
   // once per followUpDays, and the longest wait comes first, taking turns by the hour.
   const follow = (() => {
     const days = Number(cfg.cue.followUpDays);
-    const pool = days > 0 ? ranked.filter((x) => !x.snoozed && !x.due && L.loopWaiting(x.l) && L.loopDate(x.l) && !held.has(x.l)) : [];
+    const pool = days > 0 ? ranked.filter((x) => !x.snoozed && !x.due && L.loopWaiting(x.l) && L.loopDate(x.l) && !held.has(x.l) && !own.has(x.l)) : [];
     if (!pool.length) return null;
     const started = new Map(), asked = new Map();
     // By key, and by the loop's date and who, so a loop reworded since (by hand or by a loop update) keeps its start.

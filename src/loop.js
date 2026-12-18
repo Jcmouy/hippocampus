@@ -269,11 +269,12 @@ function reopen(P, lines, eol, words, fail) {
  * open-loops-archive.md, oldest first, so the file the tools read every session stays short. Nothing is deleted:
  * reopen and metrics read the archive too. A dry run (nothing written) unless apply. Returns { lines, message }.
  * @param {any} P
- * @param {{days?: number, apply?: boolean}} [o]
+ * @param {{days?: number | string, apply?: boolean}} [o]
  */
 function archive(P, o = {}) {
-  const days = Number.isFinite(o.days) ? Number(o.days) : Number(L.config(P).loops.archiveDays);
-  if (!(days >= 0) || !Number.isInteger(days)) return { lines: [], message: `--days needs a whole number of days (got ${o.days}). Nothing was moved.`, ok: false };
+  // A --days that is not a whole number is refused, not read as the default.
+  const days = o.days === undefined || o.days === null ? Number(L.config(P).loops.archiveDays) : /^\s*-?\d+(?:\.\d+)?\s*$/.test(String(o.days)) ? Number(o.days) : NaN;
+  if (!(days >= 0) || !Number.isInteger(days)) return { lines: [], message: `--days needs a whole number of days (got ${L.stripInvisible(String(o.days)).slice(0, 20)}). Nothing was moved.`, ok: false };
   if (!fs.existsSync(P.loops)) return { lines: [], message: "open-loops.md not found: nothing to archive.", ok: true };
   const raw = fs.readFileSync(P.loops, "utf8"), eol = L.eolOf(raw);
   const lines = L.stripBom(raw).split(/\r?\n/);
@@ -453,6 +454,7 @@ function run(argv) {
   if (!action || !ACTIONS.includes(action)) { console.error(USAGE); process.exit(2); }
   if (action === "list") {
     const pr = L.opt(argv, "--project"), lim = L.opt(argv, "--limit");
+    if (lim !== undefined && lim !== "" && !/^\d+$/.test(lim)) { console.error(`--limit needs a whole number (0 lists them all; got ${L.stripInvisible(lim).slice(0, 20)}). Nothing was listed.`); process.exit(2); }
     console.log(list(P, { context: pr || process.cwd(), branch: pr ? "" : L.gitBranch(process.cwd()), project: pr || "", words: words.join(" "), waiting: L.flag(argv, "--waiting"), limit: lim === undefined || lim === "" ? 0 : Number(lim), more: "(add --limit 0 to list them all)" }));
     return;
   }
@@ -464,7 +466,7 @@ function run(argv) {
   }
   if (action === "archive") {
     const d = L.opt(argv, "--days");
-    const r = archive(P, { days: d === "" ? undefined : Number(d), apply: L.flag(argv, "--apply") });
+    const r = archive(P, { days: d === "" || d === undefined ? undefined : d, apply: L.flag(argv, "--apply") });
     (r.ok ? console.log : console.error)(r.message);
     if (!r.ok) process.exit(1);
     return;

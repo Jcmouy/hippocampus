@@ -121,6 +121,11 @@ function headOf(dir) {
   } catch {}
   return { root: "", sha: "" };
 }
+/** A commit message that says the work is not finished: WIP anywhere, a message that starts with TODO, FIXME, temp or tmp
+ *  ("TODO: wire the form", "[temp] stub"; not "Add the todo list"), or a fixup!/squash!/amend! commit. */
+const UNFINISHED = /^(?:fixup!|squash!|amend!)|^[[(]?(?:todo|fixme|temp|tmp)[\])]?(?:[:\s-]|$)|\b(?:wip|work in progress|half done|not done yet)\b/i;
+/** Its words without the WIP markers, for comparing it with later commits and open loops. */
+const workWords = (/** @type {string} */ s) => L.tokenize(String(s).replace(/^(?:fixup!|squash!|amend!)\s*/i, "").replace(/^[[(]?(?:todo|fixme|temp|tmp)[\])]?(?=[:\s-]|$)/i, " ").replace(/\b(?:wip|work in progress|half done|not done yet)\b/gi, " "));
 /**
  * Commits that landed in the repository at cwd since the last session start there, made outside Claude Code (by hand,
  * in another editor, or merged on GitHub and pulled), that may finish open loops: the same word match as after a
@@ -129,18 +134,28 @@ function headOf(dir) {
  * again, and at most loops.maxHints are. save: remember HEAD for next time (the session start does; hippo cue does not).
  * @returns {Array<{l: string, commit: string, subject: string}>}
  */
-function sinceLast(P, cwd, { save = false } = {}) {
+function sinceLast(P, cwd, { save = false } = {}) { return review(P, cwd, { save }).loops; }
+/**
+ * What the commits since the last session start in this repository say (see sinceLast for which commits): the loops
+ * they may finish; commits reverted (git's 'Revert "..."'), not applied again later and not already a dead end, to
+ * offer as a dead end; and commits whose message says the work is not finished (WIP, temp, TODO, fixup!), with no later
+ * commit about the same work and no open loop that covers it, to offer as a to-do. At most loops.maxHints loops and
+ * two of each other kind, newest first. Nothing is written but the remembered HEAD.
+ * @returns {{loops: Array<{l: string, commit: string, subject: string}>, reverted: Array<{commit: string, subject: string}>, unfinished: Array<{commit: string, subject: string}>}}
+ */
+function review(P, cwd, { save = false } = {}) {
+  const none = { loops: [], reverted: [], unfinished: [] };
   const fs = require("fs");
   const cfg = L.config(P).loops;
-  if (!cfg.commitCheck || !cwd) return [];
+  if (!cfg.commitCheck || !cwd) return none;
   const { root, sha } = headOf(cwd);
-  if (!root || !sha) return [];
+  if (!root || !sha) return none;
   const file = require("path").join(P.vault, ".commit-seen.json"), key = L.norm(root);
   /** @type {Record<string, {sha: string, at: number}>} */
   let seen = {};
   try { seen = JSON.parse(fs.readFileSync(file, "utf8")) || {}; } catch {}
   const before = seen[key];
-  if (before && before.sha === sha) return [];
+  if (before && before.sha === sha) return none;
   if (save) {
     seen[key] = { sha, at: Date.now() };
     const keep = Object.entries(seen).sort((a, b) => Number(b[1].at) - Number(a[1].at)).slice(0, 50); // a few dozen repositories
@@ -152,24 +167,35 @@ function sinceLast(P, cwd, { save = false } = {}) {
       if (first && fs.existsSync(gi) && !/^\.commit-seen\.json$/m.test(fs.readFileSync(gi, "utf8"))) { const g = fs.readFileSync(gi, "utf8"); fs.writeFileSync(gi, g + (g.endsWith("\n") || !g ? "" : "\n") + ".commit-seen.json\n"); }
     } catch {}
   }
-  if (!before || !L.openLoops(P).length) return [];
+  if (!before) return none;
   const git = (/** @type {string[]} */ args) => require("child_process").spawnSync("git", ["-C", root, "log", "-n", "50", "--format=%h%x1f%s%x1f%b%x1e", ...args], { encoding: "utf8", windowsHide: true, timeout: 3000 });
   let r = git([`${before.sha}..${sha}`]);
   // History rewritten since (a rebase, a reset, a force-pull): the commits since that time instead.
   if (r.status !== 0) r = git([`--since=${new Date(Number(before.at) || 0).toISOString()}`, sha]);
-  if (r.status !== 0 || !r.stdout) return [];
+  if (r.status !== 0 || !r.stdout) return none;
   const told = new Set();
   for (const a of L.readJsonl(P.access)) if (["commit-loop", "merge-loop", "cue-commits"].includes(a.tool)) for (const k of [].concat(a.keys || [])) told.add(String(k));
   /** @type {Map<string, {l: string, commit: string, subject: string}>} */
   const out = new Map();
-  for (const rec of r.stdout.split("\x1e")) {
-    const [h = "", s = "", b = ""] = rec.replace(/^\s+/, "").split("\x1f");
-    if (!h) continue;
+  const commits = r.stdout.split("\x1e").map((rec) => rec.replace(/^\s+/, "").split("\x1f")).filter((x) => x[0]); // newest first
+  const reverted = [], unfinished = [], D = require("./deadends");
+  commits.forEach(([h = "", s = ""], i) => {
+    const later = commits.slice(0, i).map((x) => String(x[1] || ""));
+    const rv = s.match(/^Revert "(.+)"$/);
+    if (rv && L.config(P).deadEnds.enabled && !/^Revert "/.test(rv[1]) && !later.some((x) => x === `Reapply "${rv[1]}"` || x === rv[1]) && !D.match(P, rv[1]).length) reverted.push({ commit: h, subject: rv[1].slice(0, 100) });
+    else if (!rv && !/^Merge /.test(s) && UNFINISHED.test(s)) {
+      const w = new Set(workWords(s));
+      const done = later.some((x) => workWords(x).filter((t) => w.has(t)).length >= Math.min(2, w.size)); // a later commit on the same work
+      if (w.size && !done && !match(P, [...w].join(" "), { ...cfg, maxHints: 1 }, cwd).length) unfinished.push({ commit: h, subject: s.slice(0, 100) });
+    }
+  });
+  for (const rec of L.openLoops(P).length ? commits : []) {
+    const [h = "", s = "", b = ""] = rec;
     const branch = ((s.match(/^Merge pull request #\d+ from [^/\s]+\/(\S+)/) || s.match(/^Merge (?:remote-tracking )?branch '([^']+)'/) || [])[1] || "").replace(/^(?:origin|upstream)\//, "");
     const text = [s, b.slice(0, 500), branch.replace(/[\/_.-]+/g, " ")].join(" ");
     const found = [...match(P, text, cfg, cwd).map((x) => x.l), ...branchLoops(P, branch)];
     for (const l of found) if (!out.has(l) && !told.has(L.waitKey(l))) out.set(l, { l, commit: h, subject: s.slice(0, 80) });
   }
-  return [...out.values()].slice(0, Math.max(1, Number(cfg.maxHints) || 2));
+  return { loops: [...out.values()].slice(0, Math.max(1, Number(cfg.maxHints) || 2)), reverted: reverted.slice(0, 2), unfinished: unfinished.slice(0, 2) };
 }
-module.exports = { workText, match, head, mergedBranch, branchLoops, headOf, sinceLast, IS_COMMIT };
+module.exports = { workText, match, head, mergedBranch, branchLoops, headOf, sinceLast, review, UNFINISHED, IS_COMMIT };
