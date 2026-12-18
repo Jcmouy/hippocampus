@@ -43,4 +43,4 @@ function renew(P) {
   L.writeAtomic(P.loops, [...lines, ...added, ""].join(eol));
   return added;
 }
-module.exports = { renew, nextLine, keyOf };
+module.exports = { renew, nextLine, keyOf, body };

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.10.16
+From a review of 0.10.15.
+- **The project name is not a shared word.** `hippo loop add "fix login bug"` in a project called qu-hay was refused as a copy of "fix the signup bug on mobile safari", because the project's name counted as two shared words. It no longer counts, as in `hippo decay`.
+- **`add` checks the snooze day.** `hippo loop add --after` took a day in the past. It now needs a day after today, as `hippo loop snooze` does, and notes when `--after` comes after `--due`.
+- **The guide for other assistants is current.** It said the MCP server can never write; it now explains `mcp.editLoops`.
+- **`hippo loop list`.** The open loops only, in the session-start order, narrowed by words or `--project`. `/brain loops` uses it instead of reading the whole file with its closed lines (on a real vault, about 2,300 tokens instead of 4,400, or about 430 for one project).
+- **`hippo loop reopen`.** Opens a loop closed or dropped by mistake. For a repeat, it takes out the next copy the close added when that copy is untouched.
+- **`memory_add_loop`.** Other assistants can add a to-do you ask for, with the same near-copy check, when `mcp.editLoops` is on.
+
 ## 0.10.15
 From a review of 0.10.14.
 - **A named day stays once it passes.** A deadline a loop's text names went to the top of the cue and then vanished the day after it passed. It now shows as overdue for a week (`hippo decay` keeps listing it for 30 days). A day on the loop's own date ("tried the 2026-12-15 release") is what happened, not a deadline, and no longer counts as due.

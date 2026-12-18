@@ -1,16 +1,20 @@
-// hippo loop: close, drop, snooze or date one open loop by a few of its words, so neither Claude nor the user has to
+// hippo loop: list, add, close, drop, snooze, date or reopen one open loop by a few of its words, so neither Claude nor the user has to
 // read and rewrite open-loops.md by hand. Every change keeps the line (a closed loop stays as "- [x] ... done DATE"),
 // and closing a repeating loop adds its next copy. No model call.
 "use strict";
 const fs = require("fs");
 const L = require("./lib");
 
-const ACTIONS = ["add", "close", "drop", "snooze", "due"];
+const ACTIONS = ["list", "add", "close", "drop", "snooze", "due", "reopen"];
 const USAGE = "hippo loop close|drop|snooze|due <words from the loop> [--day YYYY-MM-DD | --days N]  (snooze: 7 days unless told)\n"
-  + "hippo loop add \"<text>\" [--project name] [--due YYYY-MM-DD] [--when word] [--every week] [--after YYYY-MM-DD] [--force]";
+  + "hippo loop add \"<text>\" [--project name] [--due YYYY-MM-DD] [--when word] [--every week] [--after YYYY-MM-DD] [--force]\n"
+  + "hippo loop reopen <words from a closed loop>  (undoes a close or a drop)\n"
+  + "hippo loop list [words] [--project name] [--limit N]  (open loops only, in the session-start order)";
 
 /** The words of a loop that matching looks at: its project and text, without its leading date and its @tags. */
 const loopWords = (/** @type {string} */ line) => new Set(L.tokenize(L.loopText(String(line).replace(/^- \[[ x]\] /i, "")).replace(/^\d{4}-\d{2}-\d{2} /, "")));
+/** The words that say what a loop is about: its text alone, without date, project and @tags (for near-copy checks). */
+const textWords = (/** @type {string} */ line) => new Set(L.tokenize(L.loopText(String(line).replace(/^- \[[ x]\] /i, "")).replace(/^\d{4}-\d{2}-\d{2} /, "").replace(/^\([^)]*\) /, "")));
 /** Open loops whose text holds every word asked for, as {i, line} (i is the line's index in the file). */
 function find(lines, words) {
   const q = [...new Set(L.tokenize(words))];
@@ -59,11 +63,12 @@ const setTag = (line, tag, day) => `${line.replace(new RegExp(`\\s*@${tag}:\\S+`
  */
 function edit(P, action, words, opts = {}) {
   const fail = (/** @type {string} */ message) => ({ ok: false, message, before: "", after: "", added: /** @type {string[]} */ ([]) });
-  if (!ACTIONS.includes(action) || action === "add") return fail(`Unknown action "${action}". ${USAGE}`);
+  if (!ACTIONS.includes(action) || action === "add" || action === "list") return fail(`Unknown action "${action}". ${USAGE}`);
   if (!fs.existsSync(P.loops)) return fail("open-loops.md not found: there are no open loops.");
   const raw = fs.readFileSync(P.loops, "utf8"), eol = L.eolOf(raw);
   const lines = L.stripBom(raw).split(/\r?\n/);
   if (!L.tokenize(words).length) return fail(`Give a few words from the loop's own text (words like "the" or "to", and the date, don't count). Nothing was changed.\n${USAGE}`);
+  if (action === "reopen") return reopen(P, lines, eol, words, fail);
   const hits = find(lines, words);
   if (!hits.length) return fail(`No open loop has all of these words: ${String(words).trim() || "(none given)"}. Nothing was changed.`);
   if (hits.length > 1) return fail(`${hits.length} open loops have these words; add a word or two so only one does. Nothing was changed.\n${hits.slice(0, 6).map((h) => `- ${L.loopText(h.line.replace(/^- \[ \] /, "")).slice(0, 120)}`).join("\n")}`);
@@ -87,6 +92,66 @@ function edit(P, action, words, opts = {}) {
 }
 
 /**
+ * Opens a closed loop again ("- [x] ... done DATE" or "dropped DATE" back to "- [ ] ..."), for a close made by mistake.
+ * When several closed loops match and they are all the same to-do (the closed copies of a repeat), the last one is
+ * reopened. A repeat's next copy, added when it was closed, is taken out again if it is still open and unchanged;
+ * a copy that was changed or closed stays, and the reopened line keeps @repeated so no third copy is made.
+ */
+function reopen(P, lines, eol, words, fail) {
+  const R = require("./repeat");
+  const q = [...new Set(L.tokenize(words))];
+  const hits = lines.map((line, i) => ({ i, line })).filter((x) => /^- \[x\] /i.test(x.line)).filter((x) => {
+    const t = loopWords("- [ ] " + R.body(x.line));
+    return q.every((w) => t.has(w));
+  });
+  if (!hits.length) return fail(`No closed loop has all of these words: ${String(words).trim()}. Nothing was changed.`);
+  const same = (/** @type {string} */ l) => R.keyOf(l).replace(/\s*@(?:repeated|every):\S+/g, "").trim();
+  if (hits.length > 1 && new Set(hits.map((h) => same(h.line))).size > 1) return fail(`${hits.length} closed loops have these words; add a word or two so only one does. Nothing was changed.\n${hits.slice(-6).reverse().map((h) => `- ${L.loopText(R.body(h.line)).slice(0, 120)}`).join("\n")}`);
+  const { i, line } = hits[hits.length - 1];
+  let text = R.body(line), note = "";
+  if (/@repeated:\S+/.test(text)) {
+    // Its next copy is taken out only when it is still open and exactly as it was added; otherwise the line keeps
+    // @repeated, so closing it again adds no third copy.
+    const k = same(line), every = line.replace(/@repeated:(\S+)/, "@every:$1");
+    const j = lines.findIndex((x, n) => n > i && /^- \[ \] /.test(x) && same(x) === k);
+    const day = j > i ? (lines[j].match(/^- \[ \] (\d{4}-\d{2}-\d{2}) /) || [])[1] || "" : "";
+    if (j > i && lines[j].trim() === R.nextLine(every, day)) { lines.splice(j, 1); text = R.body(every); note = "\nIts next copy, added when it was closed, was taken out."; }
+    else note = "\nIts next copy was changed or closed since, so it stays; this one stays marked as repeated, so closing it again adds no copy.";
+  }
+  lines[i] = `- [ ] ${text}`;
+  L.writeAtomic(P.loops, lines.join(eol));
+  return { ok: true, message: `Reopened: ${L.loopText(text).slice(0, 160)}${note}`, before: line, after: lines[i], added: /** @type {string[]} */ ([]) };
+}
+
+/**
+ * The open loops as text, in the session-start order (due soon, then trigger matches, then the context's project, then
+ * newest first). Shared by hippo loop list and the MCP memory_open_loops. words keeps loops that have them all;
+ * project keeps that project's loops; limit 0 lists all.
+ * @param {any} P
+ * @param {{context?: string, limit?: number, words?: string, project?: string, more?: string}} [o]
+ */
+function list(P, o = {}) {
+  let loops = L.openLoops(P);
+  const proj = o.project ? require("./deadends").projectName(o.project).toLowerCase() : "";
+  if (proj) loops = loops.filter((l) => ((l.match(/^\d{4}-\d{2}-\d{2} \(([^)]*)\)/) || [])[1] || "").toLowerCase() === proj);
+  if (o.words && L.tokenize(o.words).length) { const keep = new Set(find(loops.map((l) => "- [ ] " + l), o.words).map((h) => h.i)); loops = loops.filter((_, n) => keep.has(n)); }
+  if (!loops.length) return proj || o.words ? "No open loop matches." : "No open loops.";
+  const ctx = String(o.context || "");
+  const show = (/** @type {string} */ l) => L.stripInvisible(L.redact(L.loopShow(l)));
+  const lim = Number.isFinite(o.limit) && Number(o.limit) >= 0 ? Math.floor(Number(o.limit)) : 15;
+  const ranked = require("./cue").rankLoops(loops, ctx, { dueDays: L.config(P).cue.dueDays });
+  const due = ranked.filter((x) => x.due || (ctx && x.hit));
+  const rest = ranked.filter((x) => !due.includes(x)).slice(0, lim ? Math.max(0, lim - due.length) : undefined);
+  const left = ranked.length - due.length - rest.length;
+  return [
+    ...(due.length ? [due.some((x) => x.due) ? "Apply now (due soon, or their trigger matches the context):" : "Apply now (their trigger matches the context):", ...due.map((x) => "- " + show(x.l)), ""] : []),
+    ...(due.length && rest.length ? ["Other open loops:"] : []),
+    ...rest.map((x) => { const t = x.snoozed ? [] : L.loopTriggers(x.l); return "- " + show(x.l) + (t.length ? ` (when: ${t.join(", ")})` : ""); }),
+    ...(left > 0 ? [`...and ${left} more in open-loops.md ${o.more || "(call again with limit 0 to list them all)"}`] : []),
+  ].join("\n").trim();
+}
+
+/**
  * Adds one open loop: "- [ ] <today> (<project>) <text> [@due:..] [@when:..] [@every:..] [@after:..]". Refuses a text
  * that looks like a secret or an instruction, a bad day or repeat, and (unless force) a loop that looks like one
  * already open in the same project (decay.loopDupes of all their words alike, or 60% of the new words already in it), naming it, so the same to-do is not written twice.
@@ -102,18 +167,20 @@ function add(P, text, o = {}) {
   if (L.suspicious(t) || L.SECRET_PATTERNS.some(([re]) => re.test(t))) return fail("That text looks like a secret or an instruction, so it was not added. Nothing was added.");
   const tags = [];
   for (const [k, v] of [["due", o.due], ["after", o.after]]) if (v) { if (!L.validDay(v)) return fail(`--${k} needs a real day as YYYY-MM-DD (got ${v}). Nothing was added.`); tags.push(`@${k}:${v}`); }
+  if (o.after && !(L.daysUntil(o.after) > 0)) return fail(`--after needs a day after today, as a snooze does (got ${o.after}). Nothing was added.`);
+  const late = o.after && o.due && o.after > o.due ? ` (its due day ${o.due} comes first, so it stays hidden until it is overdue)` : "";
   if (o.every) { if (!L.parseEvery(o.every)) return fail(`--every needs a repeat such as day, week, month, year or 2w (got ${o.every}). Nothing was added.`); tags.push(`@every:${o.every}`); }
   if (o.when) tags.push(/\s/.test(o.when) ? `@when:"${o.when.replace(/"/g, "")}"` : `@when:${o.when}`);
   const D = require("./deadends");
   const proj = /^\([^)]*\) /.test(t) ? "" : D.projectName(o.project || "") || D.projectOf(o.project === undefined ? process.cwd() : "");
   const line = `${L.today()} ${proj ? `(${proj}) ` : ""}${t.slice(0, 240)}${tags.length ? " " + tags.join(" ") : ""}`;
   const tag = ((line.match(/^\d{4}-\d{2}-\d{2} \(([^)]*)\)/) || [])[1] || "").toLowerCase();
-  const w = loopWords(line), min = Number(L.config(P).decay.loopDupes) || 0.4;
+  const w = textWords(line), min = Number(L.config(P).decay.loopDupes) || 0.4;
   let best = { l: "", score: 0, same: false };
   for (const l of L.openLoops(P)) {
     const lt = ((l.match(/^\d{4}-\d{2}-\d{2} \(([^)]*)\)/) || [])[1] || "").toLowerCase();
     if (tag && lt && tag !== lt) continue;
-    const o2 = loopWords(l);
+    const o2 = textWords(l);
     let n = 0;
     for (const x of w) if (o2.has(x)) n++;
     const score = n / (w.size + o2.size - n || 1), same = score >= 0.999;
@@ -126,18 +193,23 @@ function add(P, text, o = {}) {
   const cur = fs.existsSync(P.loops) ? fs.readFileSync(P.loops, "utf8") : "# Open loops\nFormat: `- [ ] YYYY-MM-DD (project) text`. Close with `- [x] ... done YYYY-MM-DD`; never delete.\n\n";
   const eol = L.eolOf(cur);
   L.writeAtomic(P.loops, `${cur}${cur.endsWith("\n") || !cur ? "" : eol}- [ ] ${line}${eol}`);
-  return { ok: true, message: `Added: ${L.loopShow(line)}`, line };
+  return { ok: true, message: `Added: ${L.loopShow(line)}${late}`, line };
 }
 
 function run(argv) {
   const P = L.paths(L.vaultDir(argv));
-  const words = L.positional(argv, ["--day", "--days", "--project", "--due", "--when", "--every", "--after"]);
+  const words = L.positional(argv, ["--day", "--days", "--project", "--due", "--when", "--every", "--after", "--limit"]);
   const action = words.shift() || "";
   if (!action || !ACTIONS.includes(action)) { console.error(USAGE); process.exit(2); }
+  if (action === "list") {
+    const pr = L.opt(argv, "--project"), lim = L.opt(argv, "--limit");
+    console.log(list(P, { context: pr || process.cwd(), project: pr || "", words: words.join(" "), limit: lim === undefined || lim === "" ? 0 : Number(lim), more: "(add --limit 0 to list them all)" }));
+    return;
+  }
   const r = action === "add"
     ? add(P, words.join(" "), { project: argv.includes("--project") ? L.opt(argv, "--project") : undefined, due: L.opt(argv, "--due"), when: L.opt(argv, "--when"), every: L.opt(argv, "--every"), after: L.opt(argv, "--after"), force: L.flag(argv, "--force") })
     : edit(P, action, words.join(" "), { day: L.opt(argv, "--day") || "", days: L.opt(argv, "--days") ?? undefined });
   (r.ok ? console.log : console.error)(r.message);
   if (!r.ok) process.exit(1);
 }
-module.exports = { edit, add, find, wordsFor, dayFor, run, ACTIONS, USAGE };
+module.exports = { edit, add, list, find, wordsFor, dayFor, run, ACTIONS, USAGE };
