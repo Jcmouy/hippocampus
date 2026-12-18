@@ -58,6 +58,7 @@ const DEFAULTS = {
   sleepContext: { loops: 20, rejected: 10, deadEnds: 10 },
   procedures: { skillAfter: 5, windowDays: 30 },
   size: { maxWikiToRaw: 1.0, minWikiTokens: 20000, maxPageTokens: 3000 },
+  loops: { commitCheck: true, minCoverage: 0.6, minTerms: 2, maxHints: 2 },
   review: { nudgeDays: 7, autoAccept: false, autoMinReviews: 20, autoMinRate: 0.8, autoMaxPerRun: 3, learnFromReviews: true, minKindDecisions: 20, minKindRate: 0.3, expireDays: 30 },
 };
 /**
@@ -357,9 +358,9 @@ function writeStrength(P, s) { fs.writeFileSync(P.strength, JSON.stringify(s, nu
  */
 function lessonEvent(P, name, what, when = new Date().toISOString()) {
   const s = readStrength(P);
-  const e = (s.lessons[name] ||= { hits: 0, first: when.slice(0, 10) });
+  const e = (s.lessons[name] ||= { hits: 0, first: dayOf(when) });
   e[what] = (e[what] || 0) + 1;
-  if (what === "hits") e.last = when.slice(0, 10); else e[`${what}Last`] = when.slice(0, 10);
+  if (what === "hits") e.last = dayOf(when); else e[`${what}Last`] = dayOf(when);
   writeStrength(P, s);
   return e;
 }
@@ -373,7 +374,13 @@ function markLesson(P, name, key) {
   (s.lessons[name] ||= { hits: 0 })[key] = today();
   writeStrength(P, s);
 }
-const today = () => new Date().toISOString().slice(0, 10);
+/** The calendar day of a time on this computer's clock, as "YYYY-MM-DD" ("" for a bad time). Local, not UTC: a to-do
+ *  written at 10 PM in the Americas belongs to that day, not to the next.
+ *  @param {number | string | Date} [t] */
+const dayOf = (t = Date.now()) => { const d = new Date(t); return isNaN(d.getTime()) ? "" : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+const today = () => dayOf();
+/** A time in ms: a bare day ("2026-12-18") is that day's local midnight, so its age matches today(); anything else as Date.parse. */
+const dayTime = (d) => { const m = String(d || "").match(/^(\d{4})-(\d{2})-(\d{2})$/); return m ? new Date(+m[1], +m[2] - 1, +m[3]).getTime() : Date.parse(String(d || "")); };
 /** The line ending a file already uses, so an edit keeps it ("\r\n" in a file saved on Windows). */
 const eolOf = (text) => (String(text).includes("\r\n") ? "\r\n" : "\n");
 const norm = (p) => String(p || "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
@@ -403,7 +410,34 @@ const TRIGGER_RE = /@when:(?:"([^"]+)"|(\S+))/g;
 const loopTriggers = (l) => [...String(l).matchAll(TRIGGER_RE)].map((m) => (m[1] || m[2]).toLowerCase().trim()).filter(Boolean);
 // A due date on an open loop: "@due:YYYY-MM-DD". The cue shows loops due soon or overdue first, with the days left.
 const DUE_RE = /@due:(\S+)/g;
-const loopText = (l) => String(l).replace(TRIGGER_RE, "").replace(DUE_RE, "").replace(/\s{2,}/g, " ").trim();
+// A repeat on an open loop: "@every:week" (also day, month, year, 2w, 3d, 6m, daily, weekly, monthly, yearly).
+// Closing it adds the next one, due one interval after the day it was closed (src/repeat.js).
+const EVERY_RE = /@every:(\S+)/g;
+const loopText = (l) => String(l).replace(TRIGGER_RE, "").replace(DUE_RE, "").replace(EVERY_RE, "").replace(/\s{2,}/g, " ").trim();
+const EVERY_UNITS = { d: "d", day: "d", days: "d", daily: "d", w: "w", week: "w", weeks: "w", weekly: "w", m: "m", month: "m", months: "m", monthly: "m", y: "y", year: "y", years: "y", yearly: "y" };
+/** A repeat as {n, unit: d|w|m|y} from "week", "2w", "monthly"..., or null when it is not one (hippo lint reports those). */
+function parseEvery(v) {
+  const m = String(v || "").toLowerCase().match(/^(\d{1,3})?([a-z]+)$/);
+  if (!m || !EVERY_UNITS[m[2]] || (m[1] && /ly$/.test(m[2]))) return null;
+  const n = m[1] ? Number(m[1]) : 1;
+  return n >= 1 && n <= 366 ? { n, unit: EVERY_UNITS[m[2]] } : null;
+}
+/** The loop's repeat ("week", "2w"...) as written, or "" when it has none or none that parses. */
+const loopEvery = (l) => { const m = String(l).match(/@every:(\S+)/); return m && parseEvery(m[1]) ? m[1] : ""; };
+/** The day one repeat after a day: 2026-01-31 + 1 month is 2026-02-28 (the month's last day), not March 3. */
+function addEvery(day, every) {
+  const e = parseEvery(every);
+  if (!e || !validDay(day)) return "";
+  const d = new Date(day + "T00:00:00Z");
+  if (e.unit === "d" || e.unit === "w") d.setUTCDate(d.getUTCDate() + e.n * (e.unit === "w" ? 7 : 1));
+  else {
+    const months = e.n * (e.unit === "y" ? 12 : 1), want = d.getUTCMonth() + months, dom = d.getUTCDate();
+    d.setUTCDate(1); d.setUTCMonth(want);
+    const last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
+    d.setUTCDate(Math.min(dom, last));
+  }
+  return d.toISOString().slice(0, 10);
+}
 /** A real calendar day as "YYYY-MM-DD" (2026-02-30 is not one), or "". */
 const validDay = (d) => { const t = /^\d{4}-\d{2}-\d{2}$/.test(String(d)) ? Date.parse(d + "T00:00:00Z") : NaN; return !isNaN(t) && new Date(t).toISOString().slice(0, 10) === d ? d : ""; };
 /** The loop's due day ("" when it has none, or none that is a real date: hippo lint reports those). */
@@ -419,7 +453,7 @@ function dueLabel(l) {
   return n < 0 ? `overdue by ${-n} day${n === -1 ? "" : "s"}` : n === 0 ? "due today" : n === 1 ? "due tomorrow" : `due in ${n} days`;
 }
 /** A loop as the cue and other assistants show it: its text, with "[due in 5 days]" in front when it has a due day. */
-const loopShow = (l) => { const d = dueLabel(l); return (d ? `[${d}] ` : "") + loopText(l); };
+const loopShow = (l) => { const d = [dueLabel(l), loopEvery(l) ? `repeats every ${loopEvery(l)}` : ""].filter(Boolean).join(", "); return (d ? `[${d}] ` : "") + loopText(l); };
 const normMatch = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036F]/g, "").replace(/\\/g, "/");
 /** A trigger with a slash or a dot matches as text (a path, a file name); a word matches a whole word or phrase. */
 /** The tools that run a shell command: Bash everywhere, and the PowerShell tool that Claude Code uses on Windows. */
@@ -504,5 +538,5 @@ module.exports = {
   tokenize, STOPWORDS, stripPrivate, stripBom, readStrength, writeStrength, reinforce, lessonEvent, lessonScore, markLesson,
   expandHome, vaultDir, paths, config, DEFAULTS, noteLanguage, redact, stripInvisible, suspicious, tokensEst, capTokens,
   SECRET_PATTERNS, INJECTION_RES, INVISIBLE_TEST, listTranscripts, readTranscript, outsideTool, parseFrontmatter, fmOf, walk,
-  readJsonl, appendJsonl, logAccess, openLoops, inboxNotes, markInboxReviewed, newInboxNotes, wikiPages, loopTriggers, loopText, triggerMatches, isShellTool, SHELL_TOOLS, triggeredLoops, seenOnce, forgetSeen, hintLines, writeAtomic, loopDue, loopDate, daysUntil, dueLabel, loopShow, validDay, lockSleep, unlockSleep, hookContext, words, jaccard, overlap, today, norm, eolOf, slug, flag, opt, positional,
+  readJsonl, appendJsonl, logAccess, openLoops, inboxNotes, markInboxReviewed, newInboxNotes, wikiPages, loopTriggers, loopText, triggerMatches, isShellTool, SHELL_TOOLS, triggeredLoops, seenOnce, forgetSeen, hintLines, writeAtomic, loopDue, loopEvery, parseEvery, addEvery, loopDate, daysUntil, dueLabel, loopShow, validDay, lockSleep, unlockSleep, hookContext, words, jaccard, overlap, today, dayOf, dayTime, norm, eolOf, slug, flag, opt, positional,
 };

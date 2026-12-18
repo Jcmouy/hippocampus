@@ -27,6 +27,8 @@ try {
     try { age = Date.now() - fs.statSync(P.lintReport).mtimeMs; } catch {}
     if (age > 7 * 864e5) detached("lint.js", ["--report", "--quiet", ...v]);
   }
+  // Loops closed with @every since the last session get their next copy before the cue lists them.
+  try { require("../src/repeat").renew(P); } catch {}
   process.stdout.write(require("../src/cue").build(P, input.cwd || process.cwd()));
 } catch {}
 process.exit(0);

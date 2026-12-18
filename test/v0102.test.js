@@ -11,7 +11,7 @@ const L = require("../src/lib");
 const ROOT = path.join(__dirname, "..");
 const env = (home) => ({ ...process.env, HOME: home, USERPROFILE: home, CLAUDE_BIN: "/nonexistent/claude", CLAUDE_PLUGIN_ROOT: "", GIT_CONFIG_NOSYSTEM: "1" });
 const hippo = (args, home) => cp.spawnSync(process.execPath, [path.join(ROOT, "bin", "hippo.js"), ...args], { encoding: "utf8", env: env(home) });
-const day = (n) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
+const day = (n) => L.dayOf(Date.now() - n * 864e5);
 function vault() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "hippo-0102-"));
   const v = path.join(home, "vault");

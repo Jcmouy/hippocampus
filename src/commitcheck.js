@@ -1,0 +1,43 @@
+// After a git commit or merge (or gh pr merge) succeeds, finds open loops the work may have finished, by the words
+// the commit message or branch shares with the loop. The post-tool hook shows them once, so Claude can ask the user
+// whether to close them. No model call, and nothing is closed here.
+"use strict";
+const L = require("./lib");
+
+const IS_COMMIT = /\bgit(?:\s+-\S+(?:\s+\S+)?)*\s+(commit|merge)(?![\w-])|\bgh\s+pr\s+merge\b/i;
+/** The words that describe the work: -m messages, branch names after merge, and git's or gh's own summary lines. */
+function workText(command, output) {
+  const cmd = String(command || "");
+  if (!IS_COMMIT.test(cmd)) return "";
+  const out = [];
+  for (const m of cmd.matchAll(/(?:^|\s)(?:-m|--message(?:=|\s))\s*(?:"((?:[^"\\]|\\.)*)"|'([^']*)'|(\S+))/g)) out.push(m[1] || m[2] || m[3] || "");
+  for (const m of cmd.matchAll(/\b(?:merge|pr\s+merge)\s+(?:-\S+\s+)*([\w./-]+)/gi)) if (!/^\d+$/.test(m[1])) out.push(m[1].replace(/[\/_.-]+/g, " "));
+  for (const line of String(output || "").slice(0, 4000).split(/\r?\n/)) {
+    const c = line.match(/^\[[^\]]+\]\s+(.+)$/) || line.match(/Merged pull request #\d+\s*\((.+)\)/i) || line.match(/^Merge (?:branch|pull request) .*?([\w./-]+)'?$/i);
+    if (c) out.push(c[1].replace(/[\/_-]+/g, " "));
+  }
+  return out.join(" ").slice(0, 2000);
+}
+/** The loop's action: its text up to the first colon, full stop, semicolon or bracket ("Rotate the Turso token: ..."). */
+const head = (l) => L.loopText(l).replace(/^\d{4}-\d{2}-\d{2} /, "").replace(/^\([^)]*\) /, "").split(/[:;(]|\.\s|\.$/)[0];
+/**
+ * Open loops the work may finish: at least minTerms words shared between the work and the loop's action, and those words
+ * are minCoverage of the shorter of the two (a short commit message and a long loop can still match). Inside a project,
+ * a loop tagged with another project is left out.
+ */
+function match(P, text, cfg = L.config(P).loops, cwd = "") {
+  const D = require("./deadends"), here = cwd ? D.projectOf(cwd) : "";
+  const C = new Set(L.tokenize(text));
+  if (C.size < 2) return [];
+  const rows = [];
+  for (const l of L.openLoops(P)) {
+    const tag = ((l.match(/^\d{4}-\d{2}-\d{2} \(([^)]*)\)/) || [])[1] || "").toLowerCase();
+    if (here && tag && !D.inProject({ project: tag }, cwd)) continue;
+    const T = [...new Set(L.tokenize(head(l)))];
+    if (T.length < 2) continue;
+    const shared = T.filter((w) => C.has(w)).length, cover = shared / Math.min(T.length, C.size);
+    if (shared >= cfg.minTerms && cover >= cfg.minCoverage) rows.push({ l, cover, shared });
+  }
+  return rows.sort((a, b) => b.shared - a.shared || b.cover - a.cover).slice(0, cfg.maxHints);
+}
+module.exports = { workText, match, head, IS_COMMIT };

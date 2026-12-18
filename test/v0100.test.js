@@ -20,7 +20,7 @@ function vault() {
   hippo(["init", v], home);
   return { home, v, P: L.paths(v) };
 }
-const day = (n) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
+const day = (n) => L.dayOf(Date.now() - n * 864e5);
 /** n decisions of one kind, `ok` of them accepted. */
 function decisions(P, kind, n, ok, extra = {}) {
   for (let i = 0; i < n; i++) L.appendJsonl(P.decisions, { id: `old${kind.replace(/\W/g, "")}${extra.auto ? "auto" : ""}-C${i}`, decision: i < ok ? "accepted" : "rejected", ts: new Date().toISOString(), kind, ...extra });

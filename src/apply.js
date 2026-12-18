@@ -23,7 +23,7 @@ function checkLoop(P, body) {
 }
 /**
  * Applies a [loop-update]: "done: yes" closes the loop as "- [x] ... done YYYY-MM-DD"; "now: <text>" rewrites it,
- * keeping its date, its (project) and any @when trigger or @due day the new text leaves out. Returns the new line.
+ * keeping its date, its (project) and any @when, @due or @every the new text leaves out. Closing an @every loop adds its next copy. Returns the new line.
  */
 function applyLoop(P, body) {
   const why = checkLoop(P, body);
@@ -38,11 +38,13 @@ function applyLoop(P, body) {
     const head = (orig.match(/^(\d{4}-\d{2}-\d{2} )?(\([^)]*\) )?/) || [""])[0];
     let now = field(body, "now").replace(/^\d{4}-\d{2}-\d{2} /, "").replace(/^\([^)]*\) /, "");
     // A due day is kept unless the new text sets its own.
-    const keep = (orig.match(/@(?:when|due):(?:"[^"]+"|\S+)/g) || []).filter((t) => !now.includes(t) && !(t.startsWith("@due:") && now.includes("@due:")));
+    const keep = (orig.match(/@(?:when|due|every):(?:"[^"]+"|\S+)/g) || []).filter((t) => !now.includes(t) && !(t.startsWith("@due:") && now.includes("@due:")) && !(t.startsWith("@every:") && now.includes("@every:")));
     line = `- [ ] ${head}${now}${keep.length ? " " + keep.join(" ") : ""}`;
   }
   lines[i] = line;
   L.writeAtomic(P.loops, lines.join(eol));
+  // A repeating loop (@every) gets its next copy, due one interval after today.
+  if (line.startsWith("- [x] ")) { const next = require("./repeat").renew(P); if (next.length) return `${line}${eol}${next.join(eol)}`; }
   return line;
 }
 

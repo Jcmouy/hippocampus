@@ -75,7 +75,7 @@ function collect(P) {
   m.reminders = { waiting: waitingLoops, shown: acc.filter((a) => a.tool === "reminder").length };
   const tr = L.listTranscripts(P);
   m.longSessions = longSessions(P, tr);
-  m.transcripts = { count: tr.length, oldest: tr.length ? new Date(Math.min(...tr.map((t) => t.mtime))).toISOString().slice(0, 10) : null };
+  m.transcripts = { count: tr.length, oldest: tr.length ? L.dayOf(Math.min(...tr.map((t) => t.mtime))) : null };
   return m;
 }
 

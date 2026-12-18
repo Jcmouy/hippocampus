@@ -78,7 +78,7 @@ function queue(date) {
   fs.writeFileSync(path.join(P.auto, `${date}-abc.md`), ["a1", "a2", "a3"].map((id) => `### ${id} [lesson] Lesson ${id}\nbody of ${id}\n`).join("\n"));
   return { v, P };
 }
-const daysAgo = (n) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
+const daysAgo = (n) => L.dayOf(Date.now() - n * 864e5);
 
 test("candidates accept and reject take several ids, and a long note does not become ids", () => {
   const { v, P } = queue(daysAgo(1));

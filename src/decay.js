@@ -12,12 +12,12 @@ const FOLDERS = { source: "sources", entity: "entities", synthesis: "syntheses",
 /** Folder for a page type; a page with no known type goes back to concepts/ rather than a made-up folder. */
 const folderOf = (type) => FOLDERS[type] || "concepts";
 const escRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const daysSince = (d) => (d ? Math.floor((Date.now() - Date.parse(d)) / 864e5) : null);
+const daysSince = (d) => (d ? Math.floor((Date.now() - L.dayTime(d)) / 864e5) : null);
 
 function report(P) {
   const cfg = L.config(P).decay;
   const lastAccess = {};
-  for (const a of L.readJsonl(P.access)) if (a.page) lastAccess[a.page] = a.ts.slice(0, 10);
+  for (const a of L.readJsonl(P.access)) if (a.page) lastAccess[a.page] = L.dayOf(a.ts);
   const rows = [];
   for (const f of L.wikiPages(P)) {
     const name = path.basename(f, ".md");
@@ -206,7 +206,7 @@ function weakLessons(P) {
   const cfg = L.config(P).lessons;
   const strength = L.readStrength(P).lessons;
   const lastAccess = {};
-  for (const a of L.readJsonl(P.access)) if (a.page) lastAccess[a.page] = a.ts.slice(0, 10);
+  for (const a of L.readJsonl(P.access)) if (a.page) lastAccess[a.page] = L.dayOf(a.ts);
   const out = [];
   for (const f of L.wikiPages(P)) {
     const { fm } = L.fmOf(fs.readFileSync(f, "utf8"));

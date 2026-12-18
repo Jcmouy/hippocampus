@@ -12,7 +12,7 @@ const { ROOT, freshVault } = require("./helpers");
 const hippo = (v, ...args) => cp.spawnSync(process.execPath, [path.join(ROOT, "bin", "hippo.js"), ...args, "--vault", v], { encoding: "utf8", env: { ...process.env, CLAUDE_BIN: "/nonexistent/claude" } });
 const sleep = () => require("../src/sleep");
 const tr = (id) => ({ session: id, cwd: "/w/api", start: "2026-12-16T10:00:00Z", turns: [] });
-const daysAgo = (n) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
+const daysAgo = (n) => L.dayOf(Date.now() - n * 864e5);
 
 test("a loop done recently blocks it, even with a note after the date; one done long ago does not", () => {
   const v = freshVault(); const P = L.paths(v);

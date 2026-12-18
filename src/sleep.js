@@ -355,7 +355,7 @@ function knownItems(P) {
     if (!/^- \[[xX]\] /.test(l)) continue;
     const body = l.replace(/^- \[[xX]\] /, "");
     const when = (body.match(/\bdone (\d{4}-\d{2}-\d{2})\b/i) || body.match(/^(\d{4}-\d{2}-\d{2})\b/) || [])[1];
-    if (when && Date.now() - Date.parse(when) > 30 * 864e5) continue;
+    if (when && Date.now() - L.dayTime(when) > 30 * 864e5) continue;
     done.push(body.replace(/[\s.;,(-]*\bdone \d{4}-\d{2}-\d{2}\b.*$/i, "")); // and any note after the date
   }
   return { pages, loops: L.openLoops(P), doneLoops: done };
@@ -408,7 +408,7 @@ function repoDocs(P, tr, text) {
 }
 
 function writeOutputs(P, tr, j, reviewed = [], shownLessons = [], shownLoops = [], shownDead = []) {
-  const date = (tr.start || new Date().toISOString()).slice(0, 10);
+  const date = L.dayOf(tr.start || Date.now()) || L.today();
   const sid8 = tr.session.slice(0, 8);
   const title = clean(j.title, 80) || "Untitled session";
   const summary = clean(j.summary, 300);
@@ -598,7 +598,7 @@ ${flagged ? "\n> WARNING: instruction-like or invisible text was detected in thi
       ...deadUpdates.map((x) => `### ${sid8}-C${++n} [dead-end-remove] no longer holds: ${x.tried.slice(0, 70)}\ndead-end: ${x.line}\nevidence: ${x.evidence || "seen in the session"}\n${origin(x.evidence)}accepting removes this line from dead-ends.md\n`),
       ...corrections.map((x) => `### ${sid8}-C${++n} [correction] [[${x.page}]] may be out of date\npage says: ${x.claim}\nsession showed: ${x.correction}\nevidence: ${x.evidence}\n${origin(x.correction, x.evidence)}verify against the current state before editing the page; if both can be true, add a ## Contradictions note instead\n`),
       ...proposals.map((x) => `### ${sid8}-C${++n} [wiki-page/${x.type}] ${x.title}\n${x.tldr}\noutline: ${x.outline.join("; ") || "(none)"}\n${dupNote(x.dup)}${x.docs.map((d) => `repo-doc: ${d} already documents this: link to it from the page instead of copying its steps\n`).join("")}evidence: proposed by sleep; the user decides and /brain inbox drafts it with the user\n${origin(`${x.title} ${x.tldr}`)}`),
-      ...loopUpdates.map((x) => `### ${sid8}-C${++n} [loop-update] ${x.done ? "done" : "update"}: ${L.loopText(x.line).slice(0, 70)}\nloop: ${x.line}\n${x.done ? "done: yes" : `now: ${x.now}`}\nevidence: ${x.evidence || "seen in the session"}\n${origin(x.now, x.evidence)}accepting ${x.done ? "closes this loop in open-loops.md" : "rewrites this loop in open-loops.md (date, project, @when and @due kept)"}\n`),
+      ...loopUpdates.map((x) => `### ${sid8}-C${++n} [loop-update] ${x.done ? "done" : "update"}: ${L.loopText(x.line).slice(0, 70)}\nloop: ${x.line}\n${x.done ? "done: yes" : `now: ${x.now}`}\nevidence: ${x.evidence || "seen in the session"}\n${origin(x.now, x.evidence)}accepting ${x.done ? `closes this loop in open-loops.md${L.loopEvery(x.line) ? " and adds its next repeat" : ""}` : "rewrites this loop in open-loops.md (date, project, @when, @due and @every kept)"}\n`),
       ...lessonProps.map((x) => (x.kind === "lesson-trigger"
         ? `### ${sid8}-C${++n} [lesson-trigger] Reminder before the command for [[${x.name}]]\nlesson: ${x.name}\nbroken: ${x.times} times (its mistake happened again)\n${x.command ? `trigger: ${x.command}\n` : ""}evidence: ${x.evidence}\naccepting adds triggers: [${x.command || "<command>"}] to the lesson, so it shows before that command${x.command ? " (another one: --trigger \"<command>\")" : "; give the command with --trigger \"<command>\""}\n`
         : `### ${sid8}-C${++n} [lesson-archive] [[${x.name}]] may be wrong\nlesson: ${x.name}\nscore: ${L.lessonScore(x.e)} (confirmed ${x.e.hits || 0} time(s), shown wrong ${x.e.wrong} time(s))\nevidence: ${x.evidence}\naccepting archives the lesson (undo: hippo decay --restore ${x.name}); if only part is wrong, edit the page instead\n`)),

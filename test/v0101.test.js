@@ -19,7 +19,7 @@ function vault() {
   hippo(["init", v], home);
   return { home, v, P: L.paths(v) };
 }
-const day = (n) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
+const day = (n) => L.dayOf(Date.now() - n * 864e5);
 const tr = (userTexts, outside = []) => ({ session: "feedc0de12345678", cwd: "/tmp/p", start: `${day(0)}T10:00:00Z`, outside,
   turns: userTexts.flatMap((t) => [{ role: "U", ts: "", text: t }, { role: "A", ts: "", text: "ok" }]) });
 

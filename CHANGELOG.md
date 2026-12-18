@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.12
+From a review of 0.10.11.
+- **Split keeps Windows line endings.** `hippo split --apply` on a page saved with CRLF line endings (Windows with `core.autocrlf`) wrote `\r\r\n` into the hub. It now writes the page's own line ending only.
+- **A second split adds to its parts.** Splitting a page again once it grows used to stop with "a page named ...-history already exists". It now adds the new sections to the parts an earlier split of that page made, with no second index or `## Parts` line. A name taken by any other page still stops it.
+- **Dates on your own clock.** Dates (new loops, closed loops, episodes, logs, `[due today]`) used UTC, so in the evening in the Americas they were already tomorrow's. They now follow the computer's local day. Timestamps in the JSON logs stay in UTC.
+- **Repeating loops.** `@every:week` (or `day`, `month`, `year`, `2w`...) on an open loop: closing it adds the next copy, due one interval later, by a loop update at once or at the next session start after a hand edit. `hippo lint` reports a repeat it can't read.
+- **Done by a commit.** After a `git commit`, `git merge` or `gh pr merge` succeeds, an open loop whose words the message or branch covers is named once, so Claude asks whether to close it. Nothing is closed without you. `loops.commitCheck: false` turns it off.
+
 ## 0.10.11
 From a review of 0.10.10 on a real vault, where 47 of 52 open loops never showed at session start.
 - **Due dates on open loops.** Add `@due:YYYY-MM-DD` to a loop. From a week before (`cue.dueDays`), it goes to the top of the session-start cue as `[due in 5 days]` or `[overdue by 2 days]`, even while it waits for a `@when:` trigger. `memory_open_loops` and the trigger reminders show the same label, a loop update keeps the date, `hippo decay` lists overdue loops, and `hippo lint` reports a date that is not real.

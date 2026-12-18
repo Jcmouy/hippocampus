@@ -26,7 +26,7 @@ function addPage(v, dir, name, ...a) {
   fs.writeFileSync(path.join(v, "wiki", dir, `${name}.md`), page(...a));
   fs.appendFileSync(path.join(v, "wiki", "index.md"), `- [[${name}]] - ${a[2]} (verified)\n`);
 }
-const daysAgo = (n) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
+const daysAgo = (n) => L.dayOf(Date.now() - n * 864e5);
 
 test("private text never reaches the transcript reader, sleep input or the episode", () => {
   const file = path.join(tmp(), "s.jsonl");
@@ -66,7 +66,7 @@ test("sessions that apply a lesson reinforce it; unknown lessons are ignored; co
   assert.strictEqual(res.confirmed, 1);
   const st = L.readStrength(P).lessons;
   assert.strictEqual(st["lesson-run-migrations-first"].hits, 1);
-  assert.strictEqual(st["lesson-run-migrations-first"].last, "2026-12-15");
+  assert.strictEqual(st["lesson-run-migrations-first"].last, L.dayOf("2026-12-15T11:00:00Z"), "the session's local day");
   assert.ok(!st["lesson-made-up"]);
   const page = fs.readFileSync(path.join(v, "wiki", "lessons", "lesson-run-migrations-first.md"), "utf8");
   assert.doesNotMatch(page, /hits/, "the lesson page itself is not edited");

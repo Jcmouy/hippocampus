@@ -9,7 +9,7 @@ const L = require("../src/lib");
 const { freshVault, ROOT } = require("./helpers");
 
 const BIN = path.join(ROOT, "bin", "hippo.js");
-const day = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
+const day = (n) => L.dayOf(Date.now() + n * 864e5);
 const cli = (...args) => cp.spawnSync(process.execPath, [BIN, ...args], { encoding: "utf8", env: { ...process.env, CLAUDE_BIN: "/nonexistent/claude" } });
 const hook = (script, v, input) => cp.spawnSync(process.execPath, [path.join(ROOT, "hooks", script), "--vault", v], { input: JSON.stringify(input), encoding: "utf8" });
 const ctx = (r) => (r.stdout ? JSON.parse(r.stdout).hookSpecificOutput.additionalContext : "");
@@ -139,11 +139,12 @@ test("split: a plan first, then --apply makes a hub with parts, index lines, a l
   const lint = cli("lint", "--vault", v);
   assert.strictEqual(lint.status, 0, lint.stdout);
   assert.doesNotMatch(lint.stdout, /shop.md: page is/);
-  // A second split would need new names: it stops before changing anything.
+  // A part name taken by a page that this split did not make: it stops before changing anything.
   fs.writeFileSync(path.join(v, "wiki", "entities", "shop.md"), longPage());
-  const again = cli("split", "shop", "--vault", v, "--apply");
+  fs.writeFileSync(path.join(v, "wiki", "entities", "shop-payments.md"), "---\ntitle: Shop payments\ntype: entity\n---\nWritten by hand.\n");
+  const again = cli("split", "shop", "--own", "payments", "--vault", v, "--apply");
   assert.strictEqual(again.status, 1);
-  assert.match(again.stderr, /shop-history already exists; nothing was changed/);
+  assert.match(again.stderr, /shop-payments already exists and was not made by splitting shop; nothing was changed/);
 });
 
 test("long pages are offered proactively: in the cue from the lint report, and before an edit adds to one", () => {

@@ -103,11 +103,11 @@ function expire(P, { dryRun = false, now = Date.now() } = {}) {
 function waitStart(P) {
   const restored = new Map();
   for (const d of L.readJsonl(P.decisions)) if (d.decision === "restored" && d.ts) restored.set(d.id, Date.parse(d.ts));
-  return (/** @type {{id: string, date?: string}} */ x) => Math.max(Date.parse(x.date || "") || 0, restored.get(x.id) || 0);
+  return (/** @type {{id: string, date?: string}} */ x) => Math.max(L.dayTime(x.date) || 0, restored.get(x.id) || 0);
 }
 /** Whole days since the oldest of these candidates was written (from its file name), or null. */
 function oldest(list, now = Date.now()) {
-  const ds = list.map((x) => Date.parse(x.date || "")).filter((t) => !Number.isNaN(t));
+  const ds = list.map((x) => L.dayTime(x.date)).filter((t) => !Number.isNaN(t));
   return ds.length ? Math.max(0, Math.floor((now - Math.min(...ds)) / 864e5)) : null;
 }
 

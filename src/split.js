@@ -35,12 +35,16 @@ const textOf = (lines) => lines.join("\n").replace(/\s+$/, "");
 function plan(P, name, opts = {}) {
   const f = L.wikiPages(P).find((x) => path.basename(x, ".md") === name);
   if (!f) throw new Error(`page not found: ${name}`);
-  const text = L.stripBom(fs.readFileSync(f, "utf8"));
+  // Work on "\n" lines; apply() writes the page's own line ending back (a Windows page stays CRLF, with no "\r\r\n").
+  const text = L.stripBom(fs.readFileSync(f, "utf8")).replace(/\r\n/g, "\n");
   const { fm } = L.fmOf(text);
   const { fmText, pre, sections } = parse(text);
   const keep = list(opts.keep), own = list(opts.own);
   const starts = (h, xs) => xs.some((x) => fold(h).startsWith(x));
-  const taken = new Set(L.wikiPages(P, { archive: true }).map((x) => path.basename(x, ".md")));
+  const archived = new Set(L.wikiPages(P, { archive: true }).map((x) => path.basename(x, ".md")));
+  const live = new Map(L.wikiPages(P).map((x) => [path.basename(x, ".md"), x]));
+  // A part that an earlier split of this page made ("Part of [[name]]" in its body) takes the new sections too.
+  const ours = (n) => { try { return live.has(n) && new RegExp(`^Part of \\[\\[${name.replace(/-/g, "\\-")}\\]\\]`, "m").test(fs.readFileSync(String(live.get(n)), "utf8")); } catch { return false; } };
   const parts = new Map();
   const part = (key, mk) => { if (!parts.has(key)) parts.set(key, mk()); return parts.get(key); };
   const unused = [...keep, ...own].filter((x) => !sections.some((s) => fold(s.heading).startsWith(x)));
@@ -56,7 +60,7 @@ function plan(P, name, opts = {}) {
     } else s.to = "keep";
   }
   const limit = L.config(P).size.maxPageTokens || 3000;
-  const out = [...parts.values()].map((p) => ({ ...p, tokens: L.tokensEst(p.sections.map((s) => textOf(s.lines)).join("\n\n")) + 120, clash: taken.has(p.name) }));
+  const out = [...parts.values()].map((p) => ({ ...p, tokens: L.tokensEst(p.sections.map((s) => textOf(s.lines)).join("\n\n")) + 120, existing: ours(p.name) ? String(live.get(p.name)) : "", clash: archived.has(p.name) && !ours(p.name) }));
   const hubSections = sections.filter((s) => s.to === "keep");
   const hubTokens = L.tokensEst(fmText + textOf(pre) + hubSections.map((s) => textOf(s.lines)).join("\n")) + out.length * 40 + 20;
   return { f, name, fm, fmText, pre, sections, hubSections, parts: out, hubTokens, tokens: L.tokensEst(text), limit, unused };
@@ -82,11 +86,21 @@ const yamlStr = (s) => (/^[\w][\w .,;()'/-]*$/.test(s) && !/: /.test(s) ? s : JS
 function apply(P, pl) {
   if (!pl.parts.length) throw new Error("nothing to move: no dated section, and no --own given");
   const clash = pl.parts.find((p) => p.clash);
-  if (clash) throw new Error(`a page named ${clash.name} already exists; nothing was changed`);
+  if (clash) throw new Error(`a page named ${clash.name} already exists and was not made by splitting ${pl.name}; nothing was changed`);
   const t = L.today(), dir = path.dirname(pl.f), eol = L.eolOf(fs.readFileSync(pl.f, "utf8"));
   const title = String(pl.fm.title || pl.name);
   const entries = [];
   for (const p of pl.parts) {
+    if (p.existing) {
+      // A second split: add the sections to the part an earlier split made, and keep its own title and tldr.
+      const raw = fs.readFileSync(p.existing, "utf8"), pe = L.eolOf(raw);
+      let body = raw.replace(/\r\n/g, "\n").replace(/^updated:.*$/m, `updated: ${t}`).replace(/\s+$/, "");
+      body += "\n\n" + p.sections.map((s) => textOf(s.lines) + "\n").join("\n");
+      fs.writeFileSync(p.existing, body.replace(/\n{3,}/g, "\n\n").replace(/\n/g, pe));
+      const old = L.fmOf(L.stripBom(raw)).fm;
+      entries.push({ name: p.name, tldr: String(old.tldr || ""), status: String(old.status || pl.fm.status || "draft"), added: true });
+      continue;
+    }
     const tldr = tldrOf(p, pl.name);
     const fmLines = ["---", `title: ${yamlStr(`${title}: ${p.kind === "history" ? "history" : p.sections[0].heading.replace(/\s*\([^)]*\)\s*/g, " ").trim()}`)}`,
       `type: ${pl.fm.type || "concept"}`, `status: ${pl.fm.status || "draft"}`, `confidence: ${pl.fm.confidence || "medium"}`, `created: ${t}`, `updated: ${t}`,
@@ -98,7 +112,7 @@ function apply(P, pl) {
   // The hub: same frontmatter (updated today), its summary, then the parts, then the sections it keeps.
   const fmText = /^updated:/m.test(pl.fmText) ? pl.fmText.replace(/^updated:.*$/m, `updated: ${t}`) : pl.fmText.replace(/\r?\n---$/, `\nupdated: ${t}\n---`);
   const oldParts = pl.hubSections.find((s) => /^parts\b/i.test(s.heading));
-  const partLines = [...(oldParts ? oldParts.lines.slice(1).filter((l) => l.trim()) : []), ...entries.map((e) => `- [[${e.name}]] - ${e.tldr}`)];
+  const partLines = [...(oldParts ? oldParts.lines.slice(1).filter((l) => l.trim()) : []), ...entries.filter((e) => !(oldParts && oldParts.lines.some((l) => l.includes(`[[${e.name}]]`)))).map((e) => `- [[${e.name}]] - ${e.tldr}`)];
   const kept = pl.hubSections.filter((s) => s !== oldParts).map((s) => textOf(s.lines) + "\n");
   const hub = [fmText, textOf(pl.pre) ? textOf(pl.pre) + "\n" : "", "## Parts", ...partLines, "", ...kept].join("\n").replace(/\n{3,}/g, "\n\n");
   fs.writeFileSync(pl.f, hub.replace(/\n/g, eol));
@@ -113,10 +127,10 @@ function apply(P, pl) {
   const idx = path.join(P.wiki, "index.md");
   if (fs.existsSync(idx)) {
     let it = fs.readFileSync(idx, "utf8");
-    const lines = entries.map((e) => `- [[${e.name}]] - ${e.tldr} (${e.status})`);
+    const lines = entries.filter((e) => !it.includes(`[[${e.name}]]`)).map((e) => `- [[${e.name}]] - ${e.tldr} (${e.status})`);
     const re = new RegExp(`^- \\[\\[${pl.name.replace(/-/g, "\\-")}\\]\\].*$`, "m");
-    it = re.test(it) ? it.replace(re, (l) => [l, ...lines].join(L.eolOf(it))) : it.trimEnd() + L.eolOf(it) + lines.join(L.eolOf(it)) + L.eolOf(it);
-    fs.writeFileSync(idx, it);
+    if (lines.length) it = re.test(it) ? it.replace(re, (l) => [l, ...lines].join(L.eolOf(it))) : it.trimEnd() + L.eolOf(it) + lines.join(L.eolOf(it)) + L.eolOf(it);
+    if (lines.length) fs.writeFileSync(idx, it);
   }
   const after = L.tokensEst(fs.readFileSync(pl.f, "utf8"));
   fs.appendFileSync(path.join(P.wiki, "log.md"), `\n## [${t}] refactor | split ${pl.name}\nMoved ${pl.sections.length - pl.hubSections.length} section(s) into ${entries.map((e) => `[[${e.name}]]`).join(", ")}; [[${pl.name}]] went from ~${pl.tokens} to ~${after} tokens and lists them under "## Parts". Approved by the user.\n`);
@@ -148,13 +162,14 @@ function run(argv) {
   if (L.flag(argv, "--apply")) {
     try {
       const r = apply(P, pl);
-      console.log(`split [[${name}]]: ~${pl.tokens} -> ~${r.after} tokens; new: ${r.entries.map((e) => e.name).join(", ")}. Index and log updated. Run hippo lint, then show the diff before committing.`);
+      const nw = r.entries.filter((e) => !e.added).map((e) => e.name), add = r.entries.filter((e) => e.added).map((e) => e.name);
+      console.log(`split [[${name}]]: ~${pl.tokens} -> ~${r.after} tokens; ${[nw.length ? "new: " + nw.join(", ") : "", add.length ? "added to: " + add.join(", ") : ""].filter(Boolean).join("; ")}. Index and log updated. Run hippo lint, then show the diff before committing.`);
     } catch (e) { console.error(e.message); process.exit(1); }
     return;
   }
   console.log(`Plan to split [[${name}]] (~${pl.tokens} tokens, limit ${pl.limit}). Nothing changes until --apply.`);
   console.log(`- [[${name}]] keeps its summary${pl.hubSections.length ? " and: " + pl.hubSections.map((s) => s.heading).join(" | ") : ""} -> ~${pl.hubTokens} tokens${pl.hubTokens > pl.limit ? "  (still over: move a big section with --own)" : ""}`);
-  for (const p of pl.parts) console.log(`- new [[${p.name}]] (~${p.tokens} tokens${p.tokens > pl.limit ? ", over the limit: give its biggest section --own" : ""}${p.clash ? ", NAME TAKEN: rename or skip" : ""}): ${p.sections.map((s) => s.heading).join(" | ")}`);
+  for (const p of pl.parts) console.log(`- ${p.existing ? "add to" : "new"} [[${p.name}]] (~${p.tokens} tokens${p.tokens > pl.limit ? ", over the limit: give its biggest section --own" : ""}${p.clash ? ", NAME TAKEN: rename or skip" : ""}): ${p.sections.map((s) => s.heading).join(" | ")}`);
   if (!pl.parts.length) console.log("No section would move: name sections with --own \"<heading start>\" to give them pages of their own.");
   console.log(`Section sizes: ${pl.sections.map((s) => `${s.heading.slice(0, 40)} ~${L.tokensEst(textOf(s.lines))}`).join(" | ")}`);
   console.log(`Adjust with --keep "<heading start>,..." and --own "<heading start>,...", then add --apply once the user agrees.`);

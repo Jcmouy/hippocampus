@@ -6,7 +6,7 @@
 
 Claude starts every session with a blank slate. With Hippocampus:
 - **It remembers.** When a session ends, a small model writes a short summary of it, and proposes lessons, to-dos and fixes to your notes. Past sessions are searchable right away.
-- **It reminds you.** Each session starts with a short note: your open to-dos (those with a due date first, and now and then an old one you forgot) and what happened last time in this project. A lesson shows up before a command that repeats an old mistake, a known error brings back the fix that worked, and an approach you already tried and dropped is named before you try it again, also when it is only in a plan.
+- **It reminds you.** Each session starts with a short note: your open to-dos (those with a due date first, repeating ones back after you close them, and now and then an old one you forgot) and what happened last time in this project. A lesson shows up before a command that repeats an old mistake, a known error brings back the fix that worked, and an approach you already tried and dropped is named before you try it again, also when it is only in a plan. When a commit seems to finish a to-do, Claude asks whether to close it.
 - **You stay in charge.** What it proposes waits for your OK. Reviewing takes one short exchange: Claude suggests a verdict for each item and you answer once. It learns from your answers (it proposes less of what you usually turn down), marks what rests on a web page or another tool, and lets proposals you never got to expire after 30 days.
 
 ## Install
