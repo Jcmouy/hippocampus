@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.25
+From a review of 0.10.24.
+- **Each loop once in the session-start note.** A loop freed by a dropped loop and picked by `hippo loop next` showed three times: in the list, as "No longer held" and as "Picked last time". A loop with a line of its own is now left out of the list, and "Picked last time" is left out when another line already names it.
+- **Something else.** `hippo loop next --skip <words>` (and `skip` in `memory_next_loop`) gives the next best loop when you do not want the first, without snoozing or changing anything, and the skipped one is not brought back at the next session start.
+- **Sleep marks quick to-dos.** When a session calls a new follow-up quick, or it is one small step (one reply, one rename, one check), the loop sleep proposes ends with `@size:small`, so `hippo loop next --quick` has more to pick from.
+
 ## 0.10.24
 From a review of 0.10.23.
 - **Lint leaves closed to-dos alone.** A bad `@due`, `@after`, `@every` or `@size` on a closed line was warned about, though nothing reads a closed loop's tags. Only open loops are checked now.

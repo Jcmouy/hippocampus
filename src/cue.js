@@ -60,12 +60,14 @@ function build(P, cwd, opts = {}) {
   const waiting = ranked.filter((x) => !x.snoozed && x.triggers && !x.hit && !x.due && !L.loopWaiting(x.l) && !held.has(x.l)).length;
   const loops = ranked.filter((x) => !x.snoozed && (!x.triggers || x.hit || x.due) && (x.due || !L.loopWaiting(x.l)) && !held.has(x.l));
   const showLoop = (/** @type {string} */ l) => L.stripInvisible(L.redact(L.loopShow(l))).slice(0, 140);
+  // A loop with a line of its own below (ready now, picked last time) is left out of the list, so each loop shows once.
+  const own = new Set(), listed = () => loops.filter((x) => !own.has(x.l));
   // The newest loops fill the list, so an old one would never come back: one of the hidden loops older than
   // cue.oldLoopDays is added, this project's first, taking turns by the hour so each comes up in time.
   const oldOne = (/** @type {number} */ n) => {
     const days = cfg.cue.oldLoopDays;
     if (!(days > 0)) return null;
-    const hidden = loops.slice(n).map((x) => ({ ...x, age: B.startAge(x.l, marks) ?? 0 })).filter((x) => L.loopDate(x.l) && !L.loopDueDay(x.l) && x.age > days); // one with a due day (or a day its text names) comes up when it is due
+    const hidden = listed().slice(n).map((x) => ({ ...x, age: B.startAge(x.l, marks) ?? 0 })).filter((x) => L.loopDate(x.l) && !L.loopDueDay(x.l) && x.age > days); // one with a due day (or a day its text names) comes up when it is due
     const D = require("./deadends"), proj = D.projectOf(cwd);
     const mine = proj ? hidden.filter((x) => D.tagFits(((x.l.match(/^\d{4}-\d{2}-\d{2} \(([^)]*)\)/) || [])[1] || "").toLowerCase(), proj)) : [];
     const pool = (mine.length ? mine : hidden).sort((a, b) => b.age - a.age || a.i - b.i);
@@ -75,11 +77,12 @@ function build(P, cwd, opts = {}) {
   // The words that pick out only that loop, for "hippo loop close|drop|snooze|due <words>".
   const oldWords = (/** @type {string} */ l) => { const w = require("./loop").wordsFor(P, l); return w ? `; use hippo loop close|snooze|due ${w}` : ""; };
   const loopBlock = (/** @type {number} */ n) => {
-    if (!loops.length) return [];
+    const list = listed();
+    if (!list.length) return []; // every loop has its own line below
     const old = oldOne(n);
-    const more = loops.length - n - (old ? 1 : 0);
+    const more = list.length - n - (old ? 1 : 0);
     return [`Open loops (${loops.length}${snoozed ? `, ${snoozed} snoozed` : ""}):`,
-      ...loops.slice(0, n).map((x) => `  - ${showLoop(x.l)}`),
+      ...list.slice(0, n).map((x) => `  - ${showLoop(x.l)}`),
       ...(old ? [`  - still open after ${old.age} days (ask once: close, keep, snooze, or give it a due day?${oldWords(old.l)}): ${showLoop(old.l)}`] : []),
       ...(more > 0 ? [`  - ...and ${more} more (hippo loop list shows them all)`] : [])];
   };
@@ -89,6 +92,7 @@ function build(P, cwd, opts = {}) {
   const ready = loops.filter((x) => L.loopNeeds(x.l) && !isHeld(x.l) && marks.pending.has(L.waitKey(x.l))).slice(0, 2);
   // Dropped, not done: by hippo loop drop (logged), or by hand (the newest closed loop with its words says "dropped").
   const wasDropped = (/** @type {string} */ l) => { if (marks.dropped.has(L.waitKey(l))) return true; const c = B.find(B.closedLines(P).map((x) => x.replace(/^- \[[xX]\] /, "- [ ] ")), L.loopNeeds(l)); return c.length > 0 && /\sdropped \d{4}-\d{2}-\d{2}\b/i.test(c[c.length - 1].line); };
+  for (const x of ready) own.add(x.l);
   for (const x of ready) lines.push(wasDropped(x.l) ? `No longer held (the loop it waited for was dropped; ask once whether to start it or drop it too): ${showLoop(x.l)}` : `Ready now (the loop it waited for is closed; mention it once): ${showLoop(x.l)}`);
   if (opts.log) {
     if (ready.length) L.logAccess(P, "cue-ready", { keys: ready.map((x) => L.waitKey(x.l)) });
@@ -135,16 +139,18 @@ function build(P, cwd, opts = {}) {
     for (const a of L.readJsonl(P.access)) {
       if (a.tool === "loop-next" && a.key) at.set(String(a.key), Date.parse(a.ts));
       if (a.tool === "cue-picked" && a.key) named.set(String(a.key), Date.parse(a.ts));
+      if (a.tool === "loop-skip") for (const k of [].concat(a.keys || [])) named.set(String(k), Date.parse(a.ts)); // passed over: not brought back
     }
     if (!at.size) return null;
     const now = Date.now(), D = require("./deadends"), proj = D.projectOf(cwd);
     const fits = (/** @type {string} */ l) => !proj || D.tagFits(((l.match(/^\d{4}-\d{2}-\d{2} \(([^)]*)\)/) || [])[1] || "").toLowerCase(), proj);
     const rows = loops.map((x) => ({ ...x, k: L.waitKey(x.l) })).map((x) => ({ ...x, t: Number(at.get(x.k)) }))
-      .filter((x) => x.t > 0 && now - x.t <= days * 864e5 && !(Number(named.get(x.k)) >= x.t) && !x.due && !L.loopWaiting(x.l) && fits(x.l))
+      .filter((x) => x.t > 0 && now - x.t <= days * 864e5 && !(Number(named.get(x.k)) >= x.t) && !x.due && !own.has(x.l) && !L.loopWaiting(x.l) && fits(x.l))
       .sort((a, b) => b.t - a.t);
     return rows[0] || null;
   })();
   if (picked) {
+    own.add(picked.l);
     const w = require("./loop").wordsFor(P, picked.l);
     lines.push(`Picked last time as the next thing to do, still open: ${showLoop(picked.l)} (mention it once${w ? `; when done: hippo loop close ${w}` : ""})`);
     if (opts.log) L.logAccess(P, "cue-picked", { key: picked.k, session: String(opts.session || "").slice(0, 80) });
@@ -218,7 +224,7 @@ function build(P, cwd, opts = {}) {
   let n = cfg.cue.loops;
   while (n > Math.min(1, cfg.cue.loops) && L.tokensEst(body(n) + tail) > cfg.cue.maxTokens) n--;
   if (opts.log && loops.length) {
-    const old = oldOne(n), shown = [...loops.slice(0, n), ...(old ? [old] : [])];
+    const old = oldOne(n), shown = [...listed().slice(0, n), ...(old ? [old] : []), ...loops.filter((x) => own.has(x.l))];
     L.logAccess(P, "cue-loops", { session: String(opts.session || "").slice(0, 80), keys: shown.map((x) => loopKey(x.l)) });
   }
   return L.capTokens(body(n), Math.max(cfg.cue.maxTokens - L.tokensEst(tail), 50)) + tail;

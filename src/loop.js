@@ -12,7 +12,7 @@ const USAGE = "hippo loop close|drop|snooze|due <words from the loop> [--day YYY
   + "hippo loop reopen <words from a closed loop>  (undoes a close or a drop, also one moved to open-loops-archive.md)\n"
   + "hippo loop list [words] [--project name] [--limit N] [--waiting]  (open loops only, in the session-start order)\n"
   + "hippo loop small <words from the loop> [--off]  (marks a quick to-do, @size:small)\n"
-  + "hippo loop next [--project name] [--quick]  (the one open loop to do now, and why; --quick: a small one)\n"
+  + "hippo loop next [--project name] [--quick] [--skip <words>]  (the one open loop to do now, and why; --quick: a small one; --skip: something else)\n"
   + "hippo loop archive [--days N] [--apply]  (moves loops closed more than N days ago to open-loops-archive.md; a dry run unless --apply)";
 
 /** The words of a loop that matching looks at: its project and text, without its leading date and its @tags. */
@@ -327,9 +327,10 @@ function list(P, o = {}) {
  * The one open loop to do now, and why: due or overdue first (soonest first), then one whose trigger matches the folder
  * or branch, then one just freed by the loop it waited for, then this project's, then the one free to move for the
  * longest. Snoozed loops, loops held back by @needs, loops waiting on someone else and reminders that come up only on
- * their trigger (@when) are skipped unless due. quick keeps only loops marked @size:small.
+ * their trigger (@when) are skipped unless due. quick keeps only loops marked @size:small. skip leaves out the loops
+ * with all of those words ("something else"), and changes nothing in the file.
  * @param {any} P
- * @param {{context?: string, branch?: string, project?: string, quick?: boolean}} [o]
+ * @param {{context?: string, branch?: string, project?: string, quick?: boolean, skip?: string | string[]}} [o]
  */
 function next(P, o = {}) {
   let open = L.openLoops(P);
@@ -338,9 +339,18 @@ function next(P, o = {}) {
   if (proj) open = open.filter((l) => ((l.match(/^\d{4}-\d{2}-\d{2} \(([^)]*)\)/) || [])[1] || "").toLowerCase() === proj);
   if (!open.length) return proj ? "No open loop matches." : "No open loops.";
   const held = heldBy(P, all), marks = readyMarks(P), ctx = String(o.context || "");
+  // "Something else": the loops with all of the words of a --skip are left out this time.
+  const passed = new Set();
+  for (const w of [].concat(o.skip || []).map((s) => String(s).slice(0, 200)).filter((s) => L.tokenize(s).length)) {
+    const hits = find(open.map((l) => "- [ ] " + l), w);
+    if (!hits.length) return `No open loop has all of the words "${L.stripInvisible(L.redact(w)).slice(0, 60)}", so nothing was skipped. Give a few words from the loop to skip.`;
+    for (const h of hits) passed.add(L.waitKey(open[h.i]));
+  }
+  if (passed.size) L.logAccess(P, "loop-skip", { keys: [...passed] }); // the session start does not bring a skipped pick back
   const ranked = require("./cue").rankLoops(open, ctx, { dueDays: L.config(P).cue.dueDays, branch: o.branch || "" });
-  const skip = { held: 0, waiting: 0, snoozed: 0, trigger: 0, big: 0 };
+  const skip = { held: 0, waiting: 0, snoozed: 0, trigger: 0, big: 0, passed: 0 };
   const free = ranked.filter((x) => {
+    if (passed.has(L.waitKey(x.l))) return !++skip.passed;
     if (x.snoozed) return !++skip.snoozed;
     if (held(x.l)) return !++skip.held;
     if (L.loopWaiting(x.l) && !x.due) return !++skip.waiting;
@@ -351,7 +361,7 @@ function next(P, o = {}) {
   });
   if (!free.length) {
     if (o.quick && skip.big) return "No open loop marked small is free to move now. Mark a quick one with: hippo loop small <words from it>";
-    const why = [skip.held && `${skip.held} wait for another loop`, skip.waiting && `${skip.waiting} wait on someone else`, skip.trigger && `${skip.trigger} come up only on their trigger`, skip.snoozed && `${skip.snoozed} snoozed`].filter(Boolean).join(", ");
+    const why = [skip.passed && `${skip.passed} skipped`, skip.held && `${skip.held} wait for another loop`, skip.waiting && `${skip.waiting} wait on someone else`, skip.trigger && `${skip.trigger} come up only on their trigger`, skip.snoozed && `${skip.snoozed} snoozed`].filter(Boolean).join(", ");
     return `No open loop is free to move now${why ? ` (${why})` : ""}.`;
   }
   const D = require("./deadends"), here = ctx ? String(D.projectOf(ctx) || "").toLowerCase() : "";
@@ -363,8 +373,8 @@ function next(P, o = {}) {
   const why = t === 0 ? (best.back && L.loopDueDay(best.l, L.config(P).cue.dueDays) === "" ? "its snooze just ended" : left === null ? "it is due" : left < 0 ? `it is ${-left} day${left === -1 ? "" : "s"} overdue` : left === 0 ? "it is due today" : `it is due in ${left} day${left === 1 ? "" : "s"}`)
     : t === 1 ? "its trigger matches this folder or branch"
     : t === 2 ? (marks.dropped.has(L.waitKey(best.l)) ? "the loop it waited for was dropped, not done, so check it still makes sense" : "the loop it waited for is done")
-    : t === 3 ? `it has been free to move for ${age(best)} day${age(best) === 1 ? "" : "s"}, the longest of this project's open loops`
-    : `it has been free to move for ${age(best)} day${age(best) === 1 ? "" : "s"}, the longest of the open loops`;
+    : t === 3 ? `it has been free to move for ${age(best)} day${age(best) === 1 ? "" : "s"}, the longest of this project's ${passed.size ? "other " : ""}open loops`
+    : `it has been free to move for ${age(best)} day${age(best) === 1 ? "" : "s"}, the longest of the ${passed.size ? "other " : ""}open loops`;
   const w = wordsFor(P, best.l);
   L.logAccess(P, "loop-next", { key: L.waitKey(best.l), tier: t, ...(o.quick ? { quick: true } : {}) }); // metrics: how often it is asked, and whether its pick gets done
   return L.stripInvisible(L.redact([
@@ -447,7 +457,8 @@ function run(argv) {
   }
   if (action === "next") {
     const pr = L.opt(argv, "--project");
-    console.log(next(P, { context: pr || process.cwd(), branch: pr ? "" : L.gitBranch(process.cwd()), project: pr || "", quick: L.flag(argv, "--quick") }));
+    const skip = argv.flatMap((x, i) => (x === "--skip" && argv[i + 1] !== undefined ? [argv[i + 1]] : []));
+    console.log(next(P, { context: pr || process.cwd(), branch: pr ? "" : L.gitBranch(process.cwd()), project: pr || "", quick: L.flag(argv, "--quick"), skip }));
     return;
   }
   if (action === "archive") {

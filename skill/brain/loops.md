@@ -11,7 +11,7 @@ Read this when the user asks about to-dos or reminders (`/brain loops`, "what's 
 - When a commit note says a loop may be done, ask once before closing it, and on a yes run the command the note shows; when it names loops waiting on that one, say they can move once it is closed.
 - When a merge note names reminders that came up only on the merged branch, ask once whether they are done.
 - "What should I do next?" or "what's next" = run `hippo loop next` (one loop and why: due first, then one whose trigger matches here, then one just freed, then this project's, then the one free the longest) and offer its close or snooze words.
-- "I have ten minutes" or "something quick" = `hippo loop next --quick`, which picks among loops marked small; "that one is quick" = `hippo loop small <words>`.
+- "I have ten minutes" or "something quick" = `hippo loop next --quick`, which picks among loops marked small; "that one is quick" = `hippo loop small <words>`; "not that one" or "something else" = `hippo loop next --skip <words from the one shown>` (add `--skip` again for each one passed over).
 - When `hippo decay` lists a loop freed by a dropped loop and left untouched, ask once whether to start it or drop it too.
 - A loop marked "back from snooze" is one the user put off until now: mention it.
 - To stop a repeat, drop it (`hippo loop drop`).
