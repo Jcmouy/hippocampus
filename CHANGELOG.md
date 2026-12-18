@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.10.20
+From a review of 0.10.19.
+- **Loops that need each other.** Two loops whose `@needs` named each other were both hidden for good: the cue only counted them and `decay` skipped them. Neither is held now, and `hippo lint` says they wait for each other.
+- **Needing a repeating loop.** A loop that needed an `@every` loop never became ready: closing the repeat added its next copy, which held it again. Once the copy open when the loop was written is closed, the next copy no longer holds it.
+- **A loop that can move again is not old at once.** After `hippo loop wait --off`, or when the loop it needed was closed, the cue brought it up as "still open after 60 days". Its age as an old loop (in the cue and in `decay`) now counts from the last day it could not move.
+- **Closing from sleep says what is ready.** Accepting a loop update that closes a loop now names the loops that waited for it, as `hippo loop close` does.
+- **Ready now.** The next session start names a loop freed from `@needs` once, however the loop it needed was closed (a command, an accepted update or a hand edit).
+- **Branch reminders whose branch is gone.** `hippo decay` lists `@when:branch:` reminders a week old or more whose branch is in none of the repositories it knows, since they can never come up.
+- **README.** Says that a to-do waiting on someone, or on another to-do, stays out of the way until it can move.
+
 ## 0.10.19
 From a review of 0.10.18.
 - **A reworded wait keeps its start.** When a waiting loop was reworded (by hand or by an accepted loop update), the cue forgot when the wait began and asked about it at once, counting from the loop's own date. The wait now keeps its start day.

@@ -142,6 +142,8 @@ function lint(P) {
     // @needs whose words are in no loop at all (open or closed) is probably mistyped: the loop never waits.
     const need = /^- \[ \] /.test(l) ? L.loopNeeds(l) : "";
     if (need && !require("./loop").find(allLoopLines.map((x) => x.replace(/^- \[[xX]\] /, "- [ ] ")), need).some((h) => h.line.slice(6) !== l.slice(6))) warn(P.loops, `line ${i + 1}: "@needs:${need}" names no loop in open-loops.md (no loop has all of those words), so this loop never waits`);
+    // Loops that wait for each other: neither is held (hiding both would lose them), so the @needs does nothing.
+    if (need) { const Lp = require("./loop"), circ = Lp.circular(L.openLoops(P), l.slice(6), Lp.closedLines(P)); if (circ.length) warn(P.loops, `line ${i + 1}: this loop and "${L.loopText(circ[0]).replace(/^\d{4}-\d{2}-\d{2} (\([^)]*\) )?/, "").slice(0, 60)}" wait for each other (@needs), so neither waits; take the @needs off one of them`); }
     for (const m of l.matchAll(/@due:(\S*)/g)) if (!L.validDay(m[1])) warn(P.loops, `line ${i + 1}: "@due:${m[1]}" is not a date in the form @due:YYYY-MM-DD, so it is ignored`);
     for (const m of l.matchAll(/@after:(\S*)/g)) if (!L.validDay(m[1])) warn(P.loops, `line ${i + 1}: "@after:${m[1]}" is not a date in the form @after:YYYY-MM-DD, so the loop is not snoozed`);
     if (/^- \[ \]/.test(l) && L.loopAfter(l) && L.loopDue(l) && L.loopAfter(l) > L.loopDue(l)) warn(P.loops, `line ${i + 1}: snoozed until ${L.loopAfter(l)}, after its due day ${L.loopDue(l)}, so it stays hidden until it is overdue`);

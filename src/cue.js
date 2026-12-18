@@ -52,11 +52,11 @@ function build(P, cwd, opts = {}) {
   const open = L.openLoops(P);
   const ranked = rankLoops(open, cwd, { dueDays: cfg.cue.dueDays, branch: L.gitBranch(cwd) });
   // A loop that waits for another open loop (@needs) is counted apart until that one is closed, unless it is due.
-  const B = require("./loop");
-  const held = new Set(ranked.filter((x) => !x.snoozed && !x.due && B.blocker(open, x.l)).map((x) => x.l));
+  const B = require("./loop"), isHeld = B.heldBy(P, open), marks = B.readyMarks(P);
+  const held = new Set(ranked.filter((x) => !x.snoozed && !x.due && isHeld(x.l)).map((x) => x.l));
   const snoozed = ranked.filter((x) => x.snoozed).length;
   // A loop that waits on someone else (@waiting) is counted apart, not listed, unless it is due: the next step is theirs.
-  const onOthers = ranked.filter((x) => !x.snoozed && !x.due && L.loopWaiting(x.l) && !held.has(x.l)).length;
+  const others = ranked.filter((x) => !x.snoozed && !x.due && L.loopWaiting(x.l) && !held.has(x.l)), onOthers = others.length;
   const waiting = ranked.filter((x) => !x.snoozed && x.triggers && !x.hit && !x.due && !L.loopWaiting(x.l) && !held.has(x.l)).length;
   const loops = ranked.filter((x) => !x.snoozed && (!x.triggers || x.hit || x.due) && (x.due || !L.loopWaiting(x.l)) && !held.has(x.l));
   const showLoop = (/** @type {string} */ l) => L.stripInvisible(L.redact(L.loopShow(l))).slice(0, 140);
@@ -65,7 +65,7 @@ function build(P, cwd, opts = {}) {
   const oldOne = (/** @type {number} */ n) => {
     const days = cfg.cue.oldLoopDays;
     if (!(days > 0)) return null;
-    const hidden = loops.slice(n).map((x) => ({ ...x, age: -(L.daysUntil(L.loopDate(x.l)) ?? 0) })).filter((x) => L.loopDate(x.l) && !L.loopDueDay(x.l) && x.age > days); // one with a due day (or a day its text names) comes up when it is due
+    const hidden = loops.slice(n).map((x) => ({ ...x, age: B.startAge(x.l, marks) ?? 0 })).filter((x) => L.loopDate(x.l) && !L.loopDueDay(x.l) && x.age > days); // one with a due day (or a day its text names) comes up when it is due
     const D = require("./deadends"), proj = D.projectOf(cwd);
     const mine = proj ? hidden.filter((x) => D.tagFits(((x.l.match(/^\d{4}-\d{2}-\d{2} \(([^)]*)\)/) || [])[1] || "").toLowerCase(), proj)) : [];
     const pool = (mine.length ? mine : hidden).sort((a, b) => b.age - a.age || a.i - b.i);
@@ -84,6 +84,15 @@ function build(P, cwd, opts = {}) {
       ...(more > 0 ? [`  - ...and ${more} more (hippo loop list shows them all)`] : [])];
   };
   if (held.size) lines.push(`Waiting for another loop to be closed first: ${held.size} (not listed; hippo loop list shows them)`);
+  // A loop held back by @needs whose loop got closed since (by any means: a command, an accepted update, a hand edit)
+  // is named once, so the session knows it can start now.
+  const ready = loops.filter((x) => L.loopNeeds(x.l) && !isHeld(x.l) && marks.pending.has(L.waitKey(x.l))).slice(0, 2);
+  for (const x of ready) lines.push(`Ready now (the loop it waited for is closed; mention it once): ${showLoop(x.l)}`);
+  if (opts.log) {
+    if (ready.length) L.logAccess(P, "cue-ready", { keys: ready.map((x) => L.waitKey(x.l)) });
+    // Which loops could not move this session, so an old loop's age counts from when it could (B.startAge).
+    if (held.size || others.length) L.logAccess(P, "loop-held", { needs: [...held].map((l) => L.waitKey(l)), waiting: others.map((x) => L.waitKey(x.l)) });
+  }
   if (onOthers) lines.push(`Waiting on someone else: ${onOthers} (not listed; hippo loop list --waiting shows them)`);
   // A loop that has waited on someone for cue.followUpDays or more: ask once whether to follow up. The wait starts on the
   // day hippo loop wait (or an accepted loop update) set it, else on the loop's date; each loop is asked about at most

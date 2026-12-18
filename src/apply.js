@@ -48,6 +48,8 @@ function applyLoop(P, body) {
   L.writeAtomic(P.loops, lines.join(eol));
   // A rewrite that now waits on someone else starts the wait today, for the cue's follow-up nudge.
   if (L.loopWaiting(line) && L.loopWaiting(line).toLowerCase() !== L.loopWaiting(orig).toLowerCase()) L.logAccess(P, "loop-wait", { key: L.waitKey(line), who: L.loopWaiting(line), day: L.loopDate(line.replace(/^- \[ \] /, "")) });
+  // A wait that ended ("waiting: off"): the loop can move again from today, so its age as an old loop counts from now.
+  if (!line.startsWith("- [x] ") && L.loopWaiting(orig) && !L.loopWaiting(line)) L.logAccess(P, "loop-ready", { key: L.waitKey(line), day: L.loopDate(line.replace(/^- \[ \] /, "")) });
   // A repeating loop (@every) gets its next copy, due one interval after today.
   if (line.startsWith("- [x] ")) { const next = require("./repeat").renew(P); if (next.length) return `${line}${eol}${next.join(eol)}`; }
   return line;
@@ -157,7 +159,12 @@ function apply(P, x, opts = {}) {
   }
   if (x.kind === "dead-end-remove") return require("./deadends").remove(P, field(x.body, "dead-end")) ? " Removed from dead-ends.md." : " It was no longer in dead-ends.md.";
   if (x.kind === "known-error-update") return require("./errors").setFix(P, field(x.body, "error"), field(x.body, "fix")) ? " Its fix in known-errors.md is replaced." : " That error was no longer in known-errors.md.";
-  if (x.kind === "loop-update") return ` open-loops.md now has: ${applyLoop(P, x.body)}`;
+  if (x.kind === "loop-update") {
+    // Loops that waited for this one (@needs) and wait for no open loop now are named, as hippo loop close does.
+    const B = require("./loop"), before = B.heldKeys(P);
+    const now = applyLoop(P, x.body), freed = B.freedSince(P, before);
+    return ` open-loops.md now has: ${now}${freed.length ? `\nNow ready (it waited for this one): ${freed.map((l) => L.loopText(l).slice(0, 120)).join("; ")}` : ""}`;
+  }
   if (x.kind === "open-loop") return addLoop(P, x);
   if (x.kind === "lesson-trigger") return ` [[${field(x.body, "lesson")}]] now shows before commands containing: ${addTrigger(P, x.body, opts.trigger)}`;
   if (x.kind === "lesson-archive") return ` [[${archiveLesson(P, x.body)}]] moved to wiki/archive/ (undo: hippo decay --restore ${field(x.body, "lesson")})`;

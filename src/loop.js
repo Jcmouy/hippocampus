@@ -26,17 +26,91 @@ function find(lines, words) {
     return q.every((w) => t.has(w));
   });
 }
+/** Closed loop lines ("- [x] ..."), from open-loops.md and its archive. */
+function closedLines(P) {
+  return [P.loops, P.loopsArchive].filter((f) => f && fs.existsSync(f)).flatMap((f) => L.stripBom(fs.readFileSync(f, "utf8")).split(/\r?\n/)).filter((l) => /^- \[[xX]\] /.test(l));
+}
 /**
- * The open loop that a loop waits for (@needs: all of its words are in that loop's text), or "" when none is open, so
- * the loop can start. A loop never waits for itself.
+ * The open loops a loop names in its @needs (all of the words are in their text), leaving out itself and a repeating
+ * loop (@every) whose copy was closed on or after the day this loop was written: that time is done, and the open copy
+ * is the next time.
  * @param {string[]} open open loop lines, without "- [ ] "
  * @param {string} l
+ * @param {string[]} closed closed loop lines
  */
-function blocker(open, l) {
+function needed(open, l, closed) {
   const w = L.loopNeeds(l);
-  if (!w) return "";
-  const hit = find(open.map((x) => "- [ ] " + x), w).find((h) => h.line.slice(6) !== l);
-  return hit ? hit.line.slice(6) : "";
+  if (!w) return [];
+  const R = require("./repeat"), day = L.loopDate(l) || "";
+  return find(open.map((x) => "- [ ] " + x), w).map((h) => h.line.slice(6)).filter((x) => x !== l)
+    .filter((x) => !(L.loopEvery(x) && closed.some((c) => R.keyOf(c) === R.keyOf("- [ ] " + x) && ((c.match(/\s(?:done|dropped) (\d{4}-\d{2}-\d{2})\b/i) || [])[1] || "") >= day)));
+}
+/** Every open loop that a loop waits for, directly or through the loops those wait for. */
+function chain(open, l, closed, acc = new Set(), depth = 0) {
+  if (depth > 25) return acc;
+  for (const x of needed(open, l, closed)) if (!acc.has(x)) { acc.add(x); chain(open, x, closed, acc, depth + 1); }
+  return acc;
+}
+/**
+ * The open loop that a loop waits for (@needs), or "" when none is open, so the loop can start. A loop never waits for
+ * itself, and loops that wait for each other (A needs B, B needs A) hold neither one: hiding both would lose them.
+ * @param {string[]} open open loop lines, without "- [ ] "
+ * @param {string} l
+ * @param {string[]} [closed] closed loop lines (for repeating loops)
+ */
+function blocker(open, l, closed = []) {
+  return needed(open, l, closed).find((x) => !chain(open, x, closed).has(l)) || "";
+}
+/** Open loops that wait for each other through @needs (each is in the other's chain), so neither is held. */
+function circular(open, l, closed = []) {
+  return needed(open, l, closed).filter((x) => chain(open, x, closed).has(l));
+}
+/** A function that tells which open loop holds a loop back (@needs), with the vault's closed loops read once. */
+function heldBy(P, open = L.openLoops(P)) {
+  const closed = closedLines(P);
+  return (/** @type {string} */ l) => blocker(open, l, closed);
+}
+/** The keys (L.waitKey) of the open loops held back by @needs right now. */
+function heldKeys(P) {
+  const open = L.openLoops(P), h = heldBy(P, open);
+  return new Set(open.filter((l) => L.loopNeeds(l) && h(l)).map((l) => L.waitKey(l)));
+}
+/**
+ * The open loops held back before (keys from heldKeys) that no open loop holds now; each is logged as ready today,
+ * so its age as an old loop counts from now and the next session start names it once.
+ */
+function freedSince(P, before) {
+  if (!before.size) return [];
+  const open = L.openLoops(P), h = heldBy(P, open);
+  const freed = open.filter((l) => before.has(L.waitKey(l)) && !h(l));
+  for (const l of freed) L.logAccess(P, "loop-ready", { key: L.waitKey(l), day: L.loopDate(l), freed: true });
+  return freed;
+}
+/**
+ * When each loop could last move again, from the access log: the newest session start that saw it held back (@needs)
+ * or waiting on someone (loop-held), or the day it was freed or its wait ended (loop-ready). pending holds the keys of
+ * loops freed from @needs that no session start has named yet (cue-ready).
+ */
+function readyMarks(P) {
+  const since = new Map(), freed = new Map(), named = new Map();
+  for (const a of L.readJsonl(P.access)) {
+    const t = Date.parse(a.ts);
+    if (!(t > 0)) continue;
+    if (a.tool === "loop-held") for (const k of [].concat(a.needs || [], a.waiting || [])) since.set(String(k), t);
+    if (a.tool === "loop-held") for (const k of [].concat(a.needs || [])) freed.set(String(k), t);
+    if (a.tool === "loop-ready" && a.key) { since.set(String(a.key), t); if (a.freed) freed.set(String(a.key), t); }
+    if (a.tool === "cue-ready") for (const k of [].concat(a.keys || [])) named.set(String(k), t);
+  }
+  const pending = new Set([...freed].filter(([k, t]) => !(Number(named.get(k)) >= t)).map(([k]) => k));
+  return { since, pending };
+}
+/** Days a loop has been open and free to move: from its date, or from when it last waited (readyMarks), the later. */
+function startAge(l, marks, now = Date.now()) {
+  const fromDate = L.loopDate(l) ? -(L.daysUntil(L.loopDate(l)) ?? 0) : null;
+  const at = marks.since.get(L.waitKey(l));
+  if (at === undefined) return fromDate;
+  const fromMark = Math.max(0, Math.floor((now - Number(at)) / 864e5));
+  return fromDate === null ? fromMark : Math.min(fromDate, fromMark);
 }
 /**
  * The fewest words, taken in order from the start of a loop's text, that pick out only that open loop, so a note can
@@ -118,13 +192,16 @@ function edit(P, action, words, opts = {}) {
     if (action === "snooze" && !(L.daysUntil(day) > 0)) return fail(`A snooze needs a day after today (got ${day}). Nothing was changed.`);
     after = setTag(line, action === "snooze" ? "after" : "due", day);
   }
+  const before = action === "close" || action === "drop" ? heldKeys(P) : new Set();
   lines[i] = after;
   L.writeAtomic(P.loops, lines.join(eol));
   // The day the wait started, for the cue's follow-up nudge (cue.followUpDays).
   if (action === "wait" && !opts.off) L.logAccess(P, "loop-wait", { key: L.waitKey(after), who, day: L.loopDate(text) });
   const added = action === "close" ? require("./repeat").renew(P) : [];
   // Loops that waited for this one (@needs) and now wait for no open loop.
-  const freed = action === "close" || action === "drop" ? L.openLoops(P).filter((l) => L.loopNeeds(l) && find(["- [ ] " + text], L.loopNeeds(l)).length && !blocker(L.openLoops(P), l)) : [];
+  const freed = freedSince(P, before);
+  // A wait that ended: the loop can move again from today (its age as an old loop counts from now).
+  if (action === "wait" && opts.off) L.logAccess(P, "loop-ready", { key: L.waitKey(after), day: L.loopDate(text) });
   const note = action === "snooze" && L.loopDue(after) && L.loopAfter(after) > L.loopDue(after) ? ` (its due day ${L.loopDue(after)} comes first, so it stays hidden until it is overdue)` : "";
   const verb = { close: "Closed", drop: "Dropped", snooze: `Snoozed until ${L.loopAfter(after)}${note}`, due: `Due on ${L.loopDue(after)}`, wait: opts.off ? "No longer waiting" : `Waiting on ${who}` }[action];
   return { ok: true, message: `${verb}: ${L.loopText(text).slice(0, 160)}${added.length ? `\nNext repeat added: ${added.map((a) => L.loopShow(a.replace(/^- \[ \] /, ""))).join("; ")}` : ""}${freed.length ? `\nNow ready (it waited for this one): ${freed.map((l) => L.loopText(l).slice(0, 120)).join("; ")}` : ""}`, before: line, after, added };
@@ -226,8 +303,8 @@ function list(P, o = {}) {
   if (o.words && L.tokenize(o.words).length) { const keep = new Set(find(loops.map((l) => "- [ ] " + l), o.words).map((h) => h.i)); loops = loops.filter((_, n) => keep.has(n)); }
   if (!loops.length) return o.waiting && !proj && !o.words ? "No open loop waits on someone else." : proj || o.words || o.waiting ? "No open loop matches." : "No open loops.";
   const ctx = String(o.context || "");
-  const all = L.openLoops(P);
-  const show = (/** @type {string} */ l) => { const b = blocker(all, l); return L.stripInvisible(L.redact((b ? `[after: ${L.loopText(b).replace(/^\d{4}-\d{2}-\d{2} (\([^)]*\) )?/, "").slice(0, 60)}] ` : "") + L.loopShow(l))); };
+  const held = heldBy(P);
+  const show = (/** @type {string} */ l) => { const b = held(l); return L.stripInvisible(L.redact((b ? `[after: ${L.loopText(b).replace(/^\d{4}-\d{2}-\d{2} (\([^)]*\) )?/, "").slice(0, 60)}] ` : "") + L.loopShow(l))); };
   const lim = Number.isFinite(o.limit) && Number(o.limit) >= 0 ? Math.floor(Number(o.limit)) : 15;
   const ranked = require("./cue").rankLoops(loops, ctx, { dueDays: L.config(P).cue.dueDays, branch: o.branch || "" });
   const due = ranked.filter((x) => x.due || (ctx && x.hit));
@@ -323,4 +400,4 @@ function run(argv) {
   (r.ok ? console.log : console.error)(r.message);
   if (!r.ok) process.exit(1);
 }
-module.exports = { edit, add, list, find, blocker, archive, wordsFor, dayFor, cleanWho, waitTag, run, ACTIONS, USAGE };
+module.exports = { edit, add, list, find, blocker, circular, closedLines, heldBy, heldKeys, freedSince, readyMarks, startAge, archive, wordsFor, dayFor, cleanWho, waitTag, run, ACTIONS, USAGE };
