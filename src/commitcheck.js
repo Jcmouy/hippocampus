@@ -91,4 +91,85 @@ function branchLoops(P, branch) {
   const b = branch.toLowerCase();
   return L.openLoops(P).filter((l) => L.loopTriggers(l).some((t) => t.startsWith("branch:") && !t.endsWith("*") && t.slice(7).toLowerCase() === b));
 }
-module.exports = { workText, match, head, mergedBranch, branchLoops, IS_COMMIT };
+/**
+ * The repository folder that holds dir and the commit its HEAD points at, read from the .git files (a branch's loose
+ * ref, packed-refs, a detached HEAD, a worktree's commondir) without running git, so a session start in a repository
+ * that has not moved costs no process. {root: "", sha: ""} outside a repository or when it cannot be read.
+ */
+function headOf(dir) {
+  const fs = require("fs"), path = require("path");
+  try {
+    let d = path.resolve(String(dir || ""));
+    for (let n = 0; n < 40; n++) {
+      const g = path.join(d, ".git");
+      if (fs.existsSync(g)) {
+        let gd = g;
+        if (fs.statSync(g).isFile()) { const m = fs.readFileSync(g, "utf8").match(/^gitdir:\s*(.+)$/m); if (!m) return { root: "", sha: "" }; gd = path.resolve(d, m[1].trim()); }
+        const cf = path.join(gd, "commondir"), common = fs.existsSync(cf) ? path.resolve(gd, fs.readFileSync(cf, "utf8").trim()) : gd;
+        const h = fs.readFileSync(path.join(gd, "HEAD"), "utf8").trim();
+        const ref = (h.match(/^ref: (\S+)$/) || [])[1];
+        if (!ref) return { root: d, sha: /^[0-9a-f]{40,64}$/.test(h) ? h : "" };
+        for (const base of [gd, common]) { const f = path.join(base, ref); if (fs.existsSync(f)) return { root: d, sha: fs.readFileSync(f, "utf8").trim() }; }
+        const packed = path.join(common, "packed-refs");
+        const m = fs.existsSync(packed) ? fs.readFileSync(packed, "utf8").split(/\r?\n/).map((l) => l.match(/^([0-9a-f]{40,64}) (\S+)$/)).find((x) => x && x[2] === ref) : null;
+        return { root: d, sha: m ? m[1] : "" };
+      }
+      const up = path.dirname(d);
+      if (up === d) break;
+      d = up;
+    }
+  } catch {}
+  return { root: "", sha: "" };
+}
+/**
+ * Commits that landed in the repository at cwd since the last session start there, made outside Claude Code (by hand,
+ * in another editor, or merged on GitHub and pulled), that may finish open loops: the same word match as after a
+ * commit Claude runs, plus the loops that come up only on a branch a merge commit brought in. The first session in a
+ * repository only remembers where it is. A loop already named (here or after a commit or merge Claude ran) is not named
+ * again, and at most loops.maxHints are. save: remember HEAD for next time (the session start does; hippo cue does not).
+ * @returns {Array<{l: string, commit: string, subject: string}>}
+ */
+function sinceLast(P, cwd, { save = false } = {}) {
+  const fs = require("fs");
+  const cfg = L.config(P).loops;
+  if (!cfg.commitCheck || !cwd) return [];
+  const { root, sha } = headOf(cwd);
+  if (!root || !sha) return [];
+  const file = require("path").join(P.vault, ".commit-seen.json"), key = L.norm(root);
+  /** @type {Record<string, {sha: string, at: number}>} */
+  let seen = {};
+  try { seen = JSON.parse(fs.readFileSync(file, "utf8")) || {}; } catch {}
+  const before = seen[key];
+  if (before && before.sha === sha) return [];
+  if (save) {
+    seen[key] = { sha, at: Date.now() };
+    const keep = Object.entries(seen).sort((a, b) => Number(b[1].at) - Number(a[1].at)).slice(0, 50); // a few dozen repositories
+    try {
+      const first = !fs.existsSync(file);
+      L.writeAtomic(file, JSON.stringify(Object.fromEntries(keep)));
+      // A vault made before this file existed: keep it out of git too.
+      const gi = require("path").join(P.vault, ".gitignore");
+      if (first && fs.existsSync(gi) && !/^\.commit-seen\.json$/m.test(fs.readFileSync(gi, "utf8"))) { const g = fs.readFileSync(gi, "utf8"); fs.writeFileSync(gi, g + (g.endsWith("\n") || !g ? "" : "\n") + ".commit-seen.json\n"); }
+    } catch {}
+  }
+  if (!before || !L.openLoops(P).length) return [];
+  const git = (/** @type {string[]} */ args) => require("child_process").spawnSync("git", ["-C", root, "log", "-n", "50", "--format=%h%x1f%s%x1f%b%x1e", ...args], { encoding: "utf8", windowsHide: true, timeout: 3000 });
+  let r = git([`${before.sha}..${sha}`]);
+  // History rewritten since (a rebase, a reset, a force-pull): the commits since that time instead.
+  if (r.status !== 0) r = git([`--since=${new Date(Number(before.at) || 0).toISOString()}`, sha]);
+  if (r.status !== 0 || !r.stdout) return [];
+  const told = new Set();
+  for (const a of L.readJsonl(P.access)) if (["commit-loop", "merge-loop", "cue-commits"].includes(a.tool)) for (const k of [].concat(a.keys || [])) told.add(String(k));
+  /** @type {Map<string, {l: string, commit: string, subject: string}>} */
+  const out = new Map();
+  for (const rec of r.stdout.split("\x1e")) {
+    const [h = "", s = "", b = ""] = rec.replace(/^\s+/, "").split("\x1f");
+    if (!h) continue;
+    const branch = ((s.match(/^Merge pull request #\d+ from [^/\s]+\/(\S+)/) || s.match(/^Merge (?:remote-tracking )?branch '([^']+)'/) || [])[1] || "").replace(/^(?:origin|upstream)\//, "");
+    const text = [s, b.slice(0, 500), branch.replace(/[\/_.-]+/g, " ")].join(" ");
+    const found = [...match(P, text, cfg, cwd).map((x) => x.l), ...branchLoops(P, branch)];
+    for (const l of found) if (!out.has(l) && !told.has(L.waitKey(l))) out.set(l, { l, commit: h, subject: s.slice(0, 80) });
+  }
+  return [...out.values()].slice(0, Math.max(1, Number(cfg.maxHints) || 2));
+}
+module.exports = { workText, match, head, mergedBranch, branchLoops, headOf, sinceLast, IS_COMMIT };

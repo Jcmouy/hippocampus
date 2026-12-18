@@ -66,6 +66,6 @@ test("metrics counts loop next and how many of its picks were done", () => {
   cli(elsewhere, "loop", "next", "--quick", "--vault", v);
   require("../src/loop").edit(P, "close", "legacy cron");
   const m = require("../src/metrics").collect(P);
-  assert.deepStrictEqual(m.nextLoop, { asked: 2, quick: 1, picked: 2, pickedDone: 1 });
+  assert.deepStrictEqual(m.nextLoop, { asked: 2, quick: 1, skipped: 0, picked: 2, pickedDone: 1 });
   assert.match(cli(v, "metrics", "--vault", v).stdout, /What to do next: asked 2 time\(s\) \(1 for a quick one\), 2 different loop\(s\) picked, 1 of them done since/);
 });

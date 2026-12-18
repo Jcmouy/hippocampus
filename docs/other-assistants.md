@@ -30,7 +30,7 @@ The command uses the absolute path of your Node.js, because desktop apps often s
 
 Each client's output ends with a short block for its instructions file. It tells the assistant to:
 
-- call `memory_open_loops` at the start of a task, and `memory_next_loop` when the user asks what to do next,
+- call `memory_open_loops` at the start of a task, and `memory_next_loop` when the user asks what to do next (with `quick` for something small, `skip` for something else),
 - call `memory_find` / `memory_read_page` or `memory_recall` before answering about past work,
 - call `memory_known_errors` when a command fails,
 - call `memory_dead_ends` before an approach it is unsure of,

@@ -87,7 +87,7 @@ function collect(P) {
   // "What should I do next?" (hippo loop next, memory_next_loop): how often it is asked, and how many of its picks were done.
   const picks = new Set(acc.filter((a) => a.tool === "loop-next" && a.key).map((a) => String(a.key)));
   const doneKeys = new Set(shut.filter((l) => /\sdone \d{4}-\d{2}-\d{2}\b/i.test(l)).map((l) => L.waitKey(l.replace(/\s(?:done|dropped) \d{4}-\d{2}-\d{2}\b.*$/i, ""))));
-  m.nextLoop = { asked: acc.filter((a) => a.tool === "loop-next").length, quick: acc.filter((a) => a.tool === "loop-next" && a.quick).length, picked: picks.size, pickedDone: [...picks].filter((k) => doneKeys.has(k)).length };
+  m.nextLoop = { asked: acc.filter((a) => a.tool === "loop-next").length, quick: acc.filter((a) => a.tool === "loop-next" && a.quick).length, skipped: acc.filter((a) => a.tool === "loop-skip").length, picked: picks.size, pickedDone: [...picks].filter((k) => doneKeys.has(k)).length };
   const waitingLoops = L.openLoops(P).filter((l) => L.loopTriggers(l).length).length;
   m.reminders = { waiting: waitingLoops, shown: acc.filter((a) => a.tool === "reminder").length };
   const tr = L.listTranscripts(P);
@@ -115,7 +115,7 @@ function run(argv) {
   console.log(`Dead ends: ${m.deadEnds.total} listed, shown ${m.deadEnds.shown} time(s) before a command or at a prompt${m.deadEnds.viaMcp ? `, looked up ${m.deadEnds.viaMcp} time(s) by another assistant` : ""}`);
   console.log(`Known errors: ${m.knownErrors.total} listed, fix shown ${m.knownErrors.shown} time(s) after a failing command or in your message${m.knownErrors.viaMcp ? `, looked up ${m.knownErrors.viaMcp} time(s) by another assistant` : ""}`);
   const nx = m.nextLoop;
-  if (nx.asked) console.log(`What to do next: asked ${nx.asked} time(s)${nx.quick ? ` (${nx.quick} for a quick one)` : ""}, ${nx.picked} different loop(s) picked, ${nx.pickedDone} of them done since`);
+  if (nx.asked) console.log(`What to do next: asked ${nx.asked} time(s)${nx.quick ? ` (${nx.quick} for a quick one)` : ""}${nx.skipped ? `, ${nx.skipped} time(s) with a skip` : ""}, ${nx.picked} different loop(s) picked, ${nx.pickedDone} of them done since`);
   console.log(`Triggered reminders (@when): ${m.reminders.waiting} open, shown ${m.reminders.shown} time(s) when their word, command or file came up`);
   const ls = m.longSessions;
   console.log(`Long sessions: ${ls.measured ? `${ls.cut} of the last ${ls.measured} sessions are longer than the sleep input (${ls.inputChars} chars)${ls.cut ? `; on average ${ls.avgOmittedPct}% of each is left out, holding ${ls.userTurnsOmitted} of your messages and ${ls.errorLinesOmitted} error-like lines` : ""}` : "no sessions to measure yet"}`);

@@ -57,7 +57,7 @@ function build(P, cwd, opts = {}) {
   const snoozed = ranked.filter((x) => x.snoozed).length;
   // A loop that waits on someone else (@waiting) is counted apart, not listed, unless it is due: the next step is theirs.
   const others = ranked.filter((x) => !x.snoozed && !x.due && L.loopWaiting(x.l) && !held.has(x.l)), onOthers = others.length;
-  const waiting = ranked.filter((x) => !x.snoozed && x.triggers && !x.hit && !x.due && !L.loopWaiting(x.l) && !held.has(x.l)).length;
+  const waitingLoops = ranked.filter((x) => !x.snoozed && x.triggers && !x.hit && !x.due && !L.loopWaiting(x.l) && !held.has(x.l));
   const loops = ranked.filter((x) => !x.snoozed && (!x.triggers || x.hit || x.due) && (x.due || !L.loopWaiting(x.l)) && !held.has(x.l));
   const showLoop = (/** @type {string} */ l) => L.stripInvisible(L.redact(L.loopShow(l))).slice(0, 140);
   // A loop with a line of its own below (ready now, picked last time) is left out of the list, so each loop shows once.
@@ -93,6 +93,15 @@ function build(P, cwd, opts = {}) {
   // Dropped, not done: by hippo loop drop (logged), or by hand (the newest closed loop with its words says "dropped").
   const wasDropped = (/** @type {string} */ l) => { if (marks.dropped.has(L.waitKey(l))) return true; const c = B.find(B.closedLines(P).map((x) => x.replace(/^- \[[xX]\] /, "- [ ] ")), L.loopNeeds(l)); return c.length > 0 && /\sdropped \d{4}-\d{2}-\d{2}\b/i.test(c[c.length - 1].line); };
   for (const x of ready) own.add(x.l);
+  // Commits made outside Claude Code since the last session here (by hand, or merged on GitHub): the same "this may
+  // finish a loop" check as after a commit Claude runs, named once with the close command.
+  const commits = (() => { try { return require("./commitcheck").sinceLast(P, cwd, { save: !!opts.log }); } catch { return []; } })().filter((x) => !ready.some((y) => y.l === x.l));
+  for (const x of commits) own.add(x.l);
+  if (commits.length) {
+    lines.push(`Commits since the last session here may finish ${commits.length === 1 ? "an open loop" : "open loops"} (ask the user once whether to close ${commits.length === 1 ? "it" : "them"}; on a yes, run the command):`);
+    for (const x of commits) { const w = B.wordsFor(P, x.l); lines.push(`  - ${showLoop(x.l)} (commit ${x.commit}: ${L.stripInvisible(L.redact(x.subject))})${w ? ` -> hippo loop close ${w}` : ""}`); }
+    if (opts.log) L.logAccess(P, "cue-commits", { keys: commits.map((x) => L.waitKey(x.l)) });
+  }
   for (const x of ready) lines.push(wasDropped(x.l) ? `No longer held (the loop it waited for was dropped; ask once whether to start it or drop it too): ${showLoop(x.l)}` : `Ready now (the loop it waited for is closed; mention it once): ${showLoop(x.l)}`);
   if (opts.log) {
     if (ready.length) L.logAccess(P, "cue-ready", { keys: ready.map((x) => L.waitKey(x.l)) });
@@ -155,6 +164,7 @@ function build(P, cwd, opts = {}) {
     lines.push(`Picked last time as the next thing to do, still open: ${showLoop(picked.l)} (mention it once${w ? `; when done: hippo loop close ${w}` : ""})`);
     if (opts.log) L.logAccess(P, "cue-picked", { key: picked.k, session: String(opts.session || "").slice(0, 80) });
   }
+  const waiting = waitingLoops.filter((x) => !own.has(x.l)).length; // one named above (a commit may finish it) is not counted again
   if (waiting) lines.push(`Reminders waiting for their trigger: ${waiting} (shown when the prompt, a command or a file mentions it)`);
 
   // What was tried here and did not hold, newest first, so the session does not walk into it again.

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.26
+From a review of 0.10.25.
+- **Commits made outside Claude.** Until now only a commit or merge Claude ran was checked against your open loops. The session start now also checks the commits that landed in the repository since the last session there (made by hand, in another editor, or merged on GitHub and pulled) and names up to `loops.maxHints` loops they may finish, with the commit and the close command, plus the reminders that come up only on a branch a merge commit brought in. It reads `HEAD` from `.git` and runs `git log` only when it moved, remembers each repository in `.commit-seen.json` (added to the vault's `.gitignore`), and never names a loop already named after a commit.
+- **Skipped often.** A loop passed over with `hippo loop next --skip` on 3 or more days in a month (`decay.skippedDays`) is listed by `hippo decay`, and the weekly review proposes a snooze, a wait, a smaller first step or a drop. `hippo metrics` counts the skips.
+- **Fix:** `hippo loop next --quick --skip <the only small loop>` told you to mark a loop as quick; it now says the small ones were skipped.
+- **Fix:** `--skip` with no words after it (or another option there) was ignored, or took the option as the words; it now says which words to give, and skips nothing.
+- **Fix:** the `hippo` help and the reference table left out `loop add --project`, `--after`, `--needs`, `--small` and `--force` and `loop list --limit`; the guide for other assistants now says `memory_next_loop` takes `quick` and `skip`.
+
 ## 0.10.25
 From a review of 0.10.24.
 - **Each loop once in the session-start note.** A loop freed by a dropped loop and picked by `hippo loop next` showed three times: in the list, as "No longer held" and as "Picked last time". A loop with a line of its own is now left out of the list, and "Picked last time" is left out when another line already names it.

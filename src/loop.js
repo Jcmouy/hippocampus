@@ -340,8 +340,9 @@ function next(P, o = {}) {
   if (!open.length) return proj ? "No open loop matches." : "No open loops.";
   const held = heldBy(P, all), marks = readyMarks(P), ctx = String(o.context || "");
   // "Something else": the loops with all of the words of a --skip are left out this time.
-  const passed = new Set();
-  for (const w of [].concat(o.skip || []).map((s) => String(s).slice(0, 200)).filter((s) => L.tokenize(s).length)) {
+  const passed = new Set(), skips = [].concat(o.skip ?? []).map((s) => String(s ?? "").slice(0, 200));
+  if (skips.some((s) => !L.tokenize(s).length)) return 'Say which loop to skip with a few words from it, like: hippo loop next --skip "billing module". Nothing was skipped.';
+  for (const w of skips) {
     const hits = find(open.map((l) => "- [ ] " + l), w);
     if (!hits.length) return `No open loop has all of the words "${L.stripInvisible(L.redact(w)).slice(0, 60)}", so nothing was skipped. Give a few words from the loop to skip.`;
     for (const h of hits) passed.add(L.waitKey(open[h.i]));
@@ -360,7 +361,7 @@ function next(P, o = {}) {
     return true;
   });
   if (!free.length) {
-    if (o.quick && skip.big) return "No open loop marked small is free to move now. Mark a quick one with: hippo loop small <words from it>";
+    if (o.quick && skip.big) return skip.passed ? `No other open loop marked small is free to move now (${skip.passed} skipped).` : "No open loop marked small is free to move now. Mark a quick one with: hippo loop small <words from it>";
     const why = [skip.passed && `${skip.passed} skipped`, skip.held && `${skip.held} wait for another loop`, skip.waiting && `${skip.waiting} wait on someone else`, skip.trigger && `${skip.trigger} come up only on their trigger`, skip.snoozed && `${skip.snoozed} snoozed`].filter(Boolean).join(", ");
     return `No open loop is free to move now${why ? ` (${why})` : ""}.`;
   }
@@ -457,7 +458,7 @@ function run(argv) {
   }
   if (action === "next") {
     const pr = L.opt(argv, "--project");
-    const skip = argv.flatMap((x, i) => (x === "--skip" && argv[i + 1] !== undefined ? [argv[i + 1]] : []));
+    const skip = argv.flatMap((x, i) => (x === "--skip" ? [argv[i + 1] === undefined || /^--/.test(argv[i + 1]) ? "" : argv[i + 1]] : []));
     console.log(next(P, { context: pr || process.cwd(), branch: pr ? "" : L.gitBranch(process.cwd()), project: pr || "", quick: L.flag(argv, "--quick"), skip }));
     return;
   }

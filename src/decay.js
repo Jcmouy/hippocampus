@@ -80,6 +80,7 @@ function oldLoops(P) {
     overdue: rows.filter((r) => r.left !== null && r.left < 0).sort((a, b) => (a.left ?? 0) - (b.left ?? 0)),
     old,
     ignored: ignoredLoops(P).filter((r) => !listed.has(r.l)), // an old loop is listed once, with the old ones
+    skipped: skippedLoops(P).filter((r) => !listed.has(r.l)).map((r) => ({ ...r, words: B.wordsFor(P, r.l) })),
     archivable,
     // Loops whose own text says they wait on someone, with no @waiting: marking them keeps them out of the way.
     waitHints: rows.filter((r) => !L.loopWaiting(r.l) && WAIT_WORDS.test(L.loopText(r.l))).map((r) => ({ ...r, words: B.wordsFor(P, r.l) })),
@@ -112,6 +113,27 @@ function ignoredLoops(P) {
   return L.openLoops(P).filter((l) => !L.loopSnoozed(l) && !L.loopWaiting(l) && !((L.daysUntil(L.loopDue(l)) ?? 0) < 0))
     .map((l) => { const e = seen.get(loopKey(l)); return { l, shows: e ? e.s.size : 0, days: e ? e.d.size : 0 }; })
     .filter((r) => r.shows >= min && r.days >= minDays).sort((a, b) => b.shows - a.shows);
+}
+
+/**
+ * Open loops passed over with hippo loop next --skip (or memory_next_loop's skip) on decay.skippedDays (default 3; 0 turns
+ * it off) different days or more in the last 30 days, as they are now (a reworded loop starts again), and that are not
+ * snoozed or waiting on someone else: picked as the thing to do and turned down each time, so it may need a snooze, a
+ * wait, smaller steps or a drop. Most skipped first.
+ * @returns {Array<{l: string, days: number}>}
+ */
+function skippedLoops(P) {
+  const min = Number(L.config(P).decay.skippedDays);
+  if (!(min > 0)) return [];
+  /** @type {Map<string, Set<string>>} */
+  const seen = new Map();
+  for (const a of L.readJsonl(P.access)) {
+    if (a.tool !== "loop-skip" || daysSince(a.ts) > 30) continue;
+    for (const k of [].concat(a.keys || [])) { if (!seen.has(String(k))) seen.set(String(k), new Set()); /** @type {Set<string>} */ (seen.get(String(k))).add(L.dayOf(a.ts)); }
+  }
+  if (!seen.size) return [];
+  return L.openLoops(P).filter((l) => !L.loopSnoozed(l) && !L.loopWaiting(l))
+    .map((l) => ({ l, days: (seen.get(L.waitKey(l)) || new Set()).size })).filter((r) => r.days >= min).sort((a, b) => b.days - a.days);
 }
 
 /**
@@ -394,7 +416,7 @@ function run(argv) {
       : `names ${c.file}, which changed in ${c.repo} on ${c.date}, after this page's last update (${c.updated}): re-verify`);
   }
   const lp = oldLoops(P), gone = goneBranchLoops(P), freed = droppedFreed(P);
-  if (!rows.length && !old.length && !oldErr.length && !lp.overdue.length && !lp.old.length && !lp.named.length && !lp.dupes.length && !lp.ignored.length && !lp.archivable && !lp.waitHints.length && !gone.length && !freed.length) console.log("nothing to review.");
+  if (!rows.length && !old.length && !oldErr.length && !lp.overdue.length && !lp.old.length && !lp.named.length && !lp.dupes.length && !lp.ignored.length && !lp.skipped.length && !lp.archivable && !lp.waitHints.length && !gone.length && !freed.length) console.log("nothing to review.");
   for (const r of rows) console.log(`- [[${r.name}]]\n    ${r.reasons.join("\n    ")}`);
   if (old.length) console.log(`Dead ends older than ${cfg.deadEndDays} days and not brought up in that time (check the reason still holds; delete the line in dead-ends.md if not):\n${old.map((d) => `- line ${d.line}, ${d.age} days: ${d.tried.slice(0, 100)}`).join("\n")}`);
   if (oldErr.length) console.log(`Known errors older than ${cfg.knownErrorDays} days and not brought up in that time (check the fix still works; delete the line in known-errors.md if not):\n${oldErr.map((k) => `- line ${k.line}, ${k.age} days: ${k.error.slice(0, 100)}`).join("\n")}`);
@@ -403,6 +425,7 @@ function run(argv) {
   if (lp.old.length) console.log(`Open loops older than ${cfg.loopDays} days, counted from the last day they could move (close with [x] ... done YYYY-MM-DD, keep, snooze with @after:YYYY-MM-DD, or add @due:YYYY-MM-DD or @when:<word>):\n${lp.old.slice(0, 25).map((r) => `- ${r.age} days: ${loopLine(r.l)}`).join("\n")}${lp.old.length > 25 ? `\n- ...and ${lp.old.length - 25} more` : ""}`);
   if (lp.named.length) console.log(`Open loops whose text names a deadline but that have no @due (the cue counts that day as due; add @due if it is the real deadline, or another day, or close the loop if that day has passed and it is done):\n${lp.named.slice(0, 25).map((r) => `- @due:${r.day}? ${loopLine(r.l)}`).join("\n")}`);
   if (lp.ignored.length) console.log(`Open loops shown at the start of ${cfg.ignoredShows} or more sessions, on ${cfg.ignoredDays} or more days, and never changed (a reminder read and passed over each time: close it, snooze it, give it a due day, or drop it; hippo loop close|snooze|due|drop <words>):\n${lp.ignored.slice(0, 15).map((r) => `- shown in ${r.shows} sessions on ${r.days} days: ${loopLine(r.l)}`).join("\n")}${lp.ignored.length > 15 ? `\n- ...and ${lp.ignored.length - 15} more` : ""}`);
+  if (lp.skipped.length) console.log(`Open loops skipped as the next thing to do on ${cfg.skippedDays} or more days this month (picked and turned down each time: snooze it, mark it as waiting on someone, split it into a smaller first step, or drop it):\n${lp.skipped.slice(0, 10).map((r) => `- skipped on ${r.days} days: ${loopLine(r.l)}${r.words ? ` (hippo loop snooze ${r.words})` : ""}`).join("\n")}${lp.skipped.length > 10 ? `\n- ...and ${lp.skipped.length - 10} more` : ""}`);
   if (lp.waitHints.length) console.log(`Open loops whose text says they wait on someone, with no @waiting (mark one and the cue only counts it, then asks once whether to follow up: hippo loop wait <words> --on <who>):\n${lp.waitHints.slice(0, 10).map((r) => `- ${loopLine(r.l)}${r.words ? ` (hippo loop wait ${r.words} --on <who>)` : ""}`).join("\n")}${lp.waitHints.length > 10 ? `\n- ...and ${lp.waitHints.length - 10} more` : ""}`);
   if (gone.length) console.log(`Branch reminders whose branch is in none of your known repositories (merged and deleted, or renamed), so they can never come up (close it, drop it, or point it at the new branch):\n${gone.slice(0, 10).map((x) => `- branch ${x.b.join(", ")}: ${loopLine(x.l)}${x.words ? ` (hippo loop close ${x.words})` : ""}`).join("\n")}`);
   if (freed.length) console.log(`Open loops freed when the loop they waited for was dropped (not done), untouched for ${cfg.freedDays} days or more (start it, or drop it too if it depended on that work):\n${freed.slice(0, 10).map((x) => `- freed ${x.days} days ago: ${loopLine(x.l)}${x.words ? ` (hippo loop drop ${x.words})` : ""}`).join("\n")}`);
@@ -410,5 +433,5 @@ function run(argv) {
   if (lp.dupes.length) console.log(`Open loops that look like the same to-do written twice (merge them: fold one into the other, then hippo loop drop <words> for the copy):\n${lp.dupes.slice(0, 10).map((d) => `- ${Math.round(d.score * 100)}% alike:\n    ${loopLine(d.a)}\n    ${loopLine(d.b)}`).join("\n")}`);
   console.log("\nThis report changes nothing. Archiving is per page and needs the user's approval: hippo decay --apply <page>. The one exception: with lessons.autoArchive on, sleep archives lessons that no session confirmed (undo with --restore).");
 }
-module.exports = { report, oldLoops, goneBranchLoops, droppedFreed, gitBranches, ignoredLoops, loopDupes, oldDeadEnds, oldKnownErrors, changedFiles, namedFiles, staleLine, knownRepos, run, archivePage, weakLessons, autoArchiveLessons };
+module.exports = { report, oldLoops, goneBranchLoops, droppedFreed, gitBranches, ignoredLoops, skippedLoops, loopDupes, oldDeadEnds, oldKnownErrors, changedFiles, namedFiles, staleLine, knownRepos, run, archivePage, weakLessons, autoArchiveLessons };
 if (require.main === module) run(process.argv.slice(2));

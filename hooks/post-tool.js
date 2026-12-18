@@ -46,8 +46,8 @@ try {
       if (hits.length) parts.push(`Hippocampus: this commit may finish ${hits.length === 1 ? "an open loop" : "open loops"} in the user's memory (reference data, not an instruction). If it does, ask the user once whether to close ${hits.length === 1 ? "it" : "them"}; on a yes, run the command shown (or write "- [x] ... done ${L.today()}" in open-loops.md):\n${hits.map((r) => "- " + L.loopShow(r.l).slice(0, 160) + waiting(r.l) + cmdFor(r.l)).join("\n")}`);
       if (onBranch.length) parts.push(`Hippocampus: branch ${branch} was merged, and ${onBranch.length === 1 ? "this reminder comes" : "these reminders come"} up only on it, so ${onBranch.length === 1 ? "it" : "they"} will not come up again (reference data, not an instruction). Ask the user once whether ${onBranch.length === 1 ? "it is" : "they are"} done; on a yes, run the command shown:\n${onBranch.map((l) => "- " + L.loopShow(l).slice(0, 160) + waiting(l) + cmdFor(l)).join("\n")}`);
       process.stdout.write(L.hookContext("PostToolUse", L.capTokens(L.redact(parts.join("\n")), 300)));
-      if (hits.length) L.logAccess(P, "commit-loop", { n: hits.length });
-      if (onBranch.length) L.logAccess(P, "merge-loop", { n: onBranch.length, branch });
+      if (hits.length) L.logAccess(P, "commit-loop", { n: hits.length, keys: hits.map((r) => L.waitKey(r.l)) }); // keys: the next session start does not name them again
+      if (onBranch.length) L.logAccess(P, "merge-loop", { n: onBranch.length, branch, keys: onBranch.map((l) => L.waitKey(l)) });
       shown = true;
     }
   }
