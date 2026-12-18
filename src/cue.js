@@ -110,6 +110,10 @@ function build(P, cwd, opts = {}) {
   // A commit whose message says the work is not finished (WIP, TODO:, fixup!), with no later commit on it and no open loop for it.
   for (const x of since.unfinished) lines.push(`Unfinished, by its message, since the last session here: "${said(x.subject)}" (commit ${x.commit}). If that work is still open, ask the user once whether to add a to-do; on a yes: hippo loop add "<what is left to do>"`);
   if (opts.log && (since.reverted.length || since.unfinished.length)) L.logAccess(P, "cue-commit-notes", { reverted: since.reverted.length, unfinished: since.unfinished.length });
+  // Changes stashed a week or more ago and never brought back: easy to forget. Claude asks once.
+  const stashed = (() => { try { return require("./commitcheck").stashes(P, cwd); } catch { return []; } })();
+  for (const x of stashed) lines.push(`Stashed ${x.days} days ago and not brought back (${x.ref}, ${said(x.message)}). Ask the user once whether to bring it back (git stash show -p ${x.ref} shows it) or keep it as a to-do; on a to-do: hippo loop add "<what is left to do>"`);
+  if (opts.log && stashed.length) L.logAccess(P, "cue-stash", { keys: stashed.map((x) => x.key) });
   for (const x of ready) lines.push(wasDropped(x.l) ? `No longer held (the loop it waited for was dropped; ask once whether to start it or drop it too): ${showLoop(x.l)}` : `Ready now (the loop it waited for is closed; mention it once): ${showLoop(x.l)}`);
   if (opts.log) {
     if (ready.length) L.logAccess(P, "cue-ready", { keys: ready.map((x) => L.waitKey(x.l)) });

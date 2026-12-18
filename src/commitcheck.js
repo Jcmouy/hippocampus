@@ -14,6 +14,9 @@ const LANDED = /^\[[^\]\s]+(?: \([^)]*\))? [0-9a-f]{7,}\]|^Fast-forward\b|^Merge
 function workText(command, output) {
   const cmd = String(command || "");
   if (!IS_COMMIT.test(cmd) || !LANDED.test(String(output || "").slice(0, 4000))) return "";
+  // A commit whose message says the work is not finished (WIP, TODO:, fixup!) finishes no loop.
+  const subject = (cmd.match(/(?:^|\s)(?:-m|--message(?:=|\s))\s*(?:"((?:[^"\\]|\\.)*)"|'([^']*)'|(\S+))/) || []).slice(1).find(Boolean) || ((String(output || "").slice(0, 4000).match(/^\[[^\]]+\]\s+(.+)$/m) || [])[1] || "");
+  if (UNFINISHED.test(subject)) return "";
   const out = [];
   for (const m of cmd.matchAll(/(?:^|\s)(?:-m|--message(?:=|\s))\s*(?:"((?:[^"\\]|\\.)*)"|'([^']*)'|(\S+))/g)) out.push(m[1] || m[2] || m[3] || "");
   for (const m of cmd.matchAll(/\b(?:merge|pr\s+merge)\s+(?:-\S+\s+)*([\w./-]+)/gi)) if (!/^\d+$/.test(m[1])) out.push(m[1].replace(/[\/_.-]+/g, " "));
@@ -108,11 +111,11 @@ function headOf(dir) {
         const cf = path.join(gd, "commondir"), common = fs.existsSync(cf) ? path.resolve(gd, fs.readFileSync(cf, "utf8").trim()) : gd;
         const h = fs.readFileSync(path.join(gd, "HEAD"), "utf8").trim();
         const ref = (h.match(/^ref: (\S+)$/) || [])[1];
-        if (!ref) return { root: d, sha: /^[0-9a-f]{40,64}$/.test(h) ? h : "" };
-        for (const base of [gd, common]) { const f = path.join(base, ref); if (fs.existsSync(f)) return { root: d, sha: fs.readFileSync(f, "utf8").trim() }; }
+        if (!ref) return { root: d, sha: /^[0-9a-f]{40,64}$/.test(h) ? h : "", common };
+        for (const base of [gd, common]) { const f = path.join(base, ref); if (fs.existsSync(f)) return { root: d, sha: fs.readFileSync(f, "utf8").trim(), common }; }
         const packed = path.join(common, "packed-refs");
         const m = fs.existsSync(packed) ? fs.readFileSync(packed, "utf8").split(/\r?\n/).map((l) => l.match(/^([0-9a-f]{40,64}) (\S+)$/)).find((x) => x && x[2] === ref) : null;
-        return { root: d, sha: m ? m[1] : "" };
+        return { root: d, sha: m ? m[1] : "", common };
       }
       const up = path.dirname(d);
       if (up === d) break;
@@ -121,9 +124,10 @@ function headOf(dir) {
   } catch {}
   return { root: "", sha: "" };
 }
-/** A commit message that says the work is not finished: WIP anywhere, a message that starts with TODO, FIXME, temp or tmp
- *  ("TODO: wire the form", "[temp] stub"; not "Add the todo list"), or a fixup!/squash!/amend! commit. */
-const UNFINISHED = /^(?:fixup!|squash!|amend!)|^[[(]?(?:todo|fixme|temp|tmp)[\])]?(?:[:\s-]|$)|\b(?:wip|work in progress|half done|not done yet)\b/i;
+/** A commit message that says the work is not finished: one that starts with WIP, TODO, FIXME, temp or tmp, after a
+ *  "feat(cart):" prefix too ("WIP: checkout", "TODO: wire the form", "[temp] stub"; not "Add the todo list" or "Remove
+ *  the WIP banner"), "[WIP]" or "(WIP)" anywhere, "work in progress", or a fixup!/squash!/amend! commit. */
+const UNFINISHED = /^(?:fixup!|squash!|amend!)|^(?:\w+(?:\([^)]*\))?!?:\s*)?[[(]?(?:wip|todo|fixme|temp|tmp)[\])]?(?:[:\s-]|$)|[[(]wip[\])]|\b(?:work in progress|half done|not done yet)\b/i;
 /** Its words without the WIP markers, for comparing it with later commits and open loops. */
 const workWords = (/** @type {string} */ s) => L.tokenize(String(s).replace(/^(?:fixup!|squash!|amend!)\s*/i, "").replace(/^[[(]?(?:todo|fixme|temp|tmp)[\])]?(?=[:\s-]|$)/i, " ").replace(/\b(?:wip|work in progress|half done|not done yet)\b/gi, " "));
 /**
@@ -182,7 +186,10 @@ function review(P, cwd, { save = false } = {}) {
   commits.forEach(([h = "", s = ""], i) => {
     const later = commits.slice(0, i).map((x) => String(x[1] || ""));
     const rv = s.match(/^Revert "(.+)"$/);
-    if (rv && L.config(P).deadEnds.enabled && !/^Revert "/.test(rv[1]) && !later.some((x) => x === `Reapply "${rv[1]}"` || x === rv[1]) && !D.match(P, rv[1]).length) reverted.push({ commit: h, subject: rv[1].slice(0, 100) });
+    // A reverted merge ('Revert "Merge pull request #4 from someone/seat-lock"'): the branch's words, not the merge line.
+    const mb = rv && (rv[1].match(/^Merge pull request (#\d+) from [^/\s]+\/(\S+)/) || rv[1].match(/^Merge (?:remote-tracking )?branch '([^']+)'()/));
+    const tried = !rv ? "" : !mb ? rv[1] : `the ${(mb[2] || mb[1].replace(/^(?:origin|upstream)\//, "")).replace(/[\/_.-]+/g, " ").trim()} branch${mb[2] ? ` (pull request ${mb[1]})` : ""}`;
+    if (rv && L.config(P).deadEnds.enabled && !/^Revert "/.test(rv[1]) && !later.some((x) => x === `Reapply "${rv[1]}"` || x === rv[1]) && !D.match(P, tried).length) reverted.push({ commit: h, subject: tried.slice(0, 100) });
     else if (!rv && !/^Merge /.test(s) && UNFINISHED.test(s)) {
       const w = new Set(workWords(s));
       const done = later.some((x) => workWords(x).filter((t) => w.has(t)).length >= Math.min(2, w.size)); // a later commit on the same work
@@ -191,6 +198,7 @@ function review(P, cwd, { save = false } = {}) {
   });
   for (const rec of L.openLoops(P).length ? commits : []) {
     const [h = "", s = "", b = ""] = rec;
+    if (UNFINISHED.test(s)) continue; // its message says the work is not finished: it finishes no loop
     const branch = ((s.match(/^Merge pull request #\d+ from [^/\s]+\/(\S+)/) || s.match(/^Merge (?:remote-tracking )?branch '([^']+)'/) || [])[1] || "").replace(/^(?:origin|upstream)\//, "");
     const text = [s, b.slice(0, 500), branch.replace(/[\/_.-]+/g, " ")].join(" ");
     const found = [...match(P, text, cfg, cwd).map((x) => x.l), ...branchLoops(P, branch)];
@@ -198,4 +206,31 @@ function review(P, cwd, { save = false } = {}) {
   }
   return { loops: [...out.values()].slice(0, Math.max(1, Number(cfg.maxHints) || 2)), reverted: reverted.slice(0, 2), unfinished: unfinished.slice(0, 2) };
 }
-module.exports = { workText, match, head, mergedBranch, branchLoops, headOf, sinceLast, review, UNFINISHED, IS_COMMIT };
+/**
+ * Changes stashed in the repository at cwd (git stash) at least cue.stashDays days ago and still in the stash list, not
+ * yet named at a session start: read from the stash's reflog in .git, so no git command runs. Each one is named once.
+ * Only the stash's message, index and day are read, never who made it. At most two, oldest first.
+ * @returns {Array<{key: string, ref: string, days: number, message: string}>}
+ */
+function stashes(P, cwd) {
+  const fs = require("fs"), path = require("path");
+  const days = Number(L.config(P).cue.stashDays);
+  if (!(days > 0) || !cwd) return [];
+  const { root, common } = headOf(cwd);
+  if (!root || !common) return [];
+  let raw = "";
+  try { raw = fs.readFileSync(path.join(common, "logs", "refs", "stash"), "utf8"); } catch { return []; }
+  const lines = raw.split(/\r?\n/).filter(Boolean);
+  const told = new Set();
+  for (const a of L.readJsonl(P.access)) if (a.tool === "cue-stash") for (const k of [].concat(a.keys || [])) told.add(String(k));
+  const out = [];
+  lines.forEach((line, i) => {
+    const m = line.match(/^[0-9a-f]{40,64} ([0-9a-f]{40,64}) .*? (\d{9,}) [+-]\d{4}\t(.*)$/);
+    if (!m) return;
+    const age = Math.floor((Date.now() - Number(m[2]) * 1000) / 864e5);
+    if (age < days || told.has(m[1].slice(0, 12))) return;
+    out.push({ key: m[1].slice(0, 12), ref: `stash@{${lines.length - 1 - i}}`, days: age, message: m[3].replace(/^(?:WIP on|On) ([^:]+): (?:[0-9a-f]{7,64} )?/, (_, b) => (b === "(no branch)" ? "" : `on ${b}: `)).slice(0, 120) });
+  });
+  return out.slice(0, 2);
+}
+module.exports = { workText, match, head, mergedBranch, branchLoops, headOf, sinceLast, review, stashes, UNFINISHED, IS_COMMIT };

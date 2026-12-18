@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.28
+From a review of 0.10.27.
+- **Forgotten stashes.** Changes put aside with `git stash` a week or more ago (`cue.stashDays`) and never brought back are named once at the next session start, with their `stash@{n}` and message, so Claude can ask whether to bring them back or keep them as a to-do. It reads the stash's log in `.git` (no git command runs) and never shows who made the stash.
+- **Fix:** a commit marked unfinished (`WIP: checkout form validation`) was named as one that may finish the matching open loop, at the session start and right after a commit Claude ran. It no longer counts as finishing anything.
+- **Fix:** a reverted merge offered `Merge pull request #4 from someone/feature-seat-lock` as the dead end. It now offers the branch's words: `the feature seat lock branch (pull request #4)`.
+- **Fix:** `WIP` anywhere in a message counted as unfinished, so "Remove the WIP banner" was flagged. Now only a message that starts with it (after a `feat(cart):` prefix too) or has `[WIP]` or `(WIP)` counts.
+
 ## 0.10.27
 From a review of 0.10.26.
 - **Reverted commits.** When a commit was reverted since the last session in a repository (`Revert "..."`), the session-start note names it once, so Claude can ask whether to keep that approach as a dead end, with the `hippo deadends add` command ready. A revert that was reapplied later, or of something already in `dead-ends.md`, is left out, and `deadEnds.enabled: false` turns it off.

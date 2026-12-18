@@ -11,6 +11,7 @@ Read this when the user asks about to-dos or reminders (`/brain loops`, "what's 
 - When a commit note says a loop may be done, ask once before closing it, and on a yes run the command the note shows; when it names loops waiting on that one, say they can move once it is closed.
 - When the session-start note names a commit left unfinished by its message, ask once whether that work is still open; on a yes, add a loop that says what is left to do, in the user's words.
 - When it names a reverted commit, ask once whether that approach did not hold; on a yes, run the `hippo deadends add` command it shows, with the reason the user gives.
+- When it names a stash left for a week or more, ask once whether to bring it back (the user runs `git stash pop` or `apply`) or keep it as a to-do; never apply or drop a stash yourself.
 - When a merge note names reminders that came up only on the merged branch, ask once whether they are done.
 - "What should I do next?" or "what's next" = run `hippo loop next` (one loop and why: due first, then one whose trigger matches here, then one just freed, then this project's, then the one free the longest) and offer its close or snooze words.
 - "I have ten minutes" or "something quick" = `hippo loop next --quick`, which picks among loops marked small; "that one is quick" = `hippo loop small <words>`; "not that one" or "something else" = `hippo loop next --skip <words from the one shown>` (add `--skip` again for each one passed over).
