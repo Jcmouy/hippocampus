@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.10.14
+From a review of 0.10.13.
+- **Back from snooze.** When a loop's `@after:` day came, an old loop stayed among the older ones, so it rarely showed. It now goes to the top of the cue for `cue.dueDays`, marked "back from snooze".
+- **The folder name is a whole word.** In a folder named `app`, a loop with "Approve" in it went up the list. The name now matches whole words only.
+- **A repeat's copy drops the snooze.** The next copy of a snoozed repeat kept the old `@after:`, so it could stay hidden past its due day. It no longer does, and `hippo lint` warns about a snooze that ends after the due day.
+- **A day in the text counts as due.** The cue asked every session whether to add the same named day as `@due:`. A day the text names now counts as the loop's due day, shown as `[due in 5 days, the day its text names]`, with no question; `hippo decay` still lists them for the review.
+- **Merges in any language.** The commit note missed merges when git printed in Spanish or another language; git's list of changed files now counts too.
+- **`hippo loop`.** Close, drop, snooze or date one open loop by a few of its words; it refuses when several match. Other assistants get `memory_update_loop`, only with `"mcp": { "editLoops": true }`.
+- **To-dos written twice.** `hippo decay` lists open loops in the same project that look like the same to-do (`decay.loopDupes`, 40% of their words alike), and the review proposes merging them.
+
 ## 0.10.13
 From a review of 0.10.12, on a real vault where 44 of 52 open loops were over a week old and none had a due day.
 - **A repeat adds one copy, ever.** Editing the text of a repeating loop's new copy made the next session start add another, every session. The closed line's `@every` now becomes `@repeated` once its copy is added (a 0.10.12 vault gets the mark too).

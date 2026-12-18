@@ -18,7 +18,7 @@ function nextLine(l, today = L.today()) {
   if (!every || !/^- \[x\] /i.test(l) || dropped(l)) return "";
   const done = L.validDay((String(l).match(/\sdone (\d{4}-\d{2}-\d{2})\b/i) || [])[1] || "") || today;
   const due = L.addEvery(done, every);
-  const rest = body(l).replace(/^\d{4}-\d{2}-\d{2} /, "").replace(/\s*@due:\S+/g, "").trim();
+  const rest = body(l).replace(/^\d{4}-\d{2}-\d{2} /, "").replace(/\s*@(?:due|after):\S+/g, "").trim(); // a snooze was for the closed one
   return due && rest ? `- [ ] ${today} ${rest} @due:${due}` : "";
 }
 

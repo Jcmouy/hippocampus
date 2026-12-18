@@ -51,7 +51,7 @@ const DEFAULTS = {
   guard: { enabled: true, minScore: 2.5, minTerms: 2, maxLessons: 1, maxTokens: 120, planCheck: true, planMaxTokens: 250 },
   knownErrors: { enabled: true, minCoverage: 0.8, maxTokens: 150 },
   deadEnds: { enabled: true, cue: 2, minWords: 3, minCoverage: 0.6, maxHints: 1 },
-  decay: { unusedDays: 90, draftDays: 30, verifiedDays: 180, deadEndDays: 180, knownErrorDays: 180, loopDays: 30, watchFiles: true },
+  decay: { unusedDays: 90, draftDays: 30, verifiedDays: 180, deadEndDays: 180, knownErrorDays: 180, loopDays: 30, loopDupes: 0.4, watchFiles: true },
   index: { maxTokens: 8000 },
   lessons: { review: 3, boost: 0.1, autoArchive: true, archiveDays: 120, maxArchivePerRun: 3, noticeDays: 7, triggerAfter: 2 },
   readGuard: { enabled: true, minBytes: 2000, maxBytes: 10000000 },
@@ -59,6 +59,7 @@ const DEFAULTS = {
   procedures: { skillAfter: 5, windowDays: 30 },
   size: { maxWikiToRaw: 1.0, minWikiTokens: 20000, maxPageTokens: 3000 },
   loops: { commitCheck: true, minCoverage: 0.6, minTerms: 2, maxHints: 2 },
+  mcp: { editLoops: false },
   review: { nudgeDays: 7, autoAccept: false, autoMinReviews: 20, autoMinRate: 0.8, autoMaxPerRun: 3, learnFromReviews: true, minKindDecisions: 20, minKindRate: 0.3, expireDays: 30 },
 };
 /**
@@ -454,18 +455,23 @@ function loopNamedDay(l) {
   const days = [...loopText(l).replace(/^\d{4}-\d{2}-\d{2} /, "").matchAll(/(?<![\d-])(\d{4}-\d{2}-\d{2})(?![\d-])/g)].map((m) => validDay(m[1])).filter((d) => d && (daysUntil(d) ?? -1) >= 0);
   return days.sort()[0] || "";
 }
+/** The day the cue counts a loop as due on: its @due, or else the day its text names (loopNamedDay). */
+const loopDueDay = (l) => loopDue(l) || loopNamedDay(l);
+/** True when a loop's snooze ended in the last `days` days (its @after day has come): it comes back up like a due loop. */
+const loopBack = (l, days = 7) => { const n = daysUntil(loopAfter(l)); return n !== null && n <= 0 && n >= -days; };
 /** The day a loop was written down (its leading date), or "". */
 const loopDate = (l) => validDay((String(l).match(/^(\d{4}-\d{2}-\d{2})/) || [])[1] || "");
 /** Whole days from today to a day (negative when it has passed), or null. */
 const daysUntil = (d) => (validDay(d) ? Math.round((Date.parse(d + "T00:00:00Z") - Date.parse(today() + "T00:00:00Z")) / 864e5) : null);
 /** "overdue by 3 days", "due today", "due tomorrow", "due in 5 days" or "", for a loop with @due. */
 function dueLabel(l) {
-  const n = daysUntil(loopDue(l));
+  const own = loopDue(l), n = daysUntil(own || loopNamedDay(l));
   if (n === null) return "";
-  return n < 0 ? `overdue by ${-n} day${n === -1 ? "" : "s"}` : n === 0 ? "due today" : n === 1 ? "due tomorrow" : `due in ${n} days`;
+  const s = n < 0 ? `overdue by ${-n} day${n === -1 ? "" : "s"}` : n === 0 ? "due today" : n === 1 ? "due tomorrow" : `due in ${n} days`;
+  return own ? s : `${s}, the day its text names`;
 }
 /** A loop as the cue and other assistants show it: its text, with "[due in 5 days]" in front when it has a due day. */
-const loopShow = (l) => { const d = [dueLabel(l), loopEvery(l) ? `repeats every ${loopEvery(l)}` : "", loopSnoozed(l) ? `snoozed until ${loopAfter(l)}` : ""].filter(Boolean).join(", "); return (d ? `[${d}] ` : "") + loopText(l); };
+const loopShow = (l) => { const d = [dueLabel(l), loopEvery(l) ? `repeats every ${loopEvery(l)}` : "", loopSnoozed(l) ? `snoozed until ${loopAfter(l)}` : loopBack(l) ? `back from snooze since ${loopAfter(l)}` : ""].filter(Boolean).join(", "); return (d ? `[${d}] ` : "") + loopText(l); };
 const normMatch = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036F]/g, "").replace(/\\/g, "/");
 /** A trigger with a slash or a dot matches as text (a path, a file name); a word matches a whole word or phrase. */
 /** The tools that run a shell command: Bash everywhere, and the PowerShell tool that Claude Code uses on Windows. */
@@ -550,5 +556,5 @@ module.exports = {
   tokenize, STOPWORDS, stripPrivate, stripBom, readStrength, writeStrength, reinforce, lessonEvent, lessonScore, markLesson,
   expandHome, vaultDir, paths, config, DEFAULTS, noteLanguage, redact, stripInvisible, suspicious, tokensEst, capTokens,
   SECRET_PATTERNS, INJECTION_RES, INVISIBLE_TEST, listTranscripts, readTranscript, outsideTool, parseFrontmatter, fmOf, walk,
-  readJsonl, appendJsonl, logAccess, openLoops, inboxNotes, markInboxReviewed, newInboxNotes, wikiPages, loopTriggers, loopText, triggerMatches, isShellTool, SHELL_TOOLS, triggeredLoops, seenOnce, forgetSeen, hintLines, writeAtomic, loopDue, loopAfter, loopSnoozed, loopNamedDay, loopEvery, parseEvery, addEvery, loopDate, daysUntil, dueLabel, loopShow, validDay, lockSleep, unlockSleep, hookContext, words, jaccard, overlap, today, dayOf, dayTime, norm, eolOf, slug, flag, opt, positional,
+  readJsonl, appendJsonl, logAccess, openLoops, inboxNotes, markInboxReviewed, newInboxNotes, wikiPages, loopTriggers, loopText, triggerMatches, isShellTool, SHELL_TOOLS, triggeredLoops, seenOnce, forgetSeen, hintLines, writeAtomic, loopDue, loopAfter, loopSnoozed, loopNamedDay, loopDueDay, loopBack, loopEvery, parseEvery, addEvery, loopDate, daysUntil, dueLabel, loopShow, validDay, lockSleep, unlockSleep, hookContext, words, jaccard, overlap, today, dayOf, dayTime, norm, eolOf, slug, flag, opt, positional,
 };

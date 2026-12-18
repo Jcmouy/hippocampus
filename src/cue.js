@@ -22,10 +22,13 @@ function rankLoops(lines, ctx, { dueDays = 7 } = {}) {
   const tagOf = (l) => ((l.match(/^\d{4}-\d{2}-\d{2} \(([^)]*)\)/) || [])[1] || "").toLowerCase();
   const dateOf = (l) => (l.match(/^(\d{4}-\d{2}-\d{2})/) || [])[1] || "";
   const rows = lines.map((l, i) => {
-    const left = L.daysUntil(L.loopDue(l)), snoozed = L.loopSnoozed(l);
-    return { l, i, triggers: L.loopTriggers(l).length > 0, hit: !snoozed && here(l), due: !snoozed && left !== null && left <= dueDays, left, snoozed };
+    // Due: its @due (or the day its text names) is within dueDays, or its snooze ended within dueDays.
+    const snoozed = L.loopSnoozed(l), back = !snoozed && L.loopBack(l, dueDays);
+    const left = back && L.loopDueDay(l) === "" ? 0 : L.daysUntil(L.loopDueDay(l));
+    return { l, i, triggers: L.loopTriggers(l).length > 0, hit: !snoozed && here(l), due: !snoozed && (back || (left !== null && left <= dueDays)), left, snoozed, back };
   });
-  const rel = (x) => (x.snoozed ? 3 : x.due ? -1 : x.hit ? 0 : (proj && require("./deadends").tagFits(tagOf(x.l), proj)) || (base && x.l.toLowerCase().includes(base)) ? 1 : 2);
+  // The folder's name counts as a whole word in the loop ("app" finds "the app", not "Approve").
+  const rel = (x) => (x.snoozed ? 3 : x.due ? -1 : x.hit ? 0 : (proj && require("./deadends").tagFits(tagOf(x.l), proj)) || (base && L.triggerMatches(base, x.l)) ? 1 : 2);
   return rows.sort((a, b) => rel(a) - rel(b) || (a.due ? a.left - b.left : 0) || dateOf(b.l).localeCompare(dateOf(a.l)) || b.i - a.i);
 }
 
@@ -46,7 +49,7 @@ function build(P, cwd) {
   const oldOne = (/** @type {number} */ n) => {
     const days = cfg.cue.oldLoopDays;
     if (!(days > 0)) return null;
-    const hidden = loops.slice(n).map((x) => ({ ...x, age: -(L.daysUntil(L.loopDate(x.l)) ?? 0) })).filter((x) => L.loopDate(x.l) && !L.loopDue(x.l) && x.age > days); // one with a due day comes up when it is due
+    const hidden = loops.slice(n).map((x) => ({ ...x, age: -(L.daysUntil(L.loopDate(x.l)) ?? 0) })).filter((x) => L.loopDate(x.l) && !L.loopDueDay(x.l) && x.age > days); // one with a due day (or a day its text names) comes up when it is due
     const D = require("./deadends"), proj = D.projectOf(cwd);
     const mine = proj ? hidden.filter((x) => D.tagFits(((x.l.match(/^\d{4}-\d{2}-\d{2} \(([^)]*)\)/) || [])[1] || "").toLowerCase(), proj)) : [];
     const pool = (mine.length ? mine : hidden).sort((a, b) => b.age - a.age || a.i - b.i);
@@ -57,14 +60,9 @@ function build(P, cwd) {
     if (!loops.length) return [];
     const old = oldOne(n);
     const more = loops.length - n - (old ? 1 : 0);
-    // A loop whose text names a day ahead but has no @due: the soonest such day is offered as its due day, once.
-    // This project's loops first.
-    const D = require("./deadends"), proj = D.projectOf(cwd), ours = (/** @type {string} */ l) => (proj && D.tagFits(((l.match(/^\d{4}-\d{2}-\d{2} \(([^)]*)\)/) || [])[1] || "").toLowerCase(), proj) ? 0 : 1);
-    const named = ranked.filter((x) => !x.snoozed && L.loopNamedDay(x.l)).map((x) => ({ ...x, day: L.loopNamedDay(x.l) })).sort((a, b) => ours(a.l) - ours(b.l) || a.day.localeCompare(b.day))[0];
     return [`Open loops (${loops.length}${snoozed ? `, ${snoozed} snoozed` : ""}):`,
       ...loops.slice(0, n).map((x) => `  - ${showLoop(x.l)}`),
       ...(old ? [`  - still open after ${old.age} days (ask once: close, keep, snooze with @after:YYYY-MM-DD, or add @due/@when?): ${showLoop(old.l)}`] : []),
-      ...(named && named.l !== (old && old.l) ? [`  - names ${named.day} but has no due day (ask once whether to add @due:${named.day}): ${showLoop(named.l)}`] : []),
       ...(more > 0 ? [`  - ...and ${more} more in open-loops.md`] : [])];
   };
   if (waiting) lines.push(`Reminders waiting for their trigger: ${waiting} (shown when the prompt, a command or a file mentions it)`);

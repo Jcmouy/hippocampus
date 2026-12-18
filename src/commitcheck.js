@@ -6,8 +6,9 @@ const L = require("./lib");
 
 const IS_COMMIT = /\bgit(?:\s+-\S+(?:\s+\S+)?)*\s+(commit|merge)(?![\w-])|\bgh\s+pr\s+merge\b/i;
 // What git or gh prints when the work really landed: a commit's "[main 1a2b3c4] message", a merge's
-// "Fast-forward" or "Merge made by", gh's "Merged pull request" (also "Squashed and merged", "Rebased and merged").
-const LANDED = /^\[[^\]\s]+(?: \([^)]*\))? [0-9a-f]{7,}\]|^Fast-forward\b|^Merge made by\b|merged pull request #\d+/im;
+// "Fast-forward" or "Merge made by" (or, in any language git prints in, its list of changed files: " page.md | 2 +"),
+// gh's "Merged pull request" (also "Squashed and merged", "Rebased and merged").
+const LANDED = /^\[[^\]\s]+(?: \([^)]*\))? [0-9a-f]{7,}\]|^Fast-forward\b|^Merge made by\b|^Avance r\u00e1pido\b|^Merge hecho por\b|^ \S.* \| +(?:\d+ ?[+-]*|Bin\b.*)$|merged pull request #\d+/im;
 /** The words that describe the work: -m messages, branch names after merge, and git's or gh's own summary lines.
  *  "" unless the output shows the commit or merge landed ("nothing to commit" or a conflict says nothing). */
 function workText(command, output) {
