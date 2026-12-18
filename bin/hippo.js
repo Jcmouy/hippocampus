@@ -14,7 +14,8 @@ const COMMANDS = {
   sleep: "consolidate sessions: --session <id> | --catchup [--dry-run]",
   candidates: "review queue: list [--expired] | tidy | show <id> | accept <id>... | reject <id>... | done | expire | undo <id> | auto [--dry-run] | stats",
   conflicts: "find pages that give different values for the same fact (model-free)",
-  decay: "report pages to re-verify or archive; --apply / --restore <page>",
+  decay: "report pages to re-verify or archive (and old or overdue open loops); --apply / --restore <page>",
+  split: "split a long page into a short hub and parts: split [<page> [--keep \"A,B\"] [--own \"C\"] [--apply]]",
   metrics: "health of the memory system",
   bench: "token meter over the golden questions (free); --live asks the small model",
   errors: "known errors and their fixes: list | add <error> --fix <fix> | match <text> | check",
@@ -37,8 +38,10 @@ if (!cmd || cmd === "help" || cmd === "--help" || !Object.prototype.hasOwnProper
 // An option that takes a value but got none (at the end, or followed by another --option) stops with one line instead
 // of being ignored: "hippo decay --apply" with no page would otherwise only print the report.
 const VALUED = ["--apply", "--restore", "--project", "--repo", "--out", "--tag", "--status", "--max", "--days", "--fix", "--why",
-  "--note", "--page", "--trigger", "--session", "--transcript", "--cwd", "--keep-transcripts", "--extra-pattern"];
-const missing = rest.find((a, i) => VALUED.includes(a) && (rest[i + 1] === undefined || /^--[a-z][\w-]*$/i.test(rest[i + 1])));
+  "--note", "--page", "--trigger", "--session", "--transcript", "--cwd", "--keep-transcripts", "--extra-pattern", "--keep", "--own"];
+// In split, --apply is a plain switch (the page is the first argument).
+const valued = cmd === "split" ? VALUED.filter((a) => a !== "--apply") : VALUED;
+const missing = rest.find((a, i) => valued.includes(a) && (rest[i + 1] === undefined || /^--[a-z][\w-]*$/i.test(rest[i + 1])));
 if (missing) { console.error(`hippo ${cmd}: ${missing} needs a value (see hippo help)`); process.exit(2); }
 // Commands that read or write a vault stop with one clear line when there is none, instead of printing empty results
 // (or creating stray files). Hooks call src/ directly and stay silent.

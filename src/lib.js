@@ -45,13 +45,13 @@ function paths(vault = vaultDir()) {
 }
 
 const DEFAULTS = {
-  cue: { maxTokens: 400, loops: 5 },
+  cue: { maxTokens: 400, loops: 5, dueDays: 7, oldLoopDays: 7 },
   sleep: { enabled: true, model: "haiku", language: "auto", runBudgetUsd: 0.15, maxUsdPerDay: 0.5, maxRunsPerDay: 12, minUserTurns: 3, inputChars: 48000, turnChars: 1800, quietMinutes: 20, reviewPages: 3, reviewChars: 1200 },
   promptHint: { enabled: false, maxTokens: 120, minScore: 1.5, minTerms: 2, maxPages: 2, episodes: true, episodeMinScore: 2, maxEpisodes: 1 },
-  guard: { enabled: true, minScore: 2.5, minTerms: 2, maxLessons: 1, maxTokens: 120 },
+  guard: { enabled: true, minScore: 2.5, minTerms: 2, maxLessons: 1, maxTokens: 120, planCheck: true, planMaxTokens: 250 },
   knownErrors: { enabled: true, minCoverage: 0.8, maxTokens: 150 },
   deadEnds: { enabled: true, cue: 2, minWords: 3, minCoverage: 0.6, maxHints: 1 },
-  decay: { unusedDays: 90, draftDays: 30, verifiedDays: 180, deadEndDays: 180, knownErrorDays: 180, watchFiles: true },
+  decay: { unusedDays: 90, draftDays: 30, verifiedDays: 180, deadEndDays: 180, knownErrorDays: 180, loopDays: 30, watchFiles: true },
   index: { maxTokens: 8000 },
   lessons: { review: 3, boost: 0.1, autoArchive: true, archiveDays: 120, maxArchivePerRun: 3, noticeDays: 7, triggerAfter: 2 },
   readGuard: { enabled: true, minBytes: 2000, maxBytes: 10000000 },
@@ -401,7 +401,25 @@ function positional(argv, valued = []) {
 // ---- open loops with a trigger: "- [ ] 2026-01-05 (shop) renew the cert @when:nginx" ----
 const TRIGGER_RE = /@when:(?:"([^"]+)"|(\S+))/g;
 const loopTriggers = (l) => [...String(l).matchAll(TRIGGER_RE)].map((m) => (m[1] || m[2]).toLowerCase().trim()).filter(Boolean);
-const loopText = (l) => String(l).replace(TRIGGER_RE, "").replace(/\s{2,}/g, " ").trim();
+// A due date on an open loop: "@due:YYYY-MM-DD". The cue shows loops due soon or overdue first, with the days left.
+const DUE_RE = /@due:(\S+)/g;
+const loopText = (l) => String(l).replace(TRIGGER_RE, "").replace(DUE_RE, "").replace(/\s{2,}/g, " ").trim();
+/** A real calendar day as "YYYY-MM-DD" (2026-02-30 is not one), or "". */
+const validDay = (d) => { const t = /^\d{4}-\d{2}-\d{2}$/.test(String(d)) ? Date.parse(d + "T00:00:00Z") : NaN; return !isNaN(t) && new Date(t).toISOString().slice(0, 10) === d ? d : ""; };
+/** The loop's due day ("" when it has none, or none that is a real date: hippo lint reports those). */
+const loopDue = (l) => { const m = String(l).match(/@due:(\S+)/); return m ? validDay(m[1]) : ""; };
+/** The day a loop was written down (its leading date), or "". */
+const loopDate = (l) => validDay((String(l).match(/^(\d{4}-\d{2}-\d{2})/) || [])[1] || "");
+/** Whole days from today to a day (negative when it has passed), or null. */
+const daysUntil = (d) => (validDay(d) ? Math.round((Date.parse(d + "T00:00:00Z") - Date.parse(today() + "T00:00:00Z")) / 864e5) : null);
+/** "overdue by 3 days", "due today", "due tomorrow", "due in 5 days" or "", for a loop with @due. */
+function dueLabel(l) {
+  const n = daysUntil(loopDue(l));
+  if (n === null) return "";
+  return n < 0 ? `overdue by ${-n} day${n === -1 ? "" : "s"}` : n === 0 ? "due today" : n === 1 ? "due tomorrow" : `due in ${n} days`;
+}
+/** A loop as the cue and other assistants show it: its text, with "[due in 5 days]" in front when it has a due day. */
+const loopShow = (l) => { const d = dueLabel(l); return (d ? `[${d}] ` : "") + loopText(l); };
 const normMatch = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036F]/g, "").replace(/\\/g, "/");
 /** A trigger with a slash or a dot matches as text (a path, a file name); a word matches a whole word or phrase. */
 /** The tools that run a shell command: Bash everywhere, and the PowerShell tool that Claude Code uses on Windows. */
@@ -418,7 +436,7 @@ function triggerMatches(trigger, haystack) {
 }
 /** Loops whose trigger appears in the text, as {line, text}. */
 function triggeredLoops(P, text) {
-  return openLoops(P).filter((l) => loopTriggers(l).some((t) => triggerMatches(t, text))).map((l) => ({ line: l, text: loopText(l) }));
+  return openLoops(P).filter((l) => loopTriggers(l).some((t) => triggerMatches(t, text))).map((l) => ({ line: l, text: loopShow(l) }));
 }
 /** The sleep lock, shared by sleep and bench --live so their writes to the day's spend never overlap. */
 function lockSleep(P) {
@@ -486,5 +504,5 @@ module.exports = {
   tokenize, STOPWORDS, stripPrivate, stripBom, readStrength, writeStrength, reinforce, lessonEvent, lessonScore, markLesson,
   expandHome, vaultDir, paths, config, DEFAULTS, noteLanguage, redact, stripInvisible, suspicious, tokensEst, capTokens,
   SECRET_PATTERNS, INJECTION_RES, INVISIBLE_TEST, listTranscripts, readTranscript, outsideTool, parseFrontmatter, fmOf, walk,
-  readJsonl, appendJsonl, logAccess, openLoops, inboxNotes, markInboxReviewed, newInboxNotes, wikiPages, loopTriggers, loopText, triggerMatches, isShellTool, SHELL_TOOLS, triggeredLoops, seenOnce, forgetSeen, hintLines, writeAtomic, lockSleep, unlockSleep, hookContext, words, jaccard, overlap, today, norm, eolOf, slug, flag, opt, positional,
+  readJsonl, appendJsonl, logAccess, openLoops, inboxNotes, markInboxReviewed, newInboxNotes, wikiPages, loopTriggers, loopText, triggerMatches, isShellTool, SHELL_TOOLS, triggeredLoops, seenOnce, forgetSeen, hintLines, writeAtomic, loopDue, loopDate, daysUntil, dueLabel, loopShow, validDay, lockSleep, unlockSleep, hookContext, words, jaccard, overlap, today, norm, eolOf, slug, flag, opt, positional,
 };

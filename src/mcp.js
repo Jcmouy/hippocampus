@@ -21,7 +21,7 @@ function tools() {
     { name: "memory_find", description: "Search the user's curated wiki (titles, aliases, tags, summaries, bodies). Returns page names and one-line summaries, then any matching dead ends, open loops, known errors and notes from the user's inbox.md (marked unreviewed or kept). Use before answering questions about the user's projects, decisions or past knowledge.", inputSchema: { type: "object", properties: { query: { type: "string" }, max: { type: "number" } }, required: ["query"] } },
     { name: "memory_read_page", description: "Read one wiki page by its name (as returned by memory_find).", inputSchema: { type: "object", properties: { name: { type: "string" } }, required: ["name"] } },
     { name: "memory_recall", description: "Search session summaries (episodes) for what was worked on or decided about a topic.", inputSchema: { type: "object", properties: { query: { type: "string" } }, required: ["query"] } },
-    { name: "memory_open_loops", description: "List the user's open to-dos and promised follow-ups, those for the context first, then newest first (15 at most unless limit says otherwise; 0 lists all). Some carry a trigger (a project, file or command): pass context (the project folder, file or command at hand) to see which of them apply now.", inputSchema: { type: "object", properties: { context: { type: "string" }, limit: { type: "number" } } } },
+    { name: "memory_open_loops", description: "List the user's open to-dos and promised follow-ups, those due soon (@due:YYYY-MM-DD, shown as [due in N days]) and those for the context first, then newest first (15 at most unless limit says otherwise; 0 lists all). Some carry a trigger (a project, file or command): pass context (the project folder, file or command at hand) to see which of them apply now.", inputSchema: { type: "object", properties: { context: { type: "string" }, limit: { type: "number" } } } },
     { name: "memory_dead_ends", description: "Approaches the user already tried and dropped, with the reason. Pass what you plan to try as text to see if it was a dead end, and the project folder as context to list that project's dead ends.", inputSchema: { type: "object", properties: { text: { type: "string" }, context: { type: "string" } } } },
     { name: "memory_known_errors", description: "Look up an error message among errors the user has already solved, and return the fix that worked. Pass the error text from a failing command.", inputSchema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } },
   ];
@@ -63,16 +63,16 @@ function call(P, name, a = {}) {
     const loops = L.openLoops(P);
     if (!loops.length) return "No open loops.";
     const ctx = String(a.context || "");
-    const show = (l) => L.stripInvisible(L.redact(L.loopText(l)));
-    // Same order as the session-start cue (trigger matches, then this project, then newest first), and capped, so a
+    const show = (l) => L.stripInvisible(L.redact(L.loopShow(l)));
+    // Same order as the session-start cue (due soon, then trigger matches, then this project, then newest first), and capped, so a
     // long list does not cost thousands of tokens; limit 0 lists them all.
     const lim = Number.isFinite(+a.limit) && +a.limit >= 0 ? Math.floor(+a.limit) : 15;
-    const ranked = require("./cue").rankLoops(loops, ctx);
-    const due = ctx ? ranked.filter((x) => x.hit) : [];
+    const ranked = require("./cue").rankLoops(loops, ctx, { dueDays: L.config(P).cue.dueDays });
+    const due = ranked.filter((x) => x.due || (ctx && x.hit));
     const rest = ranked.filter((x) => !due.includes(x)).slice(0, lim ? Math.max(0, lim - due.length) : undefined);
     const left = ranked.length - due.length - rest.length;
     return [
-      ...(due.length ? ["Apply now (their trigger matches the context):", ...due.map((x) => "- " + show(x.l)), ""] : []),
+      ...(due.length ? [due.some((x) => x.due) ? "Apply now (due soon, or their trigger matches the context):" : "Apply now (their trigger matches the context):", ...due.map((x) => "- " + show(x.l)), ""] : []),
       ...(due.length && rest.length ? ["Other open loops:"] : []),
       ...rest.map((x) => { const t = L.loopTriggers(x.l); return "- " + show(x.l) + (t.length ? ` (when: ${t.join(", ")})` : ""); }),
       ...(left > 0 ? [`...and ${left} more in open-loops.md (call again with limit 0 to list them all)`] : []),

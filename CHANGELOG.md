@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.11
+From a review of 0.10.10 on a real vault, where 47 of 52 open loops never showed at session start.
+- **Due dates on open loops.** Add `@due:YYYY-MM-DD` to a loop. From a week before (`cue.dueDays`), it goes to the top of the session-start cue as `[due in 5 days]` or `[overdue by 2 days]`, even while it waits for a `@when:` trigger. `memory_open_loops` and the trigger reminders show the same label, a loop update keeps the date, `hippo decay` lists overdue loops, and `hippo lint` reports a date that is not real.
+- **Old loops come back.** The cue lists the newest loops, so older ones could stay unseen for good. When it leaves loops out, it now adds one of them older than `cue.oldLoopDays` (7) as an extra line, this project's first, a different one each hour, and Claude asks once whether to close, keep or date it. `hippo decay` lists loops older than `decay.loopDays` (30), and the `/brain inbox` review proposes a verdict for them.
+- **Plan check.** When Claude leaves plan mode, the plan is matched against your dead ends, lessons, known errors and `@when:` reminders, with no model call. What fits comes back as a short note before any code is written. `guard.planCheck: false` turns it off.
+- **Long pages, handled.** New `hippo split`: with no page it lists pages over `size.maxPageTokens`; with a page it shows a plan (dated sections to `<page>-history`, `--own "Heading"` for a page of its own, `--keep "Heading"` to leave one), and `--apply` writes the parts, a short hub with a `## Parts` list, the index lines, a log entry and fixed `[[page#Heading]]` links. The session-start cue names a long page from the weekly lint report, and an edit to one gets a short note, so Claude offers the split once. The `/brain inbox` review proposes splits too.
+
 ## 0.10.10
 From a review of 0.10.9.
 - **An option with no value says so.** An option that takes a value but got none (`hippo decay --apply` with no page, `hippo recall x --project` with no name, `--out`, `--max`, `--fix` and the like) now stops with one line and exit code 2, instead of being ignored. Before, `hippo decay --apply` with no page only printed the report.

@@ -133,6 +133,11 @@ function lint(P) {
     L.stripBom(fs.readFileSync(f, "utf8")).split(/\r?\n/).forEach((l, i) => { if (starts.test(l) && !ok.test(l)) warn(f, `line ${i + 1} is not in the form "${form}", so it is ignored`); });
   }
 
+  // A due day that is not a real date is ignored by the cue, so the loop would never come up as due.
+  if (fs.existsSync(P.loops)) L.stripBom(fs.readFileSync(P.loops, "utf8")).split(/\r?\n/).forEach((l, i) => {
+    for (const m of l.matchAll(/@due:(\S*)/g)) if (!L.validDay(m[1])) warn(P.loops, `line ${i + 1}: "@due:${m[1]}" is not a date in the form @due:YYYY-MM-DD, so it is ignored`);
+  });
+
   // Size alarm: a wiki that outgrows its sources is drifting into copies and repetition.
   const size = sizes(P);
   if (cfg.size.maxPageTokens) for (const p of size.pages) if (p.tokens > cfg.size.maxPageTokens) warn(p.f, `page is ~${p.tokens} tokens (limit ${cfg.size.maxPageTokens}): split it or move detail back to raw/`);

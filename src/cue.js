@@ -6,19 +6,26 @@ const path = require("path");
 const L = require("./lib");
 
 /**
- * Open loops in the order to show them for a context (a project folder, file or command): those whose @when trigger
- * matches it, then those tagged with its project (or a tag its name starts with, as qu-hay for qu-hay-web), then the rest; newest first within each group, so a long list does
- * not show the same oldest loops every time. Used by the session-start cue and by other assistants (MCP).
+ * Open loops in the order to show them for a context (a project folder, file or command): those overdue or due within
+ * dueDays (@due:YYYY-MM-DD, soonest first, whatever their trigger), then those whose @when trigger matches it, then those
+ * tagged with its project (or a tag its name starts with, as qu-hay for qu-hay-web), then the rest; newest first within
+ * each group. Used by the session-start cue and by other assistants (MCP).
+ * @param {string[]} lines
+ * @param {string} [ctx]
+ * @param {{dueDays?: number}} [opts]
  */
-function rankLoops(lines, ctx) {
+function rankLoops(lines, ctx, { dueDays = 7 } = {}) {
   const base = path.basename(ctx || "").toLowerCase();
   const proj = require("./deadends").projectOf(ctx); // the repo, so repo/src still finds the loops tagged "(repo)"
   const here = (l) => L.loopTriggers(l).some((t) => L.triggerMatches(t, ctx || "") || (base && L.triggerMatches(t, base)) || (proj && L.triggerMatches(t, proj)));
   const tagOf = (l) => ((l.match(/^\d{4}-\d{2}-\d{2} \(([^)]*)\)/) || [])[1] || "").toLowerCase();
   const dateOf = (l) => (l.match(/^(\d{4}-\d{2}-\d{2})/) || [])[1] || "";
-  const rows = lines.map((l, i) => ({ l, i, triggers: L.loopTriggers(l).length > 0, hit: here(l) }));
-  const rel = (x) => (x.hit ? 0 : (proj && require("./deadends").tagFits(tagOf(x.l), proj)) || (base && x.l.toLowerCase().includes(base)) ? 1 : 2);
-  return rows.sort((a, b) => rel(a) - rel(b) || dateOf(b.l).localeCompare(dateOf(a.l)) || b.i - a.i);
+  const rows = lines.map((l, i) => {
+    const left = L.daysUntil(L.loopDue(l));
+    return { l, i, triggers: L.loopTriggers(l).length > 0, hit: here(l), due: left !== null && left <= dueDays, left };
+  });
+  const rel = (x) => (x.due ? -1 : x.hit ? 0 : (proj && require("./deadends").tagFits(tagOf(x.l), proj)) || (base && x.l.toLowerCase().includes(base)) ? 1 : 2);
+  return rows.sort((a, b) => rel(a) - rel(b) || (a.due ? a.left - b.left : 0) || dateOf(b.l).localeCompare(dateOf(a.l)) || b.i - a.i);
 }
 
 function build(P, cwd) {
@@ -27,13 +34,32 @@ function build(P, cwd) {
   const lines = [];
 
   // A loop with "@when:<word or path>" waits for its trigger: here, the project folder; later, a prompt, command or file.
-  const ranked = rankLoops(L.openLoops(P), cwd);
-  const waiting = ranked.filter((x) => x.triggers && !x.hit).length;
-  const loops = ranked.filter((x) => !x.triggers || x.hit);
+  // A loop due soon shows even while it waits for its trigger.
+  const ranked = rankLoops(L.openLoops(P), cwd, { dueDays: cfg.cue.dueDays });
+  const waiting = ranked.filter((x) => x.triggers && !x.hit && !x.due).length;
+  const loops = ranked.filter((x) => !x.triggers || x.hit || x.due);
+  const showLoop = (/** @type {string} */ l) => L.stripInvisible(L.redact(L.loopShow(l))).slice(0, 140);
+  // The newest loops fill the list, so an old one would never come back: one of the hidden loops older than
+  // cue.oldLoopDays is added, this project's first, taking turns by the hour so each comes up in time.
+  const oldOne = (/** @type {number} */ n) => {
+    const days = cfg.cue.oldLoopDays;
+    if (!(days > 0)) return null;
+    const hidden = loops.slice(n).map((x) => ({ ...x, age: -(L.daysUntil(L.loopDate(x.l)) ?? 0) })).filter((x) => L.loopDate(x.l) && !L.loopDue(x.l) && x.age > days); // one with a due day comes up when it is due
+    const D = require("./deadends"), proj = D.projectOf(cwd);
+    const mine = proj ? hidden.filter((x) => D.tagFits(((x.l.match(/^\d{4}-\d{2}-\d{2} \(([^)]*)\)/) || [])[1] || "").toLowerCase(), proj)) : [];
+    const pool = (mine.length ? mine : hidden).sort((a, b) => b.age - a.age || a.i - b.i);
+    return pool.length ? pool[Math.floor(Date.now() / 36e5) % pool.length] : null; // a new one each hour
+  };
   // The loops come first; they are listed as a block so a cue over its budget can show fewer of them (below).
-  const loopBlock = (/** @type {number} */ n) => !loops.length ? [] : [`Open loops (${loops.length}):`,
-    ...loops.slice(0, n).map((x) => `  - ${L.stripInvisible(L.redact(L.loopText(x.l))).slice(0, 140)}`),
-    ...(loops.length > n ? [`  - ...and ${loops.length - n} more in open-loops.md`] : [])];
+  const loopBlock = (/** @type {number} */ n) => {
+    if (!loops.length) return [];
+    const old = oldOne(n);
+    const more = loops.length - n - (old ? 1 : 0);
+    return [`Open loops (${loops.length}):`,
+      ...loops.slice(0, n).map((x) => `  - ${showLoop(x.l)}`),
+      ...(old ? [`  - still open after ${old.age} days (ask once: close, keep, or add @due/@when?): ${showLoop(old.l)}`] : []),
+      ...(more > 0 ? [`  - ...and ${more} more in open-loops.md`] : [])];
+  };
   if (waiting) lines.push(`Reminders waiting for their trigger: ${waiting} (shown when the prompt, a command or a file mentions it)`);
 
   // What was tried here and did not hold, newest first, so the session does not walk into it again.
@@ -87,6 +113,11 @@ function build(P, cwd) {
     const rep = fs.readFileSync(P.lintReport, "utf8");
     const m = rep.match(/(\d+) error\(s\), (\d+) warning\(s\)/);
     if (m && (+m[1] || +m[2])) lines.push(`Last wiki lint: ${m[1]} error(s), ${m[2]} warning(s) (run: hippo lint)`);
+    // A page that grew past size.maxPageTokens costs that much every time it is read: offer the split, once. The weekly
+    // lint report names the pages; each is measured again here, so one already split is not offered.
+    const named = [...rep.matchAll(/^WARN +(wiki\/[^:]+\.md): page is ~\d+ tokens/gm)].map((x) => path.join(P.vault, x[1]));
+    const long = named.length ? require("./split").longPages(P, named) : [];
+    if (long.length) lines.push(`Long page${long.length > 1 ? "s" : ""}: ${long.slice(0, 2).map((x) => `[[${x.name}]] ~${x.tokens} tokens`).join(", ")}${long.length > 2 ? ` (+${long.length - 2})` : ""}, over the ${long[0].limit}-token limit. Once this session, at a natural pause, offer to split it: hippo split ${long[0].name} shows a plan, and nothing changes until the user agrees`);
   }
 
   if (!lines.length && !loops.length) return "";

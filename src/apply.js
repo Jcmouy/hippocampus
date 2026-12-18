@@ -23,7 +23,7 @@ function checkLoop(P, body) {
 }
 /**
  * Applies a [loop-update]: "done: yes" closes the loop as "- [x] ... done YYYY-MM-DD"; "now: <text>" rewrites it,
- * keeping its date, its (project) and any @when trigger the new text leaves out. Returns the new line.
+ * keeping its date, its (project) and any @when trigger or @due day the new text leaves out. Returns the new line.
  */
 function applyLoop(P, body) {
   const why = checkLoop(P, body);
@@ -37,7 +37,8 @@ function applyLoop(P, body) {
   else {
     const head = (orig.match(/^(\d{4}-\d{2}-\d{2} )?(\([^)]*\) )?/) || [""])[0];
     let now = field(body, "now").replace(/^\d{4}-\d{2}-\d{2} /, "").replace(/^\([^)]*\) /, "");
-    const keep = (orig.match(/@when:(?:"[^"]+"|\S+)/g) || []).filter((t) => !now.includes(t));
+    // A due day is kept unless the new text sets its own.
+    const keep = (orig.match(/@(?:when|due):(?:"[^"]+"|\S+)/g) || []).filter((t) => !now.includes(t) && !(t.startsWith("@due:") && now.includes("@due:")));
     line = `- [ ] ${head}${now}${keep.length ? " " + keep.join(" ") : ""}`;
   }
   lines[i] = line;
