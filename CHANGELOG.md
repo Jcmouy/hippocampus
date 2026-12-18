@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.10.15
+From a review of 0.10.14.
+- **A named day stays once it passes.** A deadline a loop's text names went to the top of the cue and then vanished the day after it passed. It now shows as overdue for a week (`hippo decay` keeps listing it for 30 days). A day on the loop's own date ("tried the 2026-12-15 release") is what happened, not a deadline, and no longer counts as due.
+- **Tidy knows a loop was closed.** A loop update proposed by a session stayed in the review after you closed that loop by hand or with `hippo loop`. `candidates tidy` now puts it with what is already covered.
+- **`hippo loop` reads the text, not the date.** `hippo loop close 2026` matched every loop by its date. Only the loop's own words count now, and a message of only common words ("the") gets a clear answer.
+- **The command is ready.** The commit note and the cue's old-loop line now give the `hippo loop close` (or snooze, or due) command with the fewest words that pick out that loop.
+- **`hippo loop add`.** Adds a loop in the file's format, with today's date, the project and any tags, and refuses a near-copy of an open loop unless `--force`.
+- **To-do health.** `hippo metrics` shows open loops (old, due soon, snoozed) and how many were added, done and dropped in the last 30 days, with a note when the list grows faster than it is worked through.
+
 ## 0.10.14
 From a review of 0.10.13.
 - **Back from snooze.** When a loop's `@after:` day came, an old loop stayed among the older ones, so it rarely showed. It now goes to the top of the cue for `cue.dueDays`, marked "back from snooze".

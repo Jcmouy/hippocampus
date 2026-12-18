@@ -136,6 +136,7 @@ function tidy(P, { minCovered = 0.6, minSame = 0.5 } = {}) {
     if (fam === "loop" && x.kind === "open-loop") { const b = best(t, loops, (l) => l); if (b.s >= minCovered) why = `already an open loop: ${L.loopText(b.it).slice(0, 70)}`; }
     if (!why && x.kind === "dead-end-remove" && A.check(P, x)) why = "that dead end is already gone from dead-ends.md";
     if (!why && x.kind === "known-error-update" && A.check(P, x)) why = "that known error is already gone from known-errors.md";
+    if (!why && x.kind === "loop-update" && A.check(P, x)) why = "that loop is already closed or changed in open-loops.md";
     if (!why && x.kind === "dead-end") { const d = require("./deadends").nearest(P, A.field(x.body, "tried")); if (d.score >= minCovered) why = `already a dead end: ${d.item.tried.slice(0, 70)}`; }
     if (!why && (fam === "lesson" || fam === "page")) { const b = best(t, pages, (p) => p.text); if (b.s >= minCovered) why = `already covered by [[${b.it.name}]]`; }
     if (!why) { const b = best(t, rejected.filter((r) => family(r.kind) === fam), gist); if (b.s >= minCovered) why = `like ${b.it.id}, which was rejected before`; }

@@ -68,7 +68,7 @@ function oldLoops(P) {
   const rows = L.openLoops(P).filter((l) => !L.loopSnoozed(l)).map((l) => ({ l, age: L.loopDate(l) ? -(L.daysUntil(L.loopDate(l)) ?? 0) : null, left: L.daysUntil(L.loopDue(l)) }));
   return {
     dupes: loopDupes(P),
-    named: rows.filter((r) => L.loopNamedDay(r.l)).map((r) => ({ ...r, day: L.loopNamedDay(r.l) })).sort((a, b) => a.day.localeCompare(b.day)),
+    named: rows.filter((r) => L.loopNamedDay(r.l, 30)).map((r) => ({ ...r, day: L.loopNamedDay(r.l, 30) })).sort((a, b) => a.day.localeCompare(b.day)),
     overdue: rows.filter((r) => r.left !== null && r.left < 0).sort((a, b) => (a.left ?? 0) - (b.left ?? 0)),
     old: days > 0 ? rows.filter((r) => r.age !== null && r.age > days && r.left === null).sort((a, b) => (b.age ?? 0) - (a.age ?? 0)) : [],
   };
@@ -316,7 +316,7 @@ function run(argv) {
   const loopLine = (/** @type {string} */ l) => L.redact(L.stripInvisible(L.loopText(l))).slice(0, 110);
   if (lp.overdue.length) console.log(`Open loops past their due day (do it, close it with [x], or move @due):\n${lp.overdue.map((r) => `- ${L.dueLabel(r.l)}: ${loopLine(r.l)}`).join("\n")}`);
   if (lp.old.length) console.log(`Open loops older than ${cfg.loopDays} days (close with [x] ... done YYYY-MM-DD, keep, snooze with @after:YYYY-MM-DD, or add @due:YYYY-MM-DD or @when:<word>):\n${lp.old.slice(0, 25).map((r) => `- ${r.age} days: ${loopLine(r.l)}`).join("\n")}${lp.old.length > 25 ? `\n- ...and ${lp.old.length - 25} more` : ""}`);
-  if (lp.named.length) console.log(`Open loops whose text names a day ahead but that have no @due (the cue already counts that day as due; add @due if it is the real deadline, or another day):\n${lp.named.slice(0, 25).map((r) => `- @due:${r.day}? ${loopLine(r.l)}`).join("\n")}`);
+  if (lp.named.length) console.log(`Open loops whose text names a deadline but that have no @due (the cue counts that day as due; add @due if it is the real deadline, or another day, or close the loop if that day has passed and it is done):\n${lp.named.slice(0, 25).map((r) => `- @due:${r.day}? ${loopLine(r.l)}`).join("\n")}`);
   if (lp.dupes.length) console.log(`Open loops that look like the same to-do written twice (merge them: fold one into the other, then hippo loop drop <words> for the copy):\n${lp.dupes.slice(0, 10).map((d) => `- ${Math.round(d.score * 100)}% alike:\n    ${loopLine(d.a)}\n    ${loopLine(d.b)}`).join("\n")}`);
   console.log("\nThis report changes nothing. Archiving is per page and needs the user's approval: hippo decay --apply <page>. The one exception: with lessons.autoArchive on, sleep archives lessons that no session confirmed (undo with --restore).");
 }

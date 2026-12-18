@@ -14,7 +14,7 @@ const COMMANDS = {
   sleep: "consolidate sessions: --session <id> | --catchup [--dry-run]",
   candidates: "review queue: list [--expired] | tidy | show <id> | accept <id>... | reject <id>... | done | expire | undo <id> | auto [--dry-run] | stats",
   conflicts: "find pages that give different values for the same fact (model-free)",
-  loop: "change one open loop by its words: loop close|drop|snooze|due <words> [--day YYYY-MM-DD | --days N]",
+  loop: "add or change one open loop: loop add \"<text>\" [--due day] [--when word] [--every week] | loop close|drop|snooze|due <words> [--day YYYY-MM-DD | --days N]",
   decay: "report pages to re-verify or archive (and old or overdue open loops); --apply / --restore <page>",
   split: "split a long page into a short hub and parts: split [<page> [--keep \"A,B\"] [--own \"C\"] [--apply]]",
   metrics: "health of the memory system",
@@ -38,7 +38,7 @@ if (!cmd || cmd === "help" || cmd === "--help" || !Object.prototype.hasOwnProper
 }
 // An option that takes a value but got none (at the end, or followed by another --option) stops with one line instead
 // of being ignored: "hippo decay --apply" with no page would otherwise only print the report.
-const VALUED = ["--apply", "--restore", "--project", "--repo", "--out", "--tag", "--status", "--max", "--days", "--day", "--fix", "--why",
+const VALUED = ["--apply", "--restore", "--project", "--repo", "--out", "--tag", "--status", "--max", "--days", "--day", "--due", "--when", "--every", "--after", "--fix", "--why",
   "--note", "--page", "--trigger", "--session", "--transcript", "--cwd", "--keep-transcripts", "--extra-pattern", "--keep", "--own"];
 // In split, --apply is a plain switch (the page is the first argument).
 const valued = cmd === "split" ? VALUED.filter((a) => a !== "--apply") : VALUED;

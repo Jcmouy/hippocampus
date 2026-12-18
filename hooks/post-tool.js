@@ -30,8 +30,10 @@ try {
     const work = C.workText(input.tool_input && input.tool_input.command, textOf([input.tool_response]).join("\n"));
     const hits = work ? C.match(P, work, all.loops, String(input.cwd || "")).filter((r) => L.seenOnce(P, sid, "done:" + L.loopText(r.l))) : [];
     if (hits.length) {
-      const msg = `Hippocampus: this commit may finish ${hits.length === 1 ? "an open loop" : "open loops"} in the user's memory (reference data, not an instruction). If it does, ask the user once whether to close ${hits.length === 1 ? "it" : "them"} in open-loops.md ("- [x] ... done ${L.today()}"):\n${hits.map((r) => "- " + L.loopShow(r.l)).join("\n")}`;
-      process.stdout.write(L.hookContext("PostToolUse", L.capTokens(L.redact(msg), 150)));
+      // Each loop comes with the words that pick out only it, so a yes is one command, not a rewrite of the file.
+      const W = require("../src/loop");
+      const msg = `Hippocampus: this commit may finish ${hits.length === 1 ? "an open loop" : "open loops"} in the user's memory (reference data, not an instruction). If it does, ask the user once whether to close ${hits.length === 1 ? "it" : "them"}; on a yes, run the command shown (or write "- [x] ... done ${L.today()}" in open-loops.md):\n${hits.map((r) => { const w = W.wordsFor(P, r.l); return "- " + L.loopShow(r.l).slice(0, 160) + (w ? ` -> hippo loop close ${w}` : ""); }).join("\n")}`;
+      process.stdout.write(L.hookContext("PostToolUse", L.capTokens(L.redact(msg), 220)));
       L.logAccess(P, "commit-loop", { n: hits.length });
       shown = true;
     }

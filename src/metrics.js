@@ -45,7 +45,17 @@ function collect(P) {
   m.archived = L.walk(path.join(P.wiki, "archive")).filter((f) => f.endsWith(".md")).length;
   m.episodes = L.walk(P.episodes).filter((f) => f.endsWith(".md")).length;
   const loops = fs.existsSync(P.loops) ? fs.readFileSync(P.loops, "utf8").split(/\r?\n/) : [];
-  m.openLoops = { open: loops.filter((l) => /^- \[ \]/.test(l)).length, closed: loops.filter((l) => /^- \[x\]/i.test(l)).length };
+  // To-do health: is the list being worked through, or only growing?
+  const cfgAll = L.config(P), open = L.openLoops(P), shut = loops.filter((l) => /^- \[x\]/i.test(l));
+  const ended = (/** @type {string} */ word) => shut.filter((l) => { const d = (l.match(new RegExp(`\\s${word} (\\d{4}-\\d{2}-\\d{2})\\b`, "i")) || [])[1]; const n = L.daysUntil(d || ""); return n !== null && n <= 0 && n >= -30; }).length;
+  m.openLoops = {
+    open: loops.filter((l) => /^- \[ \]/.test(l)).length, closed: shut.length,
+    old: open.filter((l) => { const n = L.daysUntil(L.loopDate(l)); return n !== null && -n > cfgAll.decay.loopDays; }).length,
+    dueSoon: open.filter((l) => !L.loopSnoozed(l) && (L.daysUntil(L.loopDueDay(l, cfgAll.cue.dueDays)) ?? Infinity) <= cfgAll.cue.dueDays).length,
+    snoozed: open.filter((l) => L.loopSnoozed(l)).length,
+    closedLast30: ended("done"), droppedLast30: ended("dropped"),
+    addedLast30: open.concat(shut.map((l) => l.replace(/^- \[x\] /i, ""))).filter((l) => { const n = L.daysUntil(L.loopDate(l.replace(/^- \[ \] /, ""))); return n !== null && n <= 0 && n >= -30; }).length,
+  };
   const st = require("./candidates").stats(P);
   m.candidates = { ...st, autoAccept: require("./autoaccept").gate(P).why };
   let sleep = { processed: {} };
@@ -84,7 +94,9 @@ function run(argv) {
   const m = collect(P);
   if (L.flag(argv, "--json")) return console.log(JSON.stringify(m, null, 1));
   console.log(`Pages: ${m.pages.total} (${Object.entries(m.pages.byStatus).map(([k, v]) => `${v} ${k}`).join(", ") || "none"}) | archived: ${m.archived}`);
-  console.log(`Episodes: ${m.episodes} | Open loops: ${m.openLoops.open} open, ${m.openLoops.closed} closed`);
+  const ol = m.openLoops;
+  console.log(`Episodes: ${m.episodes} | Open loops: ${ol.open} open (${ol.old} older than ${L.config(P).decay.loopDays} days, ${ol.dueSoon} due soon or overdue, ${ol.snoozed} snoozed), ${ol.closed} closed in all`);
+  console.log(`  last 30 days: ${ol.addedLast30} added, ${ol.closedLast30} done, ${ol.droppedLast30} dropped${ol.addedLast30 > ol.closedLast30 + ol.droppedLast30 + 5 ? " (the list grows faster than it is worked through: hippo decay lists what to close, snooze or date)" : ""}`);
   console.log(`Candidates: ${m.candidates.pending} pending, ${m.candidates.accepted} accepted, ${m.candidates.rejected} rejected${m.candidates.autoAccepted ? `, ${m.candidates.autoAccepted} auto-accepted` : ""}, acceptance ${m.candidates.acceptanceRate ?? "n/a"}; auto-accept ${m.candidates.autoAccept}`);
   const kinds = Object.entries(m.candidates.byKind || {});
   if (kinds.length || m.candidates.expired) console.log(`  by kind: ${kinds.map(([k, v]) => `${k} ${Math.round(v.rate * 100)}% of ${v.accepted + v.rejected}`).join(", ") || "none yet"}${m.candidates.heldBack.length ? ` | held back (you keep few, so sleep proposes at most 1 per session, backed by your words): ${m.candidates.heldBack.join(", ")}` : ""}${m.candidates.expired ? ` | expired unreviewed: ${m.candidates.expired}` : ""}`);

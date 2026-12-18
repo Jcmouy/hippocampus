@@ -46,13 +46,13 @@ test("the commit note needs git or gh to show the work landed", () => {
 
 test("a day named in a loop with no @due counts as its due day in the cue, and decay offers it", () => {
   const v = freshVault(), P = L.paths(v);
-  fs.writeFileSync(P.loops, `# Open loops\n\n- [ ] ${day(-20)} (app) terms page, the law needs it from ${day(30)} and a draft by ${day(10)}\n- [ ] ${day(-3)} (app) check the ${day(-2)} release\n- [ ] ${day(-1)} (app) dated already ${day(5)} @due:${day(4)}\n`);
+  fs.writeFileSync(P.loops, `# Open loops\n\n- [ ] ${day(-20)} (app) terms page, the law needs it from ${day(30)} and a draft by ${day(10)}\n- [ ] ${day(-2)} (app) check the ${day(-2)} release\n- [ ] ${day(-1)} (app) dated already ${day(5)} @due:${day(4)}\n`);
   assert.strictEqual(L.loopNamedDay(L.openLoops(P)[0]), day(10), "the soonest day ahead");
-  assert.strictEqual(L.loopNamedDay(L.openLoops(P)[1]), "", "a day already past is not offered");
+  assert.strictEqual(L.loopNamedDay(L.openLoops(P)[1]), "", "a day on the loop's own date is what happened, not a deadline (0.10.15)");
   assert.strictEqual(L.loopNamedDay(L.openLoops(P)[2]), "", "a loop with @due is left alone");
   const cue = require("../src/cue").build(P, "/work/app");
   assert.match(cue, /due in 10 days, the day its text names\] .*terms page/, "0.10.14: shown as due, no question");
-  assert.match(cli("decay", "--vault", v).stdout, new RegExp(`names a day ahead but that have no @due[\\s\\S]*- @due:${day(10)}\\? .*terms page`));
+  assert.match(cli("decay", "--vault", v).stdout, new RegExp(`names a deadline but that have no @due[\\s\\S]*- @due:${day(10)}\\? .*terms page`));
 });
 
 test("@after snoozes a loop: out of the cue, the reminders, decay and the apply-now list until that day", () => {

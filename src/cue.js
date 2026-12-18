@@ -24,7 +24,7 @@ function rankLoops(lines, ctx, { dueDays = 7 } = {}) {
   const rows = lines.map((l, i) => {
     // Due: its @due (or the day its text names) is within dueDays, or its snooze ended within dueDays.
     const snoozed = L.loopSnoozed(l), back = !snoozed && L.loopBack(l, dueDays);
-    const left = back && L.loopDueDay(l) === "" ? 0 : L.daysUntil(L.loopDueDay(l));
+    const dueDay = L.loopDueDay(l, dueDays), left = back && dueDay === "" ? 0 : L.daysUntil(dueDay);
     return { l, i, triggers: L.loopTriggers(l).length > 0, hit: !snoozed && here(l), due: !snoozed && (back || (left !== null && left <= dueDays)), left, snoozed, back };
   });
   // The folder's name counts as a whole word in the loop ("app" finds "the app", not "Approve").
@@ -56,13 +56,15 @@ function build(P, cwd) {
     return pool.length ? pool[Math.floor(Date.now() / 36e5) % pool.length] : null; // a new one each hour
   };
   // The loops come first; they are listed as a block so a cue over its budget can show fewer of them (below).
+  // The words that pick out only that loop, for "hippo loop close|drop|snooze|due <words>".
+  const oldWords = (/** @type {string} */ l) => { const w = require("./loop").wordsFor(P, l); return w ? `; use hippo loop close|snooze|due ${w}` : ""; };
   const loopBlock = (/** @type {number} */ n) => {
     if (!loops.length) return [];
     const old = oldOne(n);
     const more = loops.length - n - (old ? 1 : 0);
     return [`Open loops (${loops.length}${snoozed ? `, ${snoozed} snoozed` : ""}):`,
       ...loops.slice(0, n).map((x) => `  - ${showLoop(x.l)}`),
-      ...(old ? [`  - still open after ${old.age} days (ask once: close, keep, snooze with @after:YYYY-MM-DD, or add @due/@when?): ${showLoop(old.l)}`] : []),
+      ...(old ? [`  - still open after ${old.age} days (ask once: close, keep, snooze, or give it a due day?${oldWords(old.l)}): ${showLoop(old.l)}`] : []),
       ...(more > 0 ? [`  - ...and ${more} more in open-loops.md`] : [])];
   };
   if (waiting) lines.push(`Reminders waiting for their trigger: ${waiting} (shown when the prompt, a command or a file mentions it)`);

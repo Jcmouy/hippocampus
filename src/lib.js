@@ -449,14 +449,20 @@ const loopDue = (l) => { const m = String(l).match(/@due:(\S+)/); return m ? val
 const loopAfter = (l) => { const m = String(l).match(/@after:(\S+)/); return m ? validDay(m[1]) : ""; };
 /** True while a loop is snoozed: its @after day is still ahead. */
 const loopSnoozed = (l) => { const n = daysUntil(loopAfter(l)); return n !== null && n > 0; };
-/** The earliest day from today on that a loop's text names (after its own date), when it has no @due: a due day to offer. */
-function loopNamedDay(l) {
+/**
+ * The day a loop's text names as its deadline, when it has no @due: the earliest day named after the loop was written
+ * down (a day on or before that is what happened, not what is due), from `pastDays` ago on, so a day that has just
+ * passed still shows as overdue for a while. "" when there is none.
+ */
+function loopNamedDay(l, pastDays = 7) {
   if (loopDue(l)) return "";
-  const days = [...loopText(l).replace(/^\d{4}-\d{2}-\d{2} /, "").matchAll(/(?<![\d-])(\d{4}-\d{2}-\d{2})(?![\d-])/g)].map((m) => validDay(m[1])).filter((d) => d && (daysUntil(d) ?? -1) >= 0);
+  const own = loopDate(l);
+  const days = [...loopText(l).replace(/^\d{4}-\d{2}-\d{2} /, "").matchAll(/(?<![\d-])(\d{4}-\d{2}-\d{2})(?![\d-])/g)].map((m) => validDay(m[1]))
+    .filter((d) => d && (!own || d > own) && (daysUntil(d) ?? -Infinity) >= -pastDays);
   return days.sort()[0] || "";
 }
 /** The day the cue counts a loop as due on: its @due, or else the day its text names (loopNamedDay). */
-const loopDueDay = (l) => loopDue(l) || loopNamedDay(l);
+const loopDueDay = (l, pastDays = 7) => loopDue(l) || loopNamedDay(l, pastDays);
 /** True when a loop's snooze ended in the last `days` days (its @after day has come): it comes back up like a due loop. */
 const loopBack = (l, days = 7) => { const n = daysUntil(loopAfter(l)); return n !== null && n <= 0 && n >= -days; };
 /** The day a loop was written down (its leading date), or "". */
@@ -465,7 +471,7 @@ const loopDate = (l) => validDay((String(l).match(/^(\d{4}-\d{2}-\d{2})/) || [])
 const daysUntil = (d) => (validDay(d) ? Math.round((Date.parse(d + "T00:00:00Z") - Date.parse(today() + "T00:00:00Z")) / 864e5) : null);
 /** "overdue by 3 days", "due today", "due tomorrow", "due in 5 days" or "", for a loop with @due. */
 function dueLabel(l) {
-  const own = loopDue(l), n = daysUntil(own || loopNamedDay(l));
+  const own = loopDue(l), n = daysUntil(own || loopNamedDay(l, 30));
   if (n === null) return "";
   const s = n < 0 ? `overdue by ${-n} day${n === -1 ? "" : "s"}` : n === 0 ? "due today" : n === 1 ? "due tomorrow" : `due in ${n} days`;
   return own ? s : `${s}, the day its text names`;
