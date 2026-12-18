@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.32
+From a review of 0.10.31.
+- **Branches with their to-do.** Each branch the weekly review lists names the open loop it may be about (a `@when:branch:` reminder for it, or the loop its words match), so Claude proposes the two together: push or finish the branch and keep the loop, or delete it and close the loop.
+- **Out-of-date remote.** The branch lists compare with what git last fetched. A repository with a branch listed whose remote branches were not updated for two weeks or more (`decay.fetchDays`) is named, so you can `git fetch` and look again.
+- **Fix:** a branch merged on GitHub was listed as not merged until you pulled the main branch. A branch merged into the remote's copy of the main branch is no longer listed.
+
 ## 0.10.31
 - **Fix:** on Windows, a repository opened as a worktree too could still have its stashes and branches listed twice, when the repository was known by its short folder name (`RUNNER~1`) and the worktree by the long one. Both now give the same real path.
 

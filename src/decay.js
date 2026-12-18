@@ -180,7 +180,7 @@ function knownRepos(P, { maxEpisodes = Infinity } = {}) {
  * The repositories to look at for stashes and branches: the known ones plus every one a session started in during the
  * last 30 days (.commit-seen.json), each once even when opened as a worktree too (they share one stash list and one set
  * of branches), named after the main repository's folder.
- * @returns {Array<{dir: string, name: string}>}
+ * @returns {Array<{dir: string, common: string, name: string}>}
  */
 function recentRepos(P) {
   const dirs = new Map(knownRepos(P).map((d) => [L.norm(d), d]));
@@ -199,7 +199,7 @@ function recentRepos(P) {
       let key = common;
       try { key = fs.realpathSync.native(common); } catch {}
       if (byCommon.has(L.norm(key))) continue;
-      byCommon.set(L.norm(key), { dir: root, name: path.basename(common) === ".git" ? path.basename(path.dirname(common)) : path.basename(root) });
+      byCommon.set(L.norm(key), { dir: root, common, name: path.basename(common) === ".git" ? path.basename(path.dirname(common)) : path.basename(root) });
     } catch {}
   }
   return [...byCommon.values()];
@@ -221,12 +221,21 @@ function oldStashes(P) {
  * branch, the oldest of them made decay.unpushedDays or more days ago (only in a repository that has a remote); and local
  * branches not merged into the main branch and with no commit for decay.branchDays or more days. git runs only here
  * (the weekly review), never at a session start, and only reads.
- * @returns {{unpushed: Array<{repo: string, branch: string, days: number, count: number}>, old: Array<{repo: string, branch: string, days: number, gone: boolean}>}}
+ * Each branch carries the open loop it may be about (a branch reminder for it, or its words), and a repository whose
+ * remote branches were last updated decay.fetchDays or more days ago, with a branch listed, is named in stale: the
+ * lists compare with what git last fetched, so a push or merge made elsewhere since is not seen.
+ * @returns {{unpushed: Array<{repo: string, branch: string, days: number, count: number, loop: string}>, old: Array<{repo: string, branch: string, days: number, gone: boolean, loop: string}>, stale: Array<{repo: string, days: number | null}>}}
  */
 function branchWork(P) {
   const cfg = L.config(P).decay, upDays = Number(cfg.unpushedDays), oldDays = Number(cfg.branchDays);
-  const unpushed = [], old = [];
-  if (!(upDays > 0) && !(oldDays > 0)) return { unpushed, old };
+  /** @type {any[]} */
+  const unpushed = [], old = [], stale = [];
+  if (!(upDays > 0) && !(oldDays > 0)) return { unpushed, old, stale };
+  const C = require("./commitcheck");
+  const loopFor = (/** @type {string} */ b, /** @type {string} */ dir) => {
+    const words = b.replace(/[\/_.-]+/g, " ");
+    try { return C.branchLoops(P, b)[0] || (C.match(P, words, { ...L.config(P).loops, maxHints: 1 }, dir)[0] || {}).l || ""; } catch { return ""; }
+  };
   const now = Date.now() / 1000;
   for (const r of recentRepos(P)) {
     const git = (/** @type {string[]} */ a) => { const x = require("child_process").spawnSync("git", ["-C", r.dir, ...a], { encoding: "utf8", windowsHide: true, timeout: 5000 }); return x.status === 0 ? String(x.stdout || "") : ""; };
@@ -247,21 +256,37 @@ function branchWork(P) {
       }
       for (const [b, ts] of by) {
         const days = Math.floor((now - Math.min(...ts)) / 86400);
-        if (days >= upDays && !gone.has(b)) { unpushed.push({ repo: r.name, branch: b, days, count: ts.length }); told.add(b); }
+        if (days >= upDays && !gone.has(b)) { unpushed.push({ repo: r.name, branch: b, days, count: ts.length, loop: loopFor(b, r.dir) }); told.add(b); }
       }
     }
     if (oldDays > 0) {
       const remoteHead = (git(["symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD"]).trim().match(/^[^/]+\/(.+)$/) || [])[1];
       const main = [remoteHead, "main", "master", "trunk"].find((b) => b && heads.some((x) => x[0] === b));
       if (!main) continue;
-      const unmerged = new Set(git(["for-each-ref", `--no-merged=${main}`, "--format=%(refname:short)", "refs/heads"]).split(/\r?\n/).filter(Boolean));
+      const noMerged = (/** @type {string} */ ref) => new Set(git(["for-each-ref", `--no-merged=${ref}`, "--format=%(refname:short)", "refs/heads"]).split(/\r?\n/).filter(Boolean));
+      const unmerged = noMerged(main);
+      // Merged on GitHub and not pulled yet: merged into the remote's copy of the main branch, so not listed.
+      for (const rm of git(["for-each-ref", "--format=%(refname:short)", `refs/remotes/*/${main}`]).split(/\r?\n/).filter(Boolean)) {
+        const there = noMerged(rm);
+        for (const b of [...unmerged]) if (!there.has(b)) unmerged.delete(b);
+      }
       for (const [b, t] of heads) {
         const days = Math.floor((now - Number(t)) / 86400);
-        if (b !== main && unmerged.has(b) && !told.has(b) && days >= oldDays) old.push({ repo: r.name, branch: b, days, gone: gone.has(b) });
+        if (b !== main && unmerged.has(b) && !told.has(b) && days >= oldDays) old.push({ repo: r.name, branch: b, days, gone: gone.has(b), loop: loopFor(b, r.dir) });
       }
     }
   }
-  return { unpushed: unpushed.sort((a, b) => b.days - a.days), old: old.sort((a, b) => b.days - a.days) };
+  // A repository with a branch listed whose remote branches were not updated (fetch, pull or push) for fetchDays.
+  const fetchDays = Number(cfg.fetchDays);
+  if (fetchDays > 0) for (const r of recentRepos(P)) {
+    if (![...unpushed, ...old].some((x) => x.repo === r.name)) continue;
+    let last = 0;
+    const look = (/** @type {string} */ f) => { try { const st = fs.statSync(f); if (st.isDirectory()) { for (const e of fs.readdirSync(f)) look(path.join(f, e)); } else last = Math.max(last, st.mtimeMs); } catch {} };
+    look(path.join(r.common, "FETCH_HEAD")); look(path.join(r.common, "logs", "refs", "remotes")); look(path.join(r.common, "refs", "remotes"));
+    const days = last ? Math.floor((Date.now() - last) / 864e5) : null;
+    if (days === null || days >= fetchDays) stale.push({ repo: r.name, days });
+  }
+  return { unpushed: unpushed.sort((a, b) => b.days - a.days), old: old.sort((a, b) => b.days - a.days), stale };
 }
 /** The branch names a repository has, local and remote ("origin/feature/x" counts as "feature/x"), read from .git. */
 function gitBranches(dir) {
@@ -518,8 +543,10 @@ function run(argv) {
   if (freed.length) console.log(`Open loops freed when the loop they waited for was dropped (not done), untouched for ${cfg.freedDays} days or more (start it, or drop it too if it depended on that work):\n${freed.slice(0, 10).map((x) => `- freed ${x.days} days ago: ${loopLine(x.l)}${x.words ? ` (hippo loop drop ${x.words})` : ""}`).join("\n")}`);
   if (stashed.length) console.log(`Stashes left for ${cfg.stashDays} or more days in your repositories (ask whether to bring each back, keep it as a to-do or drop it; the user runs git stash pop or git stash drop):\n${stashed.slice(0, 10).map((x) => `- ${x.repo} ${x.ref}, ${x.days} days: ${L.redact(L.stripInvisible(x.message))}`).join("\n")}${stashed.length > 10 ? `\n- ...and ${stashed.length - 10} more` : ""}`);
   const bname = (/** @type {string} */ b) => L.redact(L.stripInvisible(b)).slice(0, 80);
-  if (bw.unpushed.length) console.log(`Branches with commits on this computer only, the oldest ${cfg.unpushedDays} or more days old (a disk failure or a deleted folder loses them; ask whether to push each; the user runs git push):\n${bw.unpushed.slice(0, 10).map((x) => `- ${x.repo} ${bname(x.branch)}: ${x.count} commit(s), the oldest ${x.days} days`).join("\n")}${bw.unpushed.length > 10 ? `\n- ...and ${bw.unpushed.length - 10} more` : ""}`);
-  if (bw.old.length) console.log(`Branches not merged and with no commit for ${cfg.branchDays} or more days (ask whether to finish it, keep it as a to-do or delete it; the user runs git branch -D):\n${bw.old.slice(0, 10).map((x) => `- ${x.repo} ${bname(x.branch)}: ${x.days} days${x.gone ? " (its remote branch was deleted: probably merged on GitHub)" : ""}`).join("\n")}${bw.old.length > 10 ? `\n- ...and ${bw.old.length - 10} more` : ""}`);
+  const withLoop = (/** @type {{loop: string}} */ x) => (x.loop ? `; to-do it may be about: ${loopLine(x.loop)}` : "");
+  if (bw.unpushed.length) console.log(`Branches with commits on this computer only, the oldest ${cfg.unpushedDays} or more days old (a disk failure or a deleted folder loses them; ask whether to push each; the user runs git push):\n${bw.unpushed.slice(0, 10).map((x) => `- ${x.repo} ${bname(x.branch)}: ${x.count} commit(s), the oldest ${x.days} days${withLoop(x)}`).join("\n")}${bw.unpushed.length > 10 ? `\n- ...and ${bw.unpushed.length - 10} more` : ""}`);
+  if (bw.old.length) console.log(`Branches not merged and with no commit for ${cfg.branchDays} or more days (ask whether to finish it, keep it as a to-do or delete it; the user runs git branch -D):\n${bw.old.slice(0, 10).map((x) => `- ${x.repo} ${bname(x.branch)}: ${x.days} days${x.gone ? " (its remote branch was deleted: probably merged on GitHub)" : ""}${withLoop(x)}`).join("\n")}${bw.old.length > 10 ? `\n- ...and ${bw.old.length - 10} more` : ""}`);
+  if (bw.stale.length) console.log(`These lists compare with what git last fetched from the remote, and these repositories were not updated in ${cfg.fetchDays} or more days, so a push or merge made elsewhere is not seen (the user runs git fetch, then hippo decay again):\n${bw.stale.map((x) => `- ${x.repo}: ${x.days === null ? "never fetched" : `last updated ${x.days} days ago`}`).join("\n")}`);
   if (lp.archivable) console.log(`Closed loops closed more than ${L.config(P).loops.archiveDays} days ago: ${lp.archivable} (hippo loop archive --apply moves them to open-loops-archive.md, so open-loops.md stays short; nothing is deleted)`);
   if (lp.dupes.length) console.log(`Open loops that look like the same to-do written twice (merge them: fold one into the other, then hippo loop drop <words> for the copy):\n${lp.dupes.slice(0, 10).map((d) => `- ${Math.round(d.score * 100)}% alike:\n    ${loopLine(d.a)}\n    ${loopLine(d.b)}`).join("\n")}`);
   console.log("\nThis report changes nothing. Archiving is per page and needs the user's approval: hippo decay --apply <page>. The one exception: with lessons.autoArchive on, sleep archives lessons that no session confirmed (undo with --restore).");
