@@ -124,10 +124,11 @@ function headOf(dir) {
   } catch {}
   return { root: "", sha: "" };
 }
-/** A commit message that says the work is not finished: one that starts with WIP, TODO, FIXME, temp or tmp, after a
- *  "feat(cart):" prefix too ("WIP: checkout", "TODO: wire the form", "[temp] stub"; not "Add the todo list" or "Remove
- *  the WIP banner"), "[WIP]" or "(WIP)" anywhere, "work in progress", or a fixup!/squash!/amend! commit. */
-const UNFINISHED = /^(?:fixup!|squash!|amend!)|^(?:\w+(?:\([^)]*\))?!?:\s*)?[[(]?(?:wip|todo|fixme|temp|tmp)[\])]?(?:[:\s-]|$)|[[(]wip[\])]|\b(?:work in progress|half done|not done yet)\b/i;
+/** A commit message that says the work is not finished: one that starts with WIP, or with TODO:, FIXME:, temp: or tmp:
+ *  (a colon or brackets: "Temp sensor readings" and "Todo app" are not), after a "feat(cart):" prefix too ("WIP
+ *  checkout", "TODO: wire the form", "[temp] stub"; not "Remove the WIP banner"), "[WIP]" or "(WIP)" anywhere, "work in
+ *  progress", or a fixup!/squash!/amend! commit. */
+const UNFINISHED = /^(?:fixup!|squash!|amend!)|^(?:\w+(?:\([^)]*\))?!?:\s*)?(?:wip(?:[:\s-]|$)|(?:todo|fixme|temp|tmp)(?::|$)|[[(](?:wip|todo|fixme|temp|tmp)[\])])|[[(]wip[\])]|\b(?:work in progress|half done|not done yet)\b/i;
 /** Its words without the WIP markers, for comparing it with later commits and open loops. */
 const workWords = (/** @type {string} */ s) => L.tokenize(String(s).replace(/^(?:fixup!|squash!|amend!)\s*/i, "").replace(/^[[(]?(?:todo|fixme|temp|tmp)[\])]?(?=[:\s-]|$)/i, " ").replace(/\b(?:wip|work in progress|half done|not done yet)\b/gi, " "));
 /**
@@ -139,6 +140,25 @@ const workWords = (/** @type {string} */ s) => L.tokenize(String(s).replace(/^(?
  * @returns {Array<{l: string, commit: string, subject: string}>}
  */
 function sinceLast(P, cwd, { save = false } = {}) { return review(P, cwd, { save }).loops; }
+/** Remember where HEAD is in the repository at cwd, so the next session start looks only at the commits after it. */
+function remember(P, cwd) {
+  const fs = require("fs");
+  const { root, sha } = headOf(cwd);
+  if (!root || !sha) return;
+  const file = require("path").join(P.vault, ".commit-seen.json"), key = L.norm(root);
+  /** @type {Record<string, {sha: string, at: number, dir?: string}>} */
+  let seen = {};
+  try { seen = JSON.parse(fs.readFileSync(file, "utf8")) || {}; } catch {}
+  seen[key] = { sha, at: Date.now(), dir: root }; // dir as it is spelled, for the weekly stash check
+  const keep = Object.entries(seen).sort((a, b) => Number(b[1].at) - Number(a[1].at)).slice(0, 50); // a few dozen repositories
+  try {
+    const first = !fs.existsSync(file);
+    L.writeAtomic(file, JSON.stringify(Object.fromEntries(keep)));
+    // A vault made before this file existed: keep it out of git too.
+    const gi = require("path").join(P.vault, ".gitignore");
+    if (first && fs.existsSync(gi) && !/^\.commit-seen\.json$/m.test(fs.readFileSync(gi, "utf8"))) { const g = fs.readFileSync(gi, "utf8"); fs.writeFileSync(gi, g + (g.endsWith("\n") || !g ? "" : "\n") + ".commit-seen.json\n"); }
+  } catch {}
+}
 /**
  * What the commits since the last session start in this repository say (see sinceLast for which commits): the loops
  * they may finish; commits reverted (git's 'Revert "..."'), not applied again later and not already a dead end, to
@@ -155,22 +175,12 @@ function review(P, cwd, { save = false } = {}) {
   const { root, sha } = headOf(cwd);
   if (!root || !sha) return none;
   const file = require("path").join(P.vault, ".commit-seen.json"), key = L.norm(root);
-  /** @type {Record<string, {sha: string, at: number}>} */
+  /** @type {Record<string, {sha: string, at: number, dir?: string}>} */
   let seen = {};
   try { seen = JSON.parse(fs.readFileSync(file, "utf8")) || {}; } catch {}
   const before = seen[key];
   if (before && before.sha === sha) return none;
-  if (save) {
-    seen[key] = { sha, at: Date.now() };
-    const keep = Object.entries(seen).sort((a, b) => Number(b[1].at) - Number(a[1].at)).slice(0, 50); // a few dozen repositories
-    try {
-      const first = !fs.existsSync(file);
-      L.writeAtomic(file, JSON.stringify(Object.fromEntries(keep)));
-      // A vault made before this file existed: keep it out of git too.
-      const gi = require("path").join(P.vault, ".gitignore");
-      if (first && fs.existsSync(gi) && !/^\.commit-seen\.json$/m.test(fs.readFileSync(gi, "utf8"))) { const g = fs.readFileSync(gi, "utf8"); fs.writeFileSync(gi, g + (g.endsWith("\n") || !g ? "" : "\n") + ".commit-seen.json\n"); }
-    } catch {}
-  }
+  if (save) remember(P, cwd);
   if (!before) return none;
   const git = (/** @type {string[]} */ args) => require("child_process").spawnSync("git", ["-C", root, "log", "-n", "50", "--format=%h%x1f%s%x1f%b%x1e", ...args], { encoding: "utf8", windowsHide: true, timeout: 3000 });
   let r = git([`${before.sha}..${sha}`]);
@@ -178,12 +188,17 @@ function review(P, cwd, { save = false } = {}) {
   if (r.status !== 0) r = git([`--since=${new Date(Number(before.at) || 0).toISOString()}`, sha]);
   if (r.status !== 0 || !r.stdout) return none;
   const told = new Set();
-  for (const a of L.readJsonl(P.access)) if (["commit-loop", "merge-loop", "cue-commits"].includes(a.tool)) for (const k of [].concat(a.keys || [])) told.add(String(k));
+  const noted = new Set(); // reverted and unfinished commits already named at a session start
+  for (const a of L.readJsonl(P.access)) {
+    if (["commit-loop", "merge-loop", "cue-commits"].includes(a.tool)) for (const k of [].concat(a.keys || [])) told.add(String(k));
+    if (a.tool === "cue-commit-notes") for (const k of [].concat(a.commits || [])) noted.add(String(k));
+  }
   /** @type {Map<string, {l: string, commit: string, subject: string}>} */
   const out = new Map();
   const commits = r.stdout.split("\x1e").map((rec) => rec.replace(/^\s+/, "").split("\x1f")).filter((x) => x[0]); // newest first
   const reverted = [], unfinished = [], D = require("./deadends");
   commits.forEach(([h = "", s = ""], i) => {
+    if (noted.has(h)) return;
     const later = commits.slice(0, i).map((x) => String(x[1] || ""));
     const rv = s.match(/^Revert "(.+)"$/);
     // A reverted merge ('Revert "Merge pull request #4 from someone/seat-lock"'): the branch's words, not the merge line.
@@ -209,20 +224,20 @@ function review(P, cwd, { save = false } = {}) {
 /**
  * Changes stashed in the repository at cwd (git stash) at least cue.stashDays days ago and still in the stash list, not
  * yet named at a session start: read from the stash's reflog in .git, so no git command runs. Each one is named once.
- * Only the stash's message, index and day are read, never who made it. At most two, oldest first.
+ * Only the stash's message, index and day are read, never who made it. At most two, oldest first; with all, every
+ * one at least days old, named before or not (the weekly review's list).
  * @returns {Array<{key: string, ref: string, days: number, message: string}>}
  */
-function stashes(P, cwd) {
+function stashes(P, cwd, { days = Number(L.config(P).cue.stashDays), all = false } = {}) {
   const fs = require("fs"), path = require("path");
-  const days = Number(L.config(P).cue.stashDays);
-  if (!(days > 0) || !cwd) return [];
+  if ((!all && !(days > 0)) || !cwd) return [];
   const { root, common } = headOf(cwd);
   if (!root || !common) return [];
   let raw = "";
   try { raw = fs.readFileSync(path.join(common, "logs", "refs", "stash"), "utf8"); } catch { return []; }
   const lines = raw.split(/\r?\n/).filter(Boolean);
   const told = new Set();
-  for (const a of L.readJsonl(P.access)) if (a.tool === "cue-stash") for (const k of [].concat(a.keys || [])) told.add(String(k));
+  if (!all) for (const a of L.readJsonl(P.access)) if (a.tool === "cue-stash") for (const k of [].concat(a.keys || [])) told.add(String(k));
   const out = [];
   lines.forEach((line, i) => {
     const m = line.match(/^[0-9a-f]{40,64} ([0-9a-f]{40,64}) .*? (\d{9,}) [+-]\d{4}\t(.*)$/);
@@ -231,6 +246,6 @@ function stashes(P, cwd) {
     if (age < days || told.has(m[1].slice(0, 12))) return;
     out.push({ key: m[1].slice(0, 12), ref: `stash@{${lines.length - 1 - i}}`, days: age, message: m[3].replace(/^(?:WIP on|On) ([^:]+): (?:[0-9a-f]{7,64} )?/, (_, b) => (b === "(no branch)" ? "" : `on ${b}: `)).slice(0, 120) });
   });
-  return out.slice(0, 2);
+  return all ? out : out.slice(0, 2);
 }
-module.exports = { workText, match, head, mergedBranch, branchLoops, headOf, sinceLast, review, stashes, UNFINISHED, IS_COMMIT };
+module.exports = { workText, workWords, match, head, mergedBranch, branchLoops, headOf, sinceLast, review, remember, stashes, UNFINISHED, IS_COMMIT };

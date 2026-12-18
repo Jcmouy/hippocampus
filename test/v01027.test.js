@@ -52,7 +52,7 @@ test("a commit reverted since the last session start is offered as a dead end, u
   change(repo, "Use the \"fast\" ticket API for sales");
   git(repo, "revert", "--no-edit", "HEAD");
   const c = cue.build(P, repo, { log: true, session: "s2" });
-  assert.match(c, /Reverted since the last session here: "Use the 'fast' ticket API for sales" \(commit [0-9a-f]{7,}\)\. If it was an approach that did not hold, ask the user once whether to keep it as a dead end; on a yes: hippo deadends add "Use the 'fast' ticket API for sales" --why "<why it was reverted>"/);
+  assert.match(c, /Reverted since the last session here \(if an approach did not hold, ask the user once whether to keep it as a dead end; on a yes: hippo deadends add "<what was tried>" --why "<why it was reverted>" --project tickets\):\n  - "Use the 'fast' ticket API for sales" \(commit [0-9a-f]{7,}\)/);
   assert.match(fs.readFileSync(P.access, "utf8"), /"tool":"cue-commit-notes","reverted":1,"unfinished":0/);
   // A revert of a commit already kept as a dead end is not offered.
   cli(repo, "deadends", "add", "Use the slow ticket API for refunds", "--why", "rate limits", "--vault", v);
@@ -76,11 +76,11 @@ test("a commit left unfinished by its message, with no later commit on it and no
   cue.build(P, repo, { log: true, session: "s1" });
   for (const m of ["WIP: checkout form validation", "Add the todo list page", "TODO: wire the payment webhook", "Finish the payment webhook wiring", "fixup! coupon field validation", "temp: logging"]) git(repo, "commit", "-q", "--allow-empty", "-m", m);
   const c = cue.build(P, repo, { log: true, session: "s2" });
-  assert.match(c, /Unfinished, by its message, since the last session here: "WIP: checkout form validation" \(commit [0-9a-f]{7,}\)\. If that work is still open, ask the user once whether to add a to-do; on a yes: hippo loop add "<what is left to do>"/);
-  assert.doesNotMatch(c, /Unfinished.*todo list page/); // "todo" as a word, not a marker
-  assert.doesNotMatch(c, /Unfinished.*payment webhook/); // a later commit finished it
-  assert.doesNotMatch(c, /Unfinished.*coupon/); // an open loop already holds it
-  assert.strictEqual((c.match(/^Unfinished/gm) || []).length, 2, c); // at most two: WIP and temp
+  assert.match(c, /Unfinished by their message, since the last session here \(if the work is still open, ask the user once whether to add a to-do; on a yes: hippo loop add "<what is left to do>"\):\n(?:  - .*\n)*  - "WIP: checkout form validation" \(commit [0-9a-f]{7,}\)/);
+  assert.doesNotMatch(c, /todo list page/); // "todo" as a word, not a marker
+  assert.doesNotMatch(c, /payment webhook/); // a later commit finished it
+  assert.doesNotMatch(c, /fixup! coupon/); // an open loop already holds it
+  assert.strictEqual((c.match(/^  - "/gm) || []).length, 2, c); // at most two: WIP and temp
   assert.ok(require("../src/commitcheck").UNFINISHED.test("[WIP] draft"));
   assert.ok(!require("../src/commitcheck").UNFINISHED.test("Template engine"));
 });

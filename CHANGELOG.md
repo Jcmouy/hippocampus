@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.29
+From a review of 0.10.28.
+- **Old stashes in the weekly review.** `hippo decay`, and so the weekly review, lists the stashes left for two weeks or more (`decay.stashDays`) in every repository a session started in this month, not only the one you open, so one in a project you stopped opening is not lost.
+- **What the notes led to.** `hippo metrics` counts the commit and stash notes the session start named and what came of them: reverted commits kept as a dead end, unfinished ones that now have a to-do, stashes brought back or dropped.
+- **Fix:** on a busy day the session-start note was cut to its token budget after the commit and stash notes were already counted as named, so the cut ones never came back. Each kind is now one short line with its items under it, an item counts as named only if it made it into the note, and the repository's place is remembered only when every commit note did.
+- **Fix:** "Temp sensor readings", "tmp dir cleanup", "Todo app: add filter" and "Fixme parser" counted as unfinished work, so they could not finish a loop either. `TODO`, `FIXME`, `temp` and `tmp` now need a colon or brackets.
+
 ## 0.10.28
 From a review of 0.10.27.
 - **Forgotten stashes.** Changes put aside with `git stash` a week or more ago (`cue.stashDays`) and never brought back are named once at the next session start, with their `stash@{n}` and message, so Claude can ask whether to bring them back or keep them as a to-do. It reads the stash's log in `.git` (no git command runs) and never shows who made the stash.

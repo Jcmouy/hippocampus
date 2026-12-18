@@ -88,6 +88,15 @@ function collect(P) {
   const picks = new Set(acc.filter((a) => a.tool === "loop-next" && a.key).map((a) => String(a.key)));
   const doneKeys = new Set(shut.filter((l) => /\sdone \d{4}-\d{2}-\d{2}\b/i.test(l)).map((l) => L.waitKey(l.replace(/\s(?:done|dropped) \d{4}-\d{2}-\d{2}\b.*$/i, ""))));
   m.nextLoop = { asked: acc.filter((a) => a.tool === "loop-next").length, quick: acc.filter((a) => a.tool === "loop-next" && a.quick).length, skipped: acc.filter((a) => a.tool === "loop-skip").length, picked: picks.size, pickedDone: [...picks].filter((k) => doneKeys.has(k)).length };
+  // Commit and stash notes at the session start, and what came of them: a reverted commit now in dead-ends.md, an
+  // unfinished one that a loop (open or closed) now covers, a stash no longer in its repository's stash list.
+  const notes = acc.filter((a) => a.tool === "cue-commit-notes").flatMap((a) => [].concat(a.items || []));
+  const C = require("./commitcheck"), allLoops = [...L.openLoops(P), ...require("./loop").closedLines(P)].map((l) => new Set(L.tokenize(L.loopText(l))));
+  const covered = (/** @type {string} */ s) => { const w = [...new Set(C.workWords(s))]; return w.length > 0 && allLoops.some((t) => w.filter((x) => t.has(x)).length >= Math.min(2, w.length)); };
+  const rev = notes.filter((x) => x.k === "r"), unf = notes.filter((x) => x.k === "u");
+  const stashNotes = acc.filter((a) => a.tool === "cue-stash");
+  const gone = stashNotes.flatMap((a) => { const now = a.repo ? new Set(C.stashes(P, a.repo, { days: 0, all: true }).map((x) => x.key)) : null; return [].concat(a.keys || []).map((k) => (now ? !now.has(String(k)) : false)); });
+  m.commitNotes = { reverted: rev.length, keptAsDeadEnd: rev.filter((x) => require("./deadends").match(P, String(x.s || "")).length > 0).length, unfinished: unf.length, withLoop: unf.filter((x) => covered(String(x.s || ""))).length, stashes: gone.length, stashesGone: gone.filter(Boolean).length };
   const waitingLoops = L.openLoops(P).filter((l) => L.loopTriggers(l).length).length;
   m.reminders = { waiting: waitingLoops, shown: acc.filter((a) => a.tool === "reminder").length };
   const tr = L.listTranscripts(P);
@@ -116,6 +125,8 @@ function run(argv) {
   console.log(`Known errors: ${m.knownErrors.total} listed, fix shown ${m.knownErrors.shown} time(s) after a failing command or in your message${m.knownErrors.viaMcp ? `, looked up ${m.knownErrors.viaMcp} time(s) by another assistant` : ""}`);
   const nx = m.nextLoop;
   if (nx.asked) console.log(`What to do next: asked ${nx.asked} time(s)${nx.quick ? ` (${nx.quick} for a quick one)` : ""}${nx.skipped ? `, ${nx.skipped} time(s) with a skip` : ""}, ${nx.picked} different loop(s) picked, ${nx.pickedDone} of them done since`);
+  const cn = m.commitNotes;
+  if (cn.reverted || cn.unfinished || cn.stashes) console.log(`Commit and stash notes at session start: ${cn.reverted} reverted commit(s) named, ${cn.keptAsDeadEnd} kept as a dead end; ${cn.unfinished} unfinished commit(s), ${cn.withLoop} with a to-do now; ${cn.stashes} old stash(es), ${cn.stashesGone} brought back or dropped since`);
   console.log(`Triggered reminders (@when): ${m.reminders.waiting} open, shown ${m.reminders.shown} time(s) when their word, command or file came up`);
   const ls = m.longSessions;
   console.log(`Long sessions: ${ls.measured ? `${ls.cut} of the last ${ls.measured} sessions are longer than the sleep input (${ls.inputChars} chars)${ls.cut ? `; on average ${ls.avgOmittedPct}% of each is left out, holding ${ls.userTurnsOmitted} of your messages and ${ls.errorLinesOmitted} error-like lines` : ""}` : "no sessions to measure yet"}`);

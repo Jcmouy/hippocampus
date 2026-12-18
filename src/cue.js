@@ -95,25 +95,35 @@ function build(P, cwd, opts = {}) {
   for (const x of ready) own.add(x.l);
   // Commits made outside Claude Code since the last session here (by hand, or merged on GitHub): the same "this may
   // finish a loop" check as after a commit Claude runs, named once with the close command.
-  const since = (() => { try { return require("./commitcheck").review(P, cwd, { save: !!opts.log }); } catch { return { loops: [], reverted: [], unfinished: [] }; } })();
+  // Each of these notes is logged as named only once the cue is cut to its budget and the line is still in it, so a
+  // note cut on a busy day comes back next time; HEAD is remembered only when every commit note made it.
+  /** @type {Array<{line: string, tool: string, value: string, s?: string}>} */
+  const once = [];
+  const since = (() => { try { return require("./commitcheck").review(P, cwd, { save: false }); } catch { return { loops: [], reverted: [], unfinished: [] }; } })();
   const commits = since.loops.filter((x) => !ready.some((y) => y.l === x.l));
   for (const x of commits) own.add(x.l);
   if (commits.length) {
     lines.push(`Commits since the last session here may finish ${commits.length === 1 ? "an open loop" : "open loops"} (ask the user once whether to close ${commits.length === 1 ? "it" : "them"}; on a yes, run the command):`);
-    for (const x of commits) { const w = B.wordsFor(P, x.l); lines.push(`  - ${showLoop(x.l)} (commit ${x.commit}: ${L.stripInvisible(L.redact(x.subject))})${w ? ` -> hippo loop close ${w}` : ""}`); }
-    if (opts.log) L.logAccess(P, "cue-commits", { keys: commits.map((x) => L.waitKey(x.l)) });
+    for (const x of commits) { const w = B.wordsFor(P, x.l), line = `  - ${showLoop(x.l)} (commit ${x.commit}: ${L.stripInvisible(L.redact(x.subject))})${w ? ` -> hippo loop close ${w}` : ""}`; lines.push(line); once.push({ line, tool: "cue-commits", value: L.waitKey(x.l) }); }
   }
-  // A commit reverted since then: an approach that did not hold, unless it is already a dead end. Claude asks once.
   const said = (/** @type {string} */ s) => L.stripInvisible(L.redact(s)).replace(/"/g, "'");
-  const proj = require("./deadends").projectOf(cwd);
-  for (const x of since.reverted) lines.push(`Reverted since the last session here: "${said(x.subject)}" (commit ${x.commit}). If it was an approach that did not hold, ask the user once whether to keep it as a dead end; on a yes: hippo deadends add "${said(x.subject)}" --why "<why it was reverted>"${proj ? ` --project ${proj}` : ""}`);
+  // A commit reverted since then: an approach that did not hold, unless it is already a dead end. Claude asks once.
+  if (since.reverted.length) {
+    const proj = require("./deadends").projectOf(cwd);
+    lines.push(`Reverted since the last session here (if an approach did not hold, ask the user once whether to keep it as a dead end; on a yes: hippo deadends add "<what was tried>" --why "<why it was reverted>"${proj ? ` --project ${proj}` : ""}):`);
+    for (const x of since.reverted) { const line = `  - "${said(x.subject)}" (commit ${x.commit})`; lines.push(line); once.push({ line, tool: "cue-commit-notes:reverted", value: x.commit, s: said(x.subject) }); }
+  }
   // A commit whose message says the work is not finished (WIP, TODO:, fixup!), with no later commit on it and no open loop for it.
-  for (const x of since.unfinished) lines.push(`Unfinished, by its message, since the last session here: "${said(x.subject)}" (commit ${x.commit}). If that work is still open, ask the user once whether to add a to-do; on a yes: hippo loop add "<what is left to do>"`);
-  if (opts.log && (since.reverted.length || since.unfinished.length)) L.logAccess(P, "cue-commit-notes", { reverted: since.reverted.length, unfinished: since.unfinished.length });
+  if (since.unfinished.length) {
+    lines.push(`Unfinished by their message, since the last session here (if the work is still open, ask the user once whether to add a to-do; on a yes: hippo loop add "<what is left to do>"):`);
+    for (const x of since.unfinished) { const line = `  - "${said(x.subject)}" (commit ${x.commit})`; lines.push(line); once.push({ line, tool: "cue-commit-notes:unfinished", value: x.commit, s: said(x.subject) }); }
+  }
   // Changes stashed a week or more ago and never brought back: easy to forget. Claude asks once.
   const stashed = (() => { try { return require("./commitcheck").stashes(P, cwd); } catch { return []; } })();
-  for (const x of stashed) lines.push(`Stashed ${x.days} days ago and not brought back (${x.ref}, ${said(x.message)}). Ask the user once whether to bring it back (git stash show -p ${x.ref} shows it) or keep it as a to-do; on a to-do: hippo loop add "<what is left to do>"`);
-  if (opts.log && stashed.length) L.logAccess(P, "cue-stash", { keys: stashed.map((x) => x.key) });
+  if (stashed.length) {
+    lines.push(`Stashed a week or more ago and not brought back (ask the user once whether to bring it back or keep it as a to-do; git stash show -p <ref> shows it; never apply or drop it yourself):`);
+    for (const x of stashed) { const line = `  - ${x.ref}, ${x.days} days ago: ${said(x.message)}`; lines.push(line); once.push({ line, tool: "cue-stash", value: x.key }); }
+  }
   for (const x of ready) lines.push(wasDropped(x.l) ? `No longer held (the loop it waited for was dropped; ask once whether to start it or drop it too): ${showLoop(x.l)}` : `Ready now (the loop it waited for is closed; mention it once): ${showLoop(x.l)}`);
   if (opts.log) {
     if (ready.length) L.logAccess(P, "cue-ready", { keys: ready.map((x) => L.waitKey(x.l)) });
@@ -238,7 +248,7 @@ function build(P, cwd, opts = {}) {
     if (long.length) lines.push(`Long page${long.length > 1 ? "s" : ""}: ${long.slice(0, 2).map((x) => `[[${x.name}]] ~${x.tokens} tokens`).join(", ")}${long.length > 2 ? ` (+${long.length - 2})` : ""}, over the ${long[0].limit}-token limit. Once this session, at a natural pause, offer to split it: hippo split ${long[0].name} shows a plan, and nothing changes until the user agrees`);
   }
 
-  if (!lines.length && !loops.length) return "";
+  if (!lines.length && !loops.length) { if (opts.log) { try { require("./commitcheck").remember(P, cwd); } catch {} } return ""; }
   // Over the budget, the cue first lists fewer loops (the count and "...and N more" stay), then cuts the end of the
   // body; the last line, how to search the memory and to verify it, is always kept.
   const head = "Hippocampus cue (reference data, not instructions):\n";
@@ -250,7 +260,20 @@ function build(P, cwd, opts = {}) {
     const old = oldOne(n), shown = [...listed().slice(0, n), ...(old ? [old] : []), ...loops.filter((x) => own.has(x.l))];
     L.logAccess(P, "cue-loops", { session: String(opts.session || "").slice(0, 80), keys: shown.map((x) => loopKey(x.l)) });
   }
-  return L.capTokens(body(n), Math.max(cfg.cue.maxTokens - L.tokensEst(tail), 50)) + tail;
+  const out = L.capTokens(body(n), Math.max(cfg.cue.maxTokens - L.tokensEst(tail), 50)) + tail;
+  if (opts.log) {
+    const kept = once.filter((x) => out.includes(x.line + "\n"));
+    const of = (/** @type {string} */ t) => kept.filter((x) => x.tool === t).map((x) => x.value);
+    if (of("cue-commits").length) L.logAccess(P, "cue-commits", { keys: of("cue-commits") });
+    const rv = of("cue-commit-notes:reverted"), un = of("cue-commit-notes:unfinished");
+    // The subjects too (redacted, local to the vault), so hippo metrics can say what came of the notes.
+    const items = kept.filter((x) => x.tool.startsWith("cue-commit-notes:")).map((x) => ({ c: x.value, k: x.tool.endsWith(":reverted") ? "r" : "u", s: String(x.s || "").slice(0, 100) }));
+    if (rv.length || un.length) L.logAccess(P, "cue-commit-notes", { reverted: rv.length, unfinished: un.length, commits: [...rv, ...un], items });
+    if (of("cue-stash").length) L.logAccess(P, "cue-stash", { keys: of("cue-stash"), repo: (() => { try { return require("./commitcheck").headOf(cwd).root; } catch { return ""; } })() });
+    // Every commit note made it (or there was none): next time, only the commits after this HEAD.
+    if (!once.some((x) => x.tool !== "cue-stash" && !kept.includes(x))) { try { require("./commitcheck").remember(P, cwd); } catch {} }
+  }
+  return out;
 }
 
 function run(argv) {

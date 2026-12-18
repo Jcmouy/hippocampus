@@ -176,6 +176,23 @@ function knownRepos(P, { maxEpisodes = Infinity } = {}) {
   }
   return [...found.values()];
 }
+/**
+ * Stashes left for decay.stashDays or more in the repositories you worked in: the known ones, and every repository a
+ * session started in during the last 30 days (.commit-seen.json), so one in a project you stopped opening is not lost.
+ * @returns {Array<{repo: string, ref: string, days: number, message: string}>}
+ */
+function oldStashes(P) {
+  const days = Number(L.config(P).decay.stashDays);
+  if (!(days > 0)) return [];
+  const dirs = new Map(knownRepos(P).map((d) => [L.norm(d), d]));
+  try {
+    const seen = JSON.parse(fs.readFileSync(path.join(P.vault, ".commit-seen.json"), "utf8")) || {};
+    for (const [k, v] of Object.entries(seen)) if (v && Date.now() - Number(v.at) < 30 * 864e5 && !dirs.has(k)) dirs.set(k, String(v.dir || k));
+  } catch {}
+  const C = require("./commitcheck"), out = [];
+  for (const d of dirs.values()) { try { if (fs.existsSync(d)) for (const x of C.stashes(P, d, { days, all: true })) out.push({ repo: path.basename(d), ref: x.ref, days: x.days, message: x.message }); } catch {} }
+  return out.sort((a, b) => b.days - a.days);
+}
 /** The branch names a repository has, local and remote ("origin/feature/x" counts as "feature/x"), read from .git. */
 function gitBranches(dir) {
   const out = new Set();
@@ -415,8 +432,8 @@ function run(argv) {
     row.reasons.push(c.gone ? `names ${c.file}, which is no longer in ${c.repo} (deleted or moved, ${c.date}): update or re-verify`
       : `names ${c.file}, which changed in ${c.repo} on ${c.date}, after this page's last update (${c.updated}): re-verify`);
   }
-  const lp = oldLoops(P), gone = goneBranchLoops(P), freed = droppedFreed(P);
-  if (!rows.length && !old.length && !oldErr.length && !lp.overdue.length && !lp.old.length && !lp.named.length && !lp.dupes.length && !lp.ignored.length && !lp.skipped.length && !lp.archivable && !lp.waitHints.length && !gone.length && !freed.length) console.log("nothing to review.");
+  const lp = oldLoops(P), gone = goneBranchLoops(P), freed = droppedFreed(P), stashed = oldStashes(P);
+  if (!stashed.length && !rows.length && !old.length && !oldErr.length && !lp.overdue.length && !lp.old.length && !lp.named.length && !lp.dupes.length && !lp.ignored.length && !lp.skipped.length && !lp.archivable && !lp.waitHints.length && !gone.length && !freed.length) console.log("nothing to review.");
   for (const r of rows) console.log(`- [[${r.name}]]\n    ${r.reasons.join("\n    ")}`);
   if (old.length) console.log(`Dead ends older than ${cfg.deadEndDays} days and not brought up in that time (check the reason still holds; delete the line in dead-ends.md if not):\n${old.map((d) => `- line ${d.line}, ${d.age} days: ${d.tried.slice(0, 100)}`).join("\n")}`);
   if (oldErr.length) console.log(`Known errors older than ${cfg.knownErrorDays} days and not brought up in that time (check the fix still works; delete the line in known-errors.md if not):\n${oldErr.map((k) => `- line ${k.line}, ${k.age} days: ${k.error.slice(0, 100)}`).join("\n")}`);
@@ -429,9 +446,10 @@ function run(argv) {
   if (lp.waitHints.length) console.log(`Open loops whose text says they wait on someone, with no @waiting (mark one and the cue only counts it, then asks once whether to follow up: hippo loop wait <words> --on <who>):\n${lp.waitHints.slice(0, 10).map((r) => `- ${loopLine(r.l)}${r.words ? ` (hippo loop wait ${r.words} --on <who>)` : ""}`).join("\n")}${lp.waitHints.length > 10 ? `\n- ...and ${lp.waitHints.length - 10} more` : ""}`);
   if (gone.length) console.log(`Branch reminders whose branch is in none of your known repositories (merged and deleted, or renamed), so they can never come up (close it, drop it, or point it at the new branch):\n${gone.slice(0, 10).map((x) => `- branch ${x.b.join(", ")}: ${loopLine(x.l)}${x.words ? ` (hippo loop close ${x.words})` : ""}`).join("\n")}`);
   if (freed.length) console.log(`Open loops freed when the loop they waited for was dropped (not done), untouched for ${cfg.freedDays} days or more (start it, or drop it too if it depended on that work):\n${freed.slice(0, 10).map((x) => `- freed ${x.days} days ago: ${loopLine(x.l)}${x.words ? ` (hippo loop drop ${x.words})` : ""}`).join("\n")}`);
+  if (stashed.length) console.log(`Stashes left for ${cfg.stashDays} or more days in your repositories (ask whether to bring each back, keep it as a to-do or drop it; the user runs git stash pop or git stash drop):\n${stashed.slice(0, 10).map((x) => `- ${x.repo} ${x.ref}, ${x.days} days: ${L.redact(L.stripInvisible(x.message))}`).join("\n")}${stashed.length > 10 ? `\n- ...and ${stashed.length - 10} more` : ""}`);
   if (lp.archivable) console.log(`Closed loops closed more than ${L.config(P).loops.archiveDays} days ago: ${lp.archivable} (hippo loop archive --apply moves them to open-loops-archive.md, so open-loops.md stays short; nothing is deleted)`);
   if (lp.dupes.length) console.log(`Open loops that look like the same to-do written twice (merge them: fold one into the other, then hippo loop drop <words> for the copy):\n${lp.dupes.slice(0, 10).map((d) => `- ${Math.round(d.score * 100)}% alike:\n    ${loopLine(d.a)}\n    ${loopLine(d.b)}`).join("\n")}`);
   console.log("\nThis report changes nothing. Archiving is per page and needs the user's approval: hippo decay --apply <page>. The one exception: with lessons.autoArchive on, sleep archives lessons that no session confirmed (undo with --restore).");
 }
-module.exports = { report, oldLoops, goneBranchLoops, droppedFreed, gitBranches, ignoredLoops, skippedLoops, loopDupes, oldDeadEnds, oldKnownErrors, changedFiles, namedFiles, staleLine, knownRepos, run, archivePage, weakLessons, autoArchiveLessons };
+module.exports = { report, oldLoops, oldStashes, goneBranchLoops, droppedFreed, gitBranches, ignoredLoops, skippedLoops, loopDupes, oldDeadEnds, oldKnownErrors, changedFiles, namedFiles, staleLine, knownRepos, run, archivePage, weakLessons, autoArchiveLessons };
 if (require.main === module) run(process.argv.slice(2));

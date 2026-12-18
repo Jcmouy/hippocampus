@@ -44,7 +44,7 @@ test("a reverted merge is offered as a dead end by its branch's words, not the m
   git(repo, "merge", "-q", "--no-ff", "feature-seat-lock", "-m", "Merge pull request #4 from someone/feature-seat-lock");
   git(repo, "revert", "--no-edit", "-m", "1", "HEAD");
   const c = cue.build(P, repo, { log: true, session: "s2" });
-  assert.match(c, /Reverted since the last session here: "the feature seat lock branch \(pull request #4\)"/);
+  assert.match(c, /Reverted since the last session here \(.*\):\n  - "the feature seat lock branch \(pull request #4\)"/);
   assert.doesNotMatch(c, /Merge pull request #4/);
 });
 
@@ -56,7 +56,7 @@ test("a stash left for a week is named once at the session start, without who ma
   try { git(repo, "stash", "push", "-q", "-m", "half the cart rewrite"); } finally { delete process.env.HIPPO_TEST_DATE; }
   fs.writeFileSync(path.join(repo, "cart.js"), "c\n"); git(repo, "stash", "push", "-q", "-m", "this morning's try"); // too new
   const c = cue.build(P, repo, { log: true, session: "s1" });
-  assert.match(c, /Stashed 10 days ago and not brought back \(stash@\{1\}, on main: half the cart rewrite\)\. Ask the user once whether to bring it back \(git stash show -p stash@\{1\} shows it\)/);
+  assert.match(c, /Stashed a week or more ago and not brought back \(ask the user once whether to bring it back or keep it as a to-do; git stash show -p <ref> shows it; never apply or drop it yourself\):\n  - stash@\{1\}, 10 days ago: on main: half the cart rewrite\n/);
   assert.doesNotMatch(c, /this morning's try|example\.com/);
   assert.doesNotMatch(cue.build(P, repo, { log: true, session: "s2" }), /Stashed/); // named once
   fs.writeFileSync(P.config, JSON.stringify({ cue: { stashDays: 0 } }));
