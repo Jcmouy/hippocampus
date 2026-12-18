@@ -63,11 +63,15 @@ function oldKnownErrors(P) {
  * Open loops to look at again: those whose @due day has passed, and those written down more than decay.loopDays ago
  * with no due day still ahead (the cue lists the newest loops, so old ones can sit unseen).
  */
+/** Words that say a loop waits on someone else (English and Spanish). */
+const WAIT_WORDS = /\b(?:wait(?:ing)?\s+(?:for|on)\s+(?:the\s+|a\s+|an\s+|their\s+|his\s+|her\s+)?(?![0-9])\w|awaiting\b|pending\s+(?:review|approval|reply|answer)|esperando\s+(?:a|al|la|el|que|por|respuesta)\b|esperar\s+(?:a|al|la|el|que|por|respuesta)\b|a\s+la\s+espera\s+de)/i;
 function oldLoops(P) {
   const days = L.config(P).decay.loopDays;
   const archivable = require("./loop").archive(P, {}).lines.length;
   const rows = L.openLoops(P).filter((l) => !L.loopSnoozed(l)).map((l) => ({ l, age: L.loopDate(l) ? -(L.daysUntil(L.loopDate(l)) ?? 0) : null, left: L.daysUntil(L.loopDue(l)) }));
-  const old = days > 0 ? rows.filter((r) => r.age !== null && r.age > days && r.left === null && !L.loopWaiting(r.l)).sort((a, b) => (b.age ?? 0) - (a.age ?? 0)) : [];
+  const open = L.openLoops(P), B = require("./loop");
+  // A loop that waits for another open loop (@needs) is not old: it cannot start yet.
+  const old = days > 0 ? rows.filter((r) => r.age !== null && r.age > days && r.left === null && !L.loopWaiting(r.l) && !B.blocker(open, r.l)).sort((a, b) => (b.age ?? 0) - (a.age ?? 0)) : [];
   const listed = new Set(old.map((r) => r.l));
   return {
     dupes: loopDupes(P),
@@ -76,6 +80,8 @@ function oldLoops(P) {
     old,
     ignored: ignoredLoops(P).filter((r) => !listed.has(r.l)), // an old loop is listed once, with the old ones
     archivable,
+    // Loops whose own text says they wait on someone, with no @waiting: marking them keeps them out of the way.
+    waitHints: rows.filter((r) => !L.loopWaiting(r.l) && WAIT_WORDS.test(L.loopText(r.l))).map((r) => ({ ...r, words: B.wordsFor(P, r.l) })),
   };
 }
 
@@ -342,7 +348,7 @@ function run(argv) {
       : `names ${c.file}, which changed in ${c.repo} on ${c.date}, after this page's last update (${c.updated}): re-verify`);
   }
   const lp = oldLoops(P);
-  if (!rows.length && !old.length && !oldErr.length && !lp.overdue.length && !lp.old.length && !lp.named.length && !lp.dupes.length && !lp.ignored.length && !lp.archivable) console.log("nothing to review.");
+  if (!rows.length && !old.length && !oldErr.length && !lp.overdue.length && !lp.old.length && !lp.named.length && !lp.dupes.length && !lp.ignored.length && !lp.archivable && !lp.waitHints.length) console.log("nothing to review.");
   for (const r of rows) console.log(`- [[${r.name}]]\n    ${r.reasons.join("\n    ")}`);
   if (old.length) console.log(`Dead ends older than ${cfg.deadEndDays} days and not brought up in that time (check the reason still holds; delete the line in dead-ends.md if not):\n${old.map((d) => `- line ${d.line}, ${d.age} days: ${d.tried.slice(0, 100)}`).join("\n")}`);
   if (oldErr.length) console.log(`Known errors older than ${cfg.knownErrorDays} days and not brought up in that time (check the fix still works; delete the line in known-errors.md if not):\n${oldErr.map((k) => `- line ${k.line}, ${k.age} days: ${k.error.slice(0, 100)}`).join("\n")}`);
@@ -351,6 +357,7 @@ function run(argv) {
   if (lp.old.length) console.log(`Open loops older than ${cfg.loopDays} days (close with [x] ... done YYYY-MM-DD, keep, snooze with @after:YYYY-MM-DD, or add @due:YYYY-MM-DD or @when:<word>):\n${lp.old.slice(0, 25).map((r) => `- ${r.age} days: ${loopLine(r.l)}`).join("\n")}${lp.old.length > 25 ? `\n- ...and ${lp.old.length - 25} more` : ""}`);
   if (lp.named.length) console.log(`Open loops whose text names a deadline but that have no @due (the cue counts that day as due; add @due if it is the real deadline, or another day, or close the loop if that day has passed and it is done):\n${lp.named.slice(0, 25).map((r) => `- @due:${r.day}? ${loopLine(r.l)}`).join("\n")}`);
   if (lp.ignored.length) console.log(`Open loops shown at the start of ${cfg.ignoredShows} or more sessions, on ${cfg.ignoredDays} or more days, and never changed (a reminder read and passed over each time: close it, snooze it, give it a due day, or drop it; hippo loop close|snooze|due|drop <words>):\n${lp.ignored.slice(0, 15).map((r) => `- shown in ${r.shows} sessions on ${r.days} days: ${loopLine(r.l)}`).join("\n")}${lp.ignored.length > 15 ? `\n- ...and ${lp.ignored.length - 15} more` : ""}`);
+  if (lp.waitHints.length) console.log(`Open loops whose text says they wait on someone, with no @waiting (mark one and the cue only counts it, then asks once whether to follow up: hippo loop wait <words> --on <who>):\n${lp.waitHints.slice(0, 10).map((r) => `- ${loopLine(r.l)}${r.words ? ` (hippo loop wait ${r.words} --on <who>)` : ""}`).join("\n")}${lp.waitHints.length > 10 ? `\n- ...and ${lp.waitHints.length - 10} more` : ""}`);
   if (lp.archivable) console.log(`Closed loops closed more than ${L.config(P).loops.archiveDays} days ago: ${lp.archivable} (hippo loop archive --apply moves them to open-loops-archive.md, so open-loops.md stays short; nothing is deleted)`);
   if (lp.dupes.length) console.log(`Open loops that look like the same to-do written twice (merge them: fold one into the other, then hippo loop drop <words> for the copy):\n${lp.dupes.slice(0, 10).map((d) => `- ${Math.round(d.score * 100)}% alike:\n    ${loopLine(d.a)}\n    ${loopLine(d.b)}`).join("\n")}`);
   console.log("\nThis report changes nothing. Archiving is per page and needs the user's approval: hippo decay --apply <page>. The one exception: with lessons.autoArchive on, sleep archives lessons that no session confirmed (undo with --restore).");

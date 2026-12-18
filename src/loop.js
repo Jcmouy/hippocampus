@@ -7,7 +7,7 @@ const L = require("./lib");
 
 const ACTIONS = ["list", "add", "close", "drop", "snooze", "due", "wait", "reopen", "archive"];
 const USAGE = "hippo loop close|drop|snooze|due <words from the loop> [--day YYYY-MM-DD | --days N]  (snooze: 7 days unless told)\n"
-  + "hippo loop add \"<text>\" [--project name] [--due YYYY-MM-DD] [--when word] [--every week] [--after YYYY-MM-DD] [--waiting-on who] [--force]\n"
+  + "hippo loop add \"<text>\" [--project name] [--due YYYY-MM-DD] [--when word] [--every week] [--after YYYY-MM-DD] [--waiting-on who] [--needs \"words from the loop it waits for\"] [--force]\n"
   + "hippo loop wait <words from the loop> --on <who> | --off  (waiting on someone else: shown apart, never offered as old)\n"
   + "hippo loop reopen <words from a closed loop>  (undoes a close or a drop, also one moved to open-loops-archive.md)\n"
   + "hippo loop list [words] [--project name] [--limit N] [--waiting]  (open loops only, in the session-start order)\n"
@@ -25,6 +25,18 @@ function find(lines, words) {
     const t = loopWords(x.line);
     return q.every((w) => t.has(w));
   });
+}
+/**
+ * The open loop that a loop waits for (@needs: all of its words are in that loop's text), or "" when none is open, so
+ * the loop can start. A loop never waits for itself.
+ * @param {string[]} open open loop lines, without "- [ ] "
+ * @param {string} l
+ */
+function blocker(open, l) {
+  const w = L.loopNeeds(l);
+  if (!w) return "";
+  const hit = find(open.map((x) => "- [ ] " + x), w).find((h) => h.line.slice(6) !== l);
+  return hit ? hit.line.slice(6) : "";
 }
 /**
  * The fewest words, taken in order from the start of a loop's text, that pick out only that open loop, so a note can
@@ -97,6 +109,8 @@ function edit(P, action, words, opts = {}) {
   else if (action === "drop") after = `- [x] ${text} dropped ${L.today()}`;
   else if (action === "wait") {
     if (opts.off && !L.loopWaiting(line)) return fail(`That loop waits on no one: ${L.loopText(text).slice(0, 160)}. Nothing was changed.`);
+    // The same name again keeps the day the wait started (the cue's follow-up counts from it).
+    if (!opts.off && L.loopWaiting(line).toLowerCase() === who.toLowerCase()) return { ok: true, message: `Already waiting on ${L.loopWaiting(line)}: ${L.loopText(text).slice(0, 160)}. Nothing was changed.`, before: line, after: line, added: [] };
     after = opts.off ? dropTag(line, "waiting") : `${dropTag(line, "waiting")} ${waitTag(who)}`;
   } else {
     const day = dayFor(action, { day: opts.day || "", days: opts.days === undefined ? "" : String(opts.days) });
@@ -107,11 +121,13 @@ function edit(P, action, words, opts = {}) {
   lines[i] = after;
   L.writeAtomic(P.loops, lines.join(eol));
   // The day the wait started, for the cue's follow-up nudge (cue.followUpDays).
-  if (action === "wait" && !opts.off) L.logAccess(P, "loop-wait", { key: L.waitKey(after), who });
+  if (action === "wait" && !opts.off) L.logAccess(P, "loop-wait", { key: L.waitKey(after), who, day: L.loopDate(text) });
   const added = action === "close" ? require("./repeat").renew(P) : [];
+  // Loops that waited for this one (@needs) and now wait for no open loop.
+  const freed = action === "close" || action === "drop" ? L.openLoops(P).filter((l) => L.loopNeeds(l) && find(["- [ ] " + text], L.loopNeeds(l)).length && !blocker(L.openLoops(P), l)) : [];
   const note = action === "snooze" && L.loopDue(after) && L.loopAfter(after) > L.loopDue(after) ? ` (its due day ${L.loopDue(after)} comes first, so it stays hidden until it is overdue)` : "";
   const verb = { close: "Closed", drop: "Dropped", snooze: `Snoozed until ${L.loopAfter(after)}${note}`, due: `Due on ${L.loopDue(after)}`, wait: opts.off ? "No longer waiting" : `Waiting on ${who}` }[action];
-  return { ok: true, message: `${verb}: ${L.loopText(text).slice(0, 160)}${added.length ? `\nNext repeat added: ${added.map((a) => L.loopShow(a.replace(/^- \[ \] /, ""))).join("; ")}` : ""}`, before: line, after, added };
+  return { ok: true, message: `${verb}: ${L.loopText(text).slice(0, 160)}${added.length ? `\nNext repeat added: ${added.map((a) => L.loopShow(a.replace(/^- \[ \] /, ""))).join("; ")}` : ""}${freed.length ? `\nNow ready (it waited for this one): ${freed.map((l) => L.loopText(l).slice(0, 120)).join("; ")}` : ""}`, before: line, after, added };
 }
 
 /**
@@ -200,7 +216,7 @@ function archive(P, o = {}) {
  * newest first). Shared by hippo loop list and the MCP memory_open_loops. words keeps loops that have them all;
  * project keeps that project's loops; waiting keeps those waiting on someone else (@waiting); limit 0 lists all.
  * @param {any} P
- * @param {{context?: string, limit?: number, words?: string, project?: string, waiting?: boolean, more?: string}} [o]
+ * @param {{context?: string, branch?: string, limit?: number, words?: string, project?: string, waiting?: boolean, more?: string}} [o]
  */
 function list(P, o = {}) {
   let loops = L.openLoops(P);
@@ -210,9 +226,10 @@ function list(P, o = {}) {
   if (o.words && L.tokenize(o.words).length) { const keep = new Set(find(loops.map((l) => "- [ ] " + l), o.words).map((h) => h.i)); loops = loops.filter((_, n) => keep.has(n)); }
   if (!loops.length) return o.waiting && !proj && !o.words ? "No open loop waits on someone else." : proj || o.words || o.waiting ? "No open loop matches." : "No open loops.";
   const ctx = String(o.context || "");
-  const show = (/** @type {string} */ l) => L.stripInvisible(L.redact(L.loopShow(l)));
+  const all = L.openLoops(P);
+  const show = (/** @type {string} */ l) => { const b = blocker(all, l); return L.stripInvisible(L.redact((b ? `[after: ${L.loopText(b).replace(/^\d{4}-\d{2}-\d{2} (\([^)]*\) )?/, "").slice(0, 60)}] ` : "") + L.loopShow(l))); };
   const lim = Number.isFinite(o.limit) && Number(o.limit) >= 0 ? Math.floor(Number(o.limit)) : 15;
-  const ranked = require("./cue").rankLoops(loops, ctx, { dueDays: L.config(P).cue.dueDays });
+  const ranked = require("./cue").rankLoops(loops, ctx, { dueDays: L.config(P).cue.dueDays, branch: o.branch || "" });
   const due = ranked.filter((x) => x.due || (ctx && x.hit));
   const rest = ranked.filter((x) => !due.includes(x)).slice(0, lim ? Math.max(0, lim - due.length) : undefined);
   const left = ranked.length - due.length - rest.length;
@@ -231,13 +248,13 @@ function list(P, o = {}) {
  * already open in the same project (decay.loopDupes of all their words alike, or 60% of the new words already in it), naming it, so the same to-do is not written twice.
  * @param {any} P
  * @param {string} text
- * @param {{project?: string, due?: string, when?: string, every?: string, after?: string, waitingOn?: string, force?: boolean}} [o]
+ * @param {{project?: string, due?: string, when?: string, every?: string, after?: string, waitingOn?: string, needs?: string, force?: boolean}} [o]
  */
 function add(P, text, o = {}) {
   const fail = (/** @type {string} */ message) => ({ ok: false, message, line: "" });
   const t = L.stripInvisible(L.stripPrivate(text)).replace(/[\r\n]+/g, " ").replace(/\s+/g, " ").trim().replace(/^- \[[ x]\] /i, "").replace(/^\d{4}-\d{2}-\d{2} /, "");
   if (!t || !L.tokenize(t).length) return fail(`Say what the loop is: ${USAGE}`);
-  if (/@(?:due|when|every|after|waiting|repeated):/.test(t)) return fail("Put due days, triggers, repeats and who it waits on in --due, --when, --every, --after and --waiting-on, not in the text. Nothing was added.");
+  if (/@(?:due|when|every|after|waiting|needs|repeated):/.test(t)) return fail("Put due days, triggers, repeats, who it waits on and the loop it waits for in --due, --when, --every, --after, --waiting-on and --needs, not in the text. Nothing was added.");
   if (L.suspicious(t) || L.SECRET_PATTERNS.some(([re]) => re.test(t))) return fail("That text looks like a secret or an instruction, so it was not added. Nothing was added.");
   const tags = [];
   for (const [k, v] of [["due", o.due], ["after", o.after]]) if (v) { if (!L.validDay(v)) return fail(`--${k} needs a real day as YYYY-MM-DD (got ${v}). Nothing was added.`); tags.push(`@${k}:${v}`); }
@@ -251,6 +268,12 @@ function add(P, text, o = {}) {
     const { who, bad } = cleanWho(o.waitingOn);
     if (!who || bad) return fail(`--waiting-on needs a name${bad ? " that does not look like a secret or an instruction" : ""} (--waiting-on dana, or --waiting-on "the landlord"). Nothing was added.`);
     tags.push(waitTag(who));
+  }
+  if (o.needs !== undefined) {
+    const nw = L.stripInvisible(L.stripPrivate(String(o.needs))).replace(/["\r\n]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 80);
+    const hits = nw && L.tokenize(nw).length ? find(L.openLoops(P).map((l) => "- [ ] " + l), nw) : [];
+    if (hits.length !== 1) return fail(`--needs takes a few words from the one open loop this one waits for; ${hits.length ? `${hits.length} open loops have them, add a word` : "no open loop has all of them"}. Nothing was added.`);
+    tags.push(/\s/.test(nw) ? `@needs:"${nw}"` : `@needs:${nw}`);
   }
   const D = require("./deadends");
   const proj = /^\([^)]*\) /.test(t) ? "" : D.projectName(o.project || "") || D.projectOf(o.project === undefined ? process.cwd() : "");
@@ -279,12 +302,12 @@ function add(P, text, o = {}) {
 
 function run(argv) {
   const P = L.paths(L.vaultDir(argv));
-  const words = L.positional(argv, ["--day", "--days", "--project", "--due", "--when", "--every", "--after", "--limit", "--on", "--waiting-on"]);
+  const words = L.positional(argv, ["--day", "--days", "--project", "--due", "--when", "--every", "--after", "--limit", "--on", "--waiting-on", "--needs"]);
   const action = words.shift() || "";
   if (!action || !ACTIONS.includes(action)) { console.error(USAGE); process.exit(2); }
   if (action === "list") {
     const pr = L.opt(argv, "--project"), lim = L.opt(argv, "--limit");
-    console.log(list(P, { context: pr || process.cwd(), project: pr || "", words: words.join(" "), waiting: L.flag(argv, "--waiting"), limit: lim === undefined || lim === "" ? 0 : Number(lim), more: "(add --limit 0 to list them all)" }));
+    console.log(list(P, { context: pr || process.cwd(), branch: pr ? "" : L.gitBranch(process.cwd()), project: pr || "", words: words.join(" "), waiting: L.flag(argv, "--waiting"), limit: lim === undefined || lim === "" ? 0 : Number(lim), more: "(add --limit 0 to list them all)" }));
     return;
   }
   if (action === "archive") {
@@ -295,9 +318,9 @@ function run(argv) {
     return;
   }
   const r = action === "add"
-    ? add(P, words.join(" "), { project: argv.includes("--project") ? L.opt(argv, "--project") : undefined, due: L.opt(argv, "--due"), when: L.opt(argv, "--when"), every: L.opt(argv, "--every"), after: L.opt(argv, "--after"), waitingOn: argv.includes("--waiting-on") ? L.opt(argv, "--waiting-on") : undefined, force: L.flag(argv, "--force") })
+    ? add(P, words.join(" "), { project: argv.includes("--project") ? L.opt(argv, "--project") : undefined, due: L.opt(argv, "--due"), when: L.opt(argv, "--when"), every: L.opt(argv, "--every"), after: L.opt(argv, "--after"), waitingOn: argv.includes("--waiting-on") ? L.opt(argv, "--waiting-on") : undefined, needs: argv.includes("--needs") ? L.opt(argv, "--needs") : undefined, force: L.flag(argv, "--force") })
     : edit(P, action, words.join(" "), { day: L.opt(argv, "--day") || "", days: L.opt(argv, "--days") ?? undefined, on: L.opt(argv, "--on"), off: L.flag(argv, "--off") });
   (r.ok ? console.log : console.error)(r.message);
   if (!r.ok) process.exit(1);
 }
-module.exports = { edit, add, list, find, archive, wordsFor, dayFor, cleanWho, waitTag, run, ACTIONS, USAGE };
+module.exports = { edit, add, list, find, blocker, archive, wordsFor, dayFor, cleanWho, waitTag, run, ACTIONS, USAGE };

@@ -16,14 +16,14 @@ function findLoop(lines, orig) {
 /** Checks a [loop-update] candidate; returns "" when it can be applied, or why not. */
 function checkLoop(P, body) {
   const orig = field(body, "loop");
-  if (!orig || !(field(body, "now") || /^yes$/i.test(field(body, "done")))) return "candidate has no loop/now or done lines";
+  if (!orig || !(field(body, "now") || /^yes$/i.test(field(body, "done")) || /^off$/i.test(field(body, "waiting")))) return "candidate has no loop/now or done lines";
   if (!fs.existsSync(P.loops)) return "open-loops.md not found";
   const lines = L.stripBom(fs.readFileSync(P.loops, "utf8")).split(/\r?\n/);
   return findLoop(lines, orig) > -1 ? "" : "that loop is no longer open as written (closed or edited since): edit open-loops.md by hand";
 }
 /**
  * Applies a [loop-update]: "done: yes" closes the loop as "- [x] ... done YYYY-MM-DD"; "now: <text>" rewrites it,
- * keeping its date, its (project) and any @when, @due, @every, @after, @waiting or @repeated the new text leaves out. Closing an @every loop adds its next copy. Returns the new line.
+ * keeping its date, its (project) and any @when, @due, @every, @after, @waiting, @needs or @repeated the new text leaves out ("waiting: off" drops @waiting). Closing an @every loop adds its next copy. Returns the new line.
  */
 function applyLoop(P, body) {
   const why = checkLoop(P, body);
@@ -37,14 +37,17 @@ function applyLoop(P, body) {
   else {
     const head = (orig.match(/^(\d{4}-\d{2}-\d{2} )?(\([^)]*\) )?/) || [""])[0];
     let now = field(body, "now").replace(/^\d{4}-\d{2}-\d{2} /, "").replace(/^\([^)]*\) /, "");
+    if (!now) now = L.loopText(orig).replace(/^\d{4}-\d{2}-\d{2} /, "").replace(/^\([^)]*\) /, ""); // only "waiting: off"
     // A due day is kept unless the new text sets its own.
-    const keep = (orig.match(/@(?:when|due|every|after|waiting|repeated):(?:"[^"]+"|\S+)/g) || []).filter((t) => !now.includes(t) && !["@due:", "@every:", "@after:", "@waiting:", "@repeated:"].some((k) => t.startsWith(k) && now.includes(k)));
+    // "waiting: off" (the reply came, the next step is the user's again) drops the @waiting the loop had.
+    const off = /^off$/i.test(field(body, "waiting"));
+    const keep = (orig.match(/@(?:when|due|every|after|waiting|needs|repeated):(?:"[^"]+"|\S+)/g) || []).filter((t) => !(off && t.startsWith("@waiting:")) && !now.includes(t) && !["@due:", "@every:", "@after:", "@waiting:", "@needs:", "@repeated:"].some((k) => t.startsWith(k) && now.includes(k)));
     line = `- [ ] ${head}${now}${keep.length ? " " + keep.join(" ") : ""}`;
   }
   lines[i] = line;
   L.writeAtomic(P.loops, lines.join(eol));
   // A rewrite that now waits on someone else starts the wait today, for the cue's follow-up nudge.
-  if (L.loopWaiting(line) && L.loopWaiting(line).toLowerCase() !== L.loopWaiting(orig).toLowerCase()) L.logAccess(P, "loop-wait", { key: L.waitKey(line), who: L.loopWaiting(line) });
+  if (L.loopWaiting(line) && L.loopWaiting(line).toLowerCase() !== L.loopWaiting(orig).toLowerCase()) L.logAccess(P, "loop-wait", { key: L.waitKey(line), who: L.loopWaiting(line), day: L.loopDate(line.replace(/^- \[ \] /, "")) });
   // A repeating loop (@every) gets its next copy, due one interval after today.
   if (line.startsWith("- [x] ")) { const next = require("./repeat").renew(P); if (next.length) return `${line}${eol}${next.join(eol)}`; }
   return line;

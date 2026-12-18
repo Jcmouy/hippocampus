@@ -258,7 +258,7 @@ Return ONLY one JSON object (no prose, no code fences) with exactly these keys:
  "known_errors": [{"error":"the stable part of an error message that appeared","fix":"what fixed it, in one sentence"}],
  "dead_ends": [{"tried":"the approach that was tried or assumed, in a few words","why":"why it does not hold, as the session showed","evidence":"short quote or paraphrase from the transcript"}],
  "dead_end_updates": [{"dead_end":"id of a dead end in <vault_dead_ends>, such as D1","evidence":"short quote or paraphrase showing it now works or no longer holds"}],
- "loop_updates": [{"loop":"id of a loop in <vault_loops>, such as L2","now":"the loop reworded with what changed, or empty","waiting_on":"who the next step now waits on, or empty","done":false,"evidence":"short quote or paraphrase"}],
+ "loop_updates": [{"loop":"id of a loop in <vault_loops>, such as L2","now":"the loop reworded with what changed, or empty","waiting_on":"who the next step now waits on, none when the reply came, or empty","done":false,"evidence":"short quote or paraphrase"}],
  "violated": [{"lesson":"name of a lesson in <vault_lessons>","evidence":"short quote or paraphrase showing its mistake happened again","command":"the command that led to it, if there was one, else empty"}],
  "contradicted": [{"lesson":"name of a lesson in <vault_lessons>","evidence":"short quote or paraphrase showing the lesson is wrong or out of date"}]}
 wiki_proposals are PROPOSALS for the user to approve, never finished pages: give at most 2, and only when the session produced durable knowledge worth a page of its own; the default is an empty array. Use type "procedure" when the session carried out a multi-step task that worked and will likely be done again (a deploy, a release, a setup); its outline is the steps in order, with the checks that proved each one worked.
@@ -268,7 +268,7 @@ dead_ends are only for an approach this session actually tried or relied on and 
 dead_end_updates is only for a dead end in <vault_dead_ends> that this session clearly showed no longer holds (the approach now works, or the reason is gone); at most 2, and the default is an empty array. Never list again under dead_ends one that is already in <vault_dead_ends>.
 reinforced is only for a lesson in <vault_lessons> that this session clearly applied, repeated or proved right; the default is an empty array. Do not also list it under lessons.
 violated is only for a lesson in <vault_lessons> whose mistake happened again in this session (the lesson was right but not followed); contradicted is only for one this session showed to be wrong or out of date. Both default to empty arrays, and a lesson goes in at most one of reinforced, violated and contradicted.
-open_loops is only for follow-ups that are NOT already in <vault_loops>, and never for the upkeep of this memory itself (committing or pushing the vault, reviewing candidates, running lint). When the session touched a loop in <vault_loops>, give a loop_update instead: "done": true when the session finished it, or "now" with the loop reworded when what remains changed; leave a loop alone when nothing changed. At most 3 of each, default empty. When the session shows that the next step of a loop is now someone else's (a reply, a review, a deploy, a delivery), set "waiting_on" to who it waits on (a first name, a team or a role, never an email), with "now" empty if nothing else changed; for a new follow-up that waits on someone else, end its text with @waiting:<who>.
+open_loops is only for follow-ups that are NOT already in <vault_loops>, and never for the upkeep of this memory itself (committing or pushing the vault, reviewing candidates, running lint). When the session touched a loop in <vault_loops>, give a loop_update instead: "done": true when the session finished it, or "now" with the loop reworded when what remains changed; leave a loop alone when nothing changed. At most 3 of each, default empty. When the session shows that the next step of a loop is now someone else's (a reply, a review, a deploy, a delivery), set "waiting_on" to who it waits on (a first name, a team or a role, never an email), with "now" empty if nothing else changed; when a loop in <vault_loops> waits on someone (@waiting) and the session shows the reply or the delivery came, so the next step is the user's again, set "waiting_on" to "none"; for a new follow-up that waits on someone else, end its text with @waiting:<who>.
 Never propose again anything in <vault_rejected>, in any wording.${heldRule(held)}
 Rules: be factual, no invention; never include secrets, tokens, URLs with credentials or personal data (names, emails, addresses); skip trivia; at most 5 lessons and only ones that would change future behavior; empty arrays are fine.
 ${languageRule(language)}
@@ -459,14 +459,17 @@ function writeOutputs(P, tr, j, reviewed = [], shownLessons = [], shownLoops = [
     const line = byId.get(clean(x && x.loop, 10).toUpperCase());
     const done = !!x && (x.done === true || x.done === "true");
     let now = done ? "" : clean(x && x.now, 200);
-    if (!done && line) {
+    // "none": the reply came, so the loop stops waiting (its other tags stay).
+    const off = !done && !!line && /^(none|nobody|no one|-)$/i.test(clean(x && x.waiting_on, 20)) && !!L.loopWaiting(line);
+    if (off) now = now.replace(/@waiting:(?:"[^"]*"|\S*)/g, "").replace(/\s{2,}/g, " ").trim();
+    else if (!done && line) {
       // The next step is now someone else's: the rewrite carries one @waiting tag (applyLoop keeps the loop's other tags).
       const w = withWaiting(now, clean(x && x.waiting_on, 60));
       if (w.who && w.who.toLowerCase() !== L.loopWaiting(line).toLowerCase()) now = withWaiting(now || L.loopText(line.replace(/^- \[ \] /, "")), w.who).text;
       else now = w.text;
     }
-    if (!line || loopUpdates.some((u) => u.line === line) || (!done && (!now || now === clean(L.loopText(line), 200)))) continue;
-    loopUpdates.push({ line, done, now, evidence: clean(x && x.evidence, 200) });
+    if (!line || loopUpdates.some((u) => u.line === line) || (!done && !off && (!now || now === clean(L.loopText(line), 200)))) continue;
+    loopUpdates.push({ line, done, now, off, evidence: clean(x && x.evidence, 200) });
   }
   const proposals = (Array.isArray(j.wiki_proposals) ? j.wiki_proposals : []).slice(0, MAX_WIKI_PROPOSALS).map((x) => ({
     title: clean(x && x.title, 80), type: WIKI_PROPOSAL_TYPES.includes(clean(x && x.type, 20)) ? clean(x.type, 20) : "synthesis",
@@ -571,7 +574,7 @@ ${list(proposals.map((x) => `${x.title} (${x.type}): ${x.tldr}`))}
 ${list([...errors.map((x) => `${x.error} -> ${x.fix}`), ...errorUpdates.map((x) => `${x.error} -> new fix: ${x.fix} (was: ${x.oldFix})`)])}
 
 ## Loop updates
-${list(loopUpdates.map((x) => `${x.done ? "done" : "now: " + x.now} <- ${L.loopText(x.line).slice(0, 120)}`))}
+${list(loopUpdates.map((x) => `${x.done ? "done" : x.off && !x.now ? "no longer waiting" : "now: " + x.now + (x.off ? " (no longer waiting)" : "")} <- ${L.loopText(x.line).slice(0, 120)}`))}
 
 ## Lessons broken or shown wrong
 ${list([...[...broken].map(([n, b]) => `[[${n}]] broken: ${b.evidence}`), ...[...wrong].map(([n, ev]) => `[[${n}]] shown wrong: ${ev}`)])}
@@ -615,7 +618,7 @@ ${flagged ? "\n> WARNING: instruction-like or invisible text was detected in thi
       ...deadUpdates.map((x) => `### ${sid8}-C${++n} [dead-end-remove] no longer holds: ${x.tried.slice(0, 70)}\ndead-end: ${x.line}\nevidence: ${x.evidence || "seen in the session"}\n${origin(x.evidence)}accepting removes this line from dead-ends.md\n`),
       ...corrections.map((x) => `### ${sid8}-C${++n} [correction] [[${x.page}]] may be out of date\npage says: ${x.claim}\nsession showed: ${x.correction}\nevidence: ${x.evidence}\n${origin(x.correction, x.evidence)}verify against the current state before editing the page; if both can be true, add a ## Contradictions note instead\n`),
       ...proposals.map((x) => `### ${sid8}-C${++n} [wiki-page/${x.type}] ${x.title}\n${x.tldr}\noutline: ${x.outline.join("; ") || "(none)"}\n${dupNote(x.dup)}${x.docs.map((d) => `repo-doc: ${d} already documents this: link to it from the page instead of copying its steps\n`).join("")}evidence: proposed by sleep; the user decides and /brain inbox drafts it with the user\n${origin(`${x.title} ${x.tldr}`)}`),
-      ...loopUpdates.map((x) => `### ${sid8}-C${++n} [loop-update] ${x.done ? "done" : "update"}: ${L.loopText(x.line).slice(0, 70)}\nloop: ${x.line}\n${x.done ? "done: yes" : `now: ${x.now}`}\nevidence: ${x.evidence || "seen in the session"}\n${origin(x.now, x.evidence)}accepting ${x.done ? `closes this loop in open-loops.md${L.loopEvery(x.line) ? " and adds its next repeat" : ""}` : "rewrites this loop in open-loops.md (date, project, @when, @due, @every, @after and @waiting kept)"}\n`),
+      ...loopUpdates.map((x) => `### ${sid8}-C${++n} [loop-update] ${x.done ? "done" : "update"}: ${L.loopText(x.line).slice(0, 70)}\nloop: ${x.line}\n${x.done ? "done: yes" : `${x.now ? `now: ${x.now}\n` : ""}${x.off ? "waiting: off\n" : ""}`.replace(/\n$/, "")}\nevidence: ${x.evidence || "seen in the session"}\n${origin(x.now, x.evidence)}accepting ${x.off && !x.done ? "takes its @waiting off (the reply came) and " : ""}${x.done ? `closes this loop in open-loops.md${L.loopEvery(x.line) ? " and adds its next repeat" : ""}` : `rewrites this loop in open-loops.md (date, project, @when, @due, @every, @after, @needs${x.off ? "" : " and @waiting"} kept)`}\n`),
       ...lessonProps.map((x) => (x.kind === "lesson-trigger"
         ? `### ${sid8}-C${++n} [lesson-trigger] Reminder before the command for [[${x.name}]]\nlesson: ${x.name}\nbroken: ${x.times} times (its mistake happened again)\n${x.command ? `trigger: ${x.command}\n` : ""}evidence: ${x.evidence}\naccepting adds triggers: [${x.command || "<command>"}] to the lesson, so it shows before that command${x.command ? " (another one: --trigger \"<command>\")" : "; give the command with --trigger \"<command>\""}\n`
         : `### ${sid8}-C${++n} [lesson-archive] [[${x.name}]] may be wrong\nlesson: ${x.name}\nscore: ${L.lessonScore(x.e)} (confirmed ${x.e.hits || 0} time(s), shown wrong ${x.e.wrong} time(s))\nevidence: ${x.evidence}\naccepting archives the lesson (undo: hippo decay --restore ${x.name}); if only part is wrong, edit the page instead\n`)),

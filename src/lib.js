@@ -420,13 +420,19 @@ const EVERY_RE = /@every:(\S+)/g;
 const AFTER_RE = /@after:(\S+)/g;
 // Waiting for someone else (GTD's "waiting for"): "@waiting:dana" or "@waiting:\"the landlord\"". The cue shows these
 // apart, as a count, and never offers them as old loops: the next step is someone else's.
-const WAITING_RE = /@waiting:(?:"([^"]+)"|(\S+))/g;
-/** Who a loop waits on ("" when it waits on no one). */
+// A value with an opening quote and no closing one is not a tag: it stays in the text, and hippo lint reports it.
+const WAITING_RE = /@waiting:(?:"([^"]+)"|([^"\s]\S*))/g;
+// A loop that can start only once another is closed: "@needs:\"pull request 1\"" (words from that loop's text). While an
+// open loop has all of those words, the cue counts this one apart; once it is closed, this one comes back on its own.
+const NEEDS_RE = /@needs:(?:"([^"]+)"|([^"\s]\S*))/g;
+/** The words of the loop this one waits for (@needs), or "". */
+const loopNeeds = (l) => { const m = String(l).match(/@needs:(?:"([^"]+)"|([^"\s]\S*))/); return m ? String(m[1] || m[2]).trim() : ""; };
 /** A loop's key that stays the same when its tags change (a new due day, a snooze, who it waits on): hippo loop wait logs it, the cue reads it. */
 const waitKey = (l) => require("crypto").createHash("sha1").update(loopText(String(l).replace(/^- \[[ x]\] /i, "")).toLowerCase()).digest("hex").slice(0, 10);
-const loopWaiting = (l) => { const m = String(l).match(/@waiting:(?:"([^"]+)"|(\S+))/); return m ? String(m[1] || m[2]).trim() : ""; };
+/** Who a loop waits on ("" when it waits on no one). */
+const loopWaiting = (l) => { const m = String(l).match(/@waiting:(?:"([^"]+)"|([^"\s]\S*))/); return m ? String(m[1] || m[2]).trim() : ""; };
 // "@repeated:week" marks a repeat whose next copy was already added (src/repeat.js): bookkeeping, never shown.
-const loopText = (l) => String(l).replace(TRIGGER_RE, "").replace(DUE_RE, "").replace(EVERY_RE, "").replace(AFTER_RE, "").replace(WAITING_RE, "").replace(/@repeated:\S+/g, "").replace(/\s{2,}/g, " ").trim();
+const loopText = (l) => String(l).replace(TRIGGER_RE, "").replace(DUE_RE, "").replace(EVERY_RE, "").replace(AFTER_RE, "").replace(WAITING_RE, "").replace(NEEDS_RE, "").replace(/@repeated:\S+/g, "").replace(/\s{2,}/g, " ").trim();
 const EVERY_UNITS = { d: "d", day: "d", days: "d", daily: "d", w: "w", week: "w", weeks: "w", weekly: "w", m: "m", month: "m", months: "m", monthly: "m", y: "y", year: "y", years: "y", yearly: "y" };
 /** A repeat as {n, unit: d|w|m|y} from "week", "2w", "monthly"..., or null when it is not one (hippo lint reports those). */
 function parseEvery(v) {
@@ -498,11 +504,43 @@ const isShellTool = (name) => SHELL_TOOLS.includes(String(name || ""));
 function triggerMatches(trigger, haystack) {
   const t = normMatch(trigger), h = normMatch(haystack);
   if (!t || !h) return false;
+  // "@when:branch:<name>" (or branch:release/*) matches the git branch the session starts on ("branch:<name>" as the
+  // whole context) and a "git checkout|switch <name>" command, never a word or a path.
+  if (t.startsWith("branch:")) {
+    const own = h.match(/^branch:(\S+)$/);
+    const names = own ? [own[1]] : [...h.matchAll(/\bgit\s+(?:checkout|switch)\s+(?:-[bBcC]\s+)?([^\s;&|'"]+)/g)].map((x) => x[1]);
+    return names.some((b) => branchMatches(t.slice(7), b));
+  }
   if (/[/.]/.test(t)) return h.includes(t);
   const esc = t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "[\\s_-]+");
   return new RegExp(`(^|[^a-z0-9])${esc}($|[^a-z0-9])`).test(h);
 }
 /** Loops whose trigger appears in the text, as {line, text}. */
+/** A branch name against a trigger's branch: the same name, or a prefix when the trigger ends with "*". */
+function branchMatches(want, branch) {
+  const w = normMatch(want).trim(), b = normMatch(branch).trim();
+  if (!w || !b) return false;
+  return w.endsWith("*") ? b.startsWith(w.slice(0, -1)) : b === w;
+}
+/** The git branch checked out in a folder or one above it ("" when none, or HEAD is detached). Reads .git/HEAD only. */
+function gitBranch(dir) {
+  try {
+    let d = path.resolve(String(dir || ""));
+    for (let n = 0; n < 40; n++) {
+      const g = path.join(d, ".git");
+      if (fs.existsSync(g)) {
+        let gd = g;
+        if (fs.statSync(g).isFile()) { const m = fs.readFileSync(g, "utf8").match(/^gitdir:\s*(.+)$/m); if (!m) return ""; gd = path.resolve(d, m[1].trim()); }
+        const head = fs.readFileSync(path.join(gd, "HEAD"), "utf8");
+        return ((head.match(/^ref: refs\/heads\/(.+)$/m) || [])[1] || "").trim();
+      }
+      const up = path.dirname(d);
+      if (up === d) break;
+      d = up;
+    }
+  } catch {}
+  return "";
+}
 function triggeredLoops(P, text) {
   return openLoops(P).filter((l) => !loopSnoozed(l) && loopTriggers(l).some((t) => triggerMatches(t, text))).map((l) => ({ line: l, text: loopShow(l) }));
 }
@@ -572,5 +610,5 @@ module.exports = {
   tokenize, STOPWORDS, stripPrivate, stripBom, readStrength, writeStrength, reinforce, lessonEvent, lessonScore, markLesson,
   expandHome, vaultDir, paths, config, DEFAULTS, noteLanguage, redact, stripInvisible, suspicious, tokensEst, capTokens,
   SECRET_PATTERNS, INJECTION_RES, INVISIBLE_TEST, listTranscripts, readTranscript, outsideTool, parseFrontmatter, fmOf, walk,
-  readJsonl, appendJsonl, logAccess, openLoops, inboxNotes, markInboxReviewed, newInboxNotes, wikiPages, loopTriggers, loopText, triggerMatches, isShellTool, SHELL_TOOLS, triggeredLoops, seenOnce, forgetSeen, hintLines, writeAtomic, loopDue, loopAfter, loopSnoozed, loopNamedDay, loopDueDay, loopBack, loopEvery, parseEvery, addEvery, loopDate, daysUntil, dueLabel, loopShow, loopWaiting, waitKey, validDay, lockSleep, unlockSleep, hookContext, words, jaccard, overlap, today, dayOf, dayTime, norm, eolOf, slug, flag, opt, positional,
+  readJsonl, appendJsonl, logAccess, openLoops, inboxNotes, markInboxReviewed, newInboxNotes, wikiPages, loopTriggers, loopText, triggerMatches, isShellTool, SHELL_TOOLS, triggeredLoops, seenOnce, forgetSeen, hintLines, writeAtomic, loopDue, loopAfter, loopSnoozed, loopNamedDay, loopDueDay, loopBack, loopEvery, parseEvery, addEvery, loopDate, daysUntil, dueLabel, loopShow, loopWaiting, loopNeeds, waitKey, gitBranch, branchMatches, validDay, lockSleep, unlockSleep, hookContext, words, jaccard, overlap, today, dayOf, dayTime, norm, eolOf, slug, flag, opt, positional,
 };

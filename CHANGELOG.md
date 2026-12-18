@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.10.19
+From a review of 0.10.18.
+- **A reworded wait keeps its start.** When a waiting loop was reworded (by hand or by an accepted loop update), the cue forgot when the wait began and asked about it at once, counting from the loop's own date. The wait now keeps its start day.
+- **Sleep can end a wait.** When a session shows the reply came, sleep proposes taking `@waiting` off. Before, a rewrite kept the tag, so a loop whose next step was yours again stayed hidden.
+- **A broken quote is caught.** `@waiting:"the landlord` with no closing quote showed as "waiting on "the"; it is no longer read as a name, and `hippo lint` reports it (also for `@needs` and `@when`).
+- **The same name keeps the count.** `hippo loop wait <words> --on dana` on a loop already waiting on dana changed nothing but restarted the follow-up count; it now says so and leaves it.
+- **Wait hints.** `hippo decay` lists loops whose text says they wait on someone ("wait for the owner's review", "esperando respuesta") but have no `@waiting`, with the command to mark them.
+- **`@needs`.** A loop that can start only after another: `hippo loop add "<text>" --needs "<words>"`. It stays out of the cue until that loop is closed, `hippo loop list` shows it as `[after: ...]`, and closing the other loop says it is now ready. `memory_add_loop` takes `needs` too.
+- **Branch reminders.** `@when:branch:<name>` (or `branch:release/*`) comes up when a session starts on that git branch, or a command switches to it.
+
 ## 0.10.18
 From a review of 0.10.17.
 - **The review can run `hippo decay`.** Step 5 of the weekly review asks for `decay`'s new sections, but the review skill blocked every `decay` command. It may now run `decay` and `hippo loop list`; `decay --apply` and `--restore` stay blocked.

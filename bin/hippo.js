@@ -38,7 +38,7 @@ if (!cmd || cmd === "help" || cmd === "--help" || !Object.prototype.hasOwnProper
 }
 // An option that takes a value but got none (at the end, or followed by another --option) stops with one line instead
 // of being ignored: "hippo decay --apply" with no page would otherwise only print the report.
-const VALUED = ["--apply", "--restore", "--project", "--repo", "--out", "--tag", "--status", "--max", "--days", "--day", "--due", "--when", "--every", "--after", "--fix", "--why", "--limit", "--on", "--waiting-on",
+const VALUED = ["--apply", "--restore", "--project", "--repo", "--out", "--tag", "--status", "--max", "--days", "--day", "--due", "--when", "--every", "--after", "--fix", "--why", "--limit", "--on", "--waiting-on", "--needs",
   "--note", "--page", "--trigger", "--session", "--transcript", "--cwd", "--keep-transcripts", "--extra-pattern", "--keep", "--own"];
 // In split and loop archive, --apply is a plain switch (split's page is the first argument).
 const valued = cmd === "split" || (cmd === "loop" && rest.includes("archive")) ? VALUED.filter((a) => a !== "--apply") : VALUED;

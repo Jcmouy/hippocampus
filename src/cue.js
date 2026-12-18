@@ -13,12 +13,12 @@ const L = require("./lib");
  * and by other assistants (MCP).
  * @param {string[]} lines
  * @param {string} [ctx]
- * @param {{dueDays?: number}} [opts]
+ * @param {{dueDays?: number, branch?: string}} [opts]
  */
-function rankLoops(lines, ctx, { dueDays = 7 } = {}) {
+function rankLoops(lines, ctx, { dueDays = 7, branch = "" } = {}) {
   const base = path.basename(ctx || "").toLowerCase();
   const proj = require("./deadends").projectOf(ctx); // the repo, so repo/src still finds the loops tagged "(repo)"
-  const here = (l) => L.loopTriggers(l).some((t) => L.triggerMatches(t, ctx || "") || (base && L.triggerMatches(t, base)) || (proj && L.triggerMatches(t, proj)));
+  const here = (l) => L.loopTriggers(l).some((t) => L.triggerMatches(t, ctx || "") || (base && L.triggerMatches(t, base)) || (proj && L.triggerMatches(t, proj)) || (!!branch && L.triggerMatches(t, `branch:${branch}`)));
   const tagOf = (l) => ((l.match(/^\d{4}-\d{2}-\d{2} \(([^)]*)\)/) || [])[1] || "").toLowerCase();
   const dateOf = (l) => (l.match(/^(\d{4}-\d{2}-\d{2})/) || [])[1] || "";
   const rows = lines.map((l, i) => {
@@ -49,12 +49,16 @@ function build(P, cwd, opts = {}) {
 
   // A loop with "@when:<word or path>" waits for its trigger: here, the project folder; later, a prompt, command or file.
   // A loop due soon shows even while it waits for its trigger.
-  const ranked = rankLoops(L.openLoops(P), cwd, { dueDays: cfg.cue.dueDays });
+  const open = L.openLoops(P);
+  const ranked = rankLoops(open, cwd, { dueDays: cfg.cue.dueDays, branch: L.gitBranch(cwd) });
+  // A loop that waits for another open loop (@needs) is counted apart until that one is closed, unless it is due.
+  const B = require("./loop");
+  const held = new Set(ranked.filter((x) => !x.snoozed && !x.due && B.blocker(open, x.l)).map((x) => x.l));
   const snoozed = ranked.filter((x) => x.snoozed).length;
   // A loop that waits on someone else (@waiting) is counted apart, not listed, unless it is due: the next step is theirs.
-  const onOthers = ranked.filter((x) => !x.snoozed && !x.due && L.loopWaiting(x.l)).length;
-  const waiting = ranked.filter((x) => !x.snoozed && x.triggers && !x.hit && !x.due && !L.loopWaiting(x.l)).length;
-  const loops = ranked.filter((x) => !x.snoozed && (!x.triggers || x.hit || x.due) && (x.due || !L.loopWaiting(x.l)));
+  const onOthers = ranked.filter((x) => !x.snoozed && !x.due && L.loopWaiting(x.l) && !held.has(x.l)).length;
+  const waiting = ranked.filter((x) => !x.snoozed && x.triggers && !x.hit && !x.due && !L.loopWaiting(x.l) && !held.has(x.l)).length;
+  const loops = ranked.filter((x) => !x.snoozed && (!x.triggers || x.hit || x.due) && (x.due || !L.loopWaiting(x.l)) && !held.has(x.l));
   const showLoop = (/** @type {string} */ l) => L.stripInvisible(L.redact(L.loopShow(l))).slice(0, 140);
   // The newest loops fill the list, so an old one would never come back: one of the hidden loops older than
   // cue.oldLoopDays is added, this project's first, taking turns by the hour so each comes up in time.
@@ -79,23 +83,27 @@ function build(P, cwd, opts = {}) {
       ...(old ? [`  - still open after ${old.age} days (ask once: close, keep, snooze, or give it a due day?${oldWords(old.l)}): ${showLoop(old.l)}`] : []),
       ...(more > 0 ? [`  - ...and ${more} more (hippo loop list shows them all)`] : [])];
   };
+  if (held.size) lines.push(`Waiting for another loop to be closed first: ${held.size} (not listed; hippo loop list shows them)`);
   if (onOthers) lines.push(`Waiting on someone else: ${onOthers} (not listed; hippo loop list --waiting shows them)`);
   // A loop that has waited on someone for cue.followUpDays or more: ask once whether to follow up. The wait starts on the
   // day hippo loop wait (or an accepted loop update) set it, else on the loop's date; each loop is asked about at most
   // once per followUpDays, and the longest wait comes first, taking turns by the hour.
   const follow = (() => {
     const days = Number(cfg.cue.followUpDays);
-    const pool = days > 0 ? ranked.filter((x) => !x.snoozed && !x.due && L.loopWaiting(x.l) && L.loopDate(x.l)) : [];
+    const pool = days > 0 ? ranked.filter((x) => !x.snoozed && !x.due && L.loopWaiting(x.l) && L.loopDate(x.l) && !held.has(x.l)) : [];
     if (!pool.length) return null;
     const started = new Map(), asked = new Map();
+    // By key, and by the loop's date and who, so a loop reworded since (by hand or by a loop update) keeps its start.
+    const byDay = (/** @type {string} */ d, /** @type {string} */ w) => `${d}|${String(w).toLowerCase()}`;
     for (const a of L.readJsonl(P.access)) {
-      if (a.tool === "loop-wait" && a.key) started.set(a.key, Date.parse(a.ts));
+      if (a.tool === "loop-wait" && a.key) { started.set(a.key, Date.parse(a.ts)); if (a.day && a.who) started.set(byDay(a.day, a.who), Date.parse(a.ts)); }
       if (a.tool === "cue-follow-up" && a.key) asked.set(a.key, Date.parse(a.ts));
     }
     const now = Date.now();
     const rows = pool.map((x) => {
       const k = L.waitKey(x.l), fromDate = -(L.daysUntil(L.loopDate(x.l)) ?? 0);
-      const fromLog = started.has(k) ? Math.floor((now - Number(started.get(k))) / 864e5) : Infinity;
+      const at = started.get(k) ?? started.get(byDay(L.loopDate(x.l), L.loopWaiting(x.l)));
+      const fromLog = at !== undefined ? Math.floor((now - Number(at)) / 864e5) : Infinity;
       return { ...x, k, age: Math.min(fromDate, fromLog) };
     }).filter((x) => x.age >= days && !(asked.has(x.k) && now - Number(asked.get(x.k)) < days * 864e5))
       .sort((a, b) => b.age - a.age || a.i - b.i);
