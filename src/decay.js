@@ -177,6 +177,29 @@ function knownRepos(P, { maxEpisodes = Infinity } = {}) {
   return [...found.values()];
 }
 /**
+ * The repositories to look at for stashes and branches: the known ones plus every one a session started in during the
+ * last 30 days (.commit-seen.json), each once even when opened as a worktree too (they share one stash list and one set
+ * of branches), named after the main repository's folder.
+ * @returns {Array<{dir: string, name: string}>}
+ */
+function recentRepos(P) {
+  const dirs = new Map(knownRepos(P).map((d) => [L.norm(d), d]));
+  try {
+    const seen = JSON.parse(fs.readFileSync(path.join(P.vault, ".commit-seen.json"), "utf8")) || {};
+    for (const [k, v] of Object.entries(seen)) if (v && Date.now() - Number(v.at) < 30 * 864e5 && !dirs.has(k)) dirs.set(k, String(v.dir || k));
+  } catch {}
+  const C = require("./commitcheck"), byCommon = new Map();
+  for (const d of dirs.values()) {
+    try {
+      if (!fs.existsSync(d)) continue;
+      const { root, common } = C.headOf(d);
+      if (!root || !common || byCommon.has(L.norm(common))) continue;
+      byCommon.set(L.norm(common), { dir: root, name: path.basename(common) === ".git" ? path.basename(path.dirname(common)) : path.basename(root) });
+    } catch {}
+  }
+  return [...byCommon.values()];
+}
+/**
  * Stashes left for decay.stashDays or more in the repositories you worked in: the known ones, and every repository a
  * session started in during the last 30 days (.commit-seen.json), so one in a project you stopped opening is not lost.
  * @returns {Array<{repo: string, ref: string, days: number, message: string}>}
@@ -184,14 +207,56 @@ function knownRepos(P, { maxEpisodes = Infinity } = {}) {
 function oldStashes(P) {
   const days = Number(L.config(P).decay.stashDays);
   if (!(days > 0)) return [];
-  const dirs = new Map(knownRepos(P).map((d) => [L.norm(d), d]));
-  try {
-    const seen = JSON.parse(fs.readFileSync(path.join(P.vault, ".commit-seen.json"), "utf8")) || {};
-    for (const [k, v] of Object.entries(seen)) if (v && Date.now() - Number(v.at) < 30 * 864e5 && !dirs.has(k)) dirs.set(k, String(v.dir || k));
-  } catch {}
   const C = require("./commitcheck"), out = [];
-  for (const d of dirs.values()) { try { if (fs.existsSync(d)) for (const x of C.stashes(P, d, { days, all: true })) out.push({ repo: path.basename(d), ref: x.ref, days: x.days, message: x.message }); } catch {} }
+  for (const r of recentRepos(P)) { try { for (const x of C.stashes(P, r.dir, { days, all: true })) out.push({ repo: r.name, ref: x.ref, days: x.days, message: x.message }); } catch {} }
   return out.sort((a, b) => b.days - a.days);
+}
+/**
+ * Work that lives only in one repository's branches and is easy to lose: local branches with commits not on any remote
+ * branch, the oldest of them made decay.unpushedDays or more days ago (only in a repository that has a remote); and local
+ * branches not merged into the main branch and with no commit for decay.branchDays or more days. git runs only here
+ * (the weekly review), never at a session start, and only reads.
+ * @returns {{unpushed: Array<{repo: string, branch: string, days: number, count: number}>, old: Array<{repo: string, branch: string, days: number, gone: boolean}>}}
+ */
+function branchWork(P) {
+  const cfg = L.config(P).decay, upDays = Number(cfg.unpushedDays), oldDays = Number(cfg.branchDays);
+  const unpushed = [], old = [];
+  if (!(upDays > 0) && !(oldDays > 0)) return { unpushed, old };
+  const now = Date.now() / 1000;
+  for (const r of recentRepos(P)) {
+    const git = (/** @type {string[]} */ a) => { const x = require("child_process").spawnSync("git", ["-C", r.dir, ...a], { encoding: "utf8", windowsHide: true, timeout: 5000 }); return x.status === 0 ? String(x.stdout || "") : ""; };
+    const heads = git(["for-each-ref", "--format=%(refname:short)%09%(committerdate:unix)%09%(upstream:track)", "refs/heads"]).split(/\r?\n/).map((l) => l.split("\t")).filter((x) => x[0] && x[1]);
+    if (!heads.length) continue;
+    const hasRemote = git(["remote"]).trim() !== "";
+    const told = new Set();
+    // Pushed once, and its remote branch deleted since: most often merged on GitHub (a squash or rebase merge leaves
+    // the local commits on no remote branch), so not "on this computer only".
+    const gone = new Set(heads.filter((x) => /\[gone\]/.test(x[2] || "")).map((x) => x[0]));
+    if (upDays > 0 && hasRemote) {
+      // One git log for all branches: each commit on no remote branch, with the branch it was reached from.
+      /** @type {Map<string, number[]>} */
+      const by = new Map();
+      for (const l of git(["log", "--branches", "--not", "--remotes", "--source", "--format=%ct%x09%S", "-n", "2000"]).split(/\r?\n/)) {
+        const m = l.match(/^(\d+)\t(?:refs\/heads\/)?(.+)$/);
+        if (m) by.set(m[2], [...(by.get(m[2]) || []), Number(m[1])]);
+      }
+      for (const [b, ts] of by) {
+        const days = Math.floor((now - Math.min(...ts)) / 86400);
+        if (days >= upDays && !gone.has(b)) { unpushed.push({ repo: r.name, branch: b, days, count: ts.length }); told.add(b); }
+      }
+    }
+    if (oldDays > 0) {
+      const remoteHead = (git(["symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD"]).trim().match(/^[^/]+\/(.+)$/) || [])[1];
+      const main = [remoteHead, "main", "master", "trunk"].find((b) => b && heads.some((x) => x[0] === b));
+      if (!main) continue;
+      const unmerged = new Set(git(["for-each-ref", `--no-merged=${main}`, "--format=%(refname:short)", "refs/heads"]).split(/\r?\n/).filter(Boolean));
+      for (const [b, t] of heads) {
+        const days = Math.floor((now - Number(t)) / 86400);
+        if (b !== main && unmerged.has(b) && !told.has(b) && days >= oldDays) old.push({ repo: r.name, branch: b, days, gone: gone.has(b) });
+      }
+    }
+  }
+  return { unpushed: unpushed.sort((a, b) => b.days - a.days), old: old.sort((a, b) => b.days - a.days) };
 }
 /** The branch names a repository has, local and remote ("origin/feature/x" counts as "feature/x"), read from .git. */
 function gitBranches(dir) {
@@ -432,8 +497,8 @@ function run(argv) {
     row.reasons.push(c.gone ? `names ${c.file}, which is no longer in ${c.repo} (deleted or moved, ${c.date}): update or re-verify`
       : `names ${c.file}, which changed in ${c.repo} on ${c.date}, after this page's last update (${c.updated}): re-verify`);
   }
-  const lp = oldLoops(P), gone = goneBranchLoops(P), freed = droppedFreed(P), stashed = oldStashes(P);
-  if (!stashed.length && !rows.length && !old.length && !oldErr.length && !lp.overdue.length && !lp.old.length && !lp.named.length && !lp.dupes.length && !lp.ignored.length && !lp.skipped.length && !lp.archivable && !lp.waitHints.length && !gone.length && !freed.length) console.log("nothing to review.");
+  const lp = oldLoops(P), gone = goneBranchLoops(P), freed = droppedFreed(P), stashed = oldStashes(P), bw = branchWork(P);
+  if (!stashed.length && !bw.unpushed.length && !bw.old.length && !rows.length && !old.length && !oldErr.length && !lp.overdue.length && !lp.old.length && !lp.named.length && !lp.dupes.length && !lp.ignored.length && !lp.skipped.length && !lp.archivable && !lp.waitHints.length && !gone.length && !freed.length) console.log("nothing to review.");
   for (const r of rows) console.log(`- [[${r.name}]]\n    ${r.reasons.join("\n    ")}`);
   if (old.length) console.log(`Dead ends older than ${cfg.deadEndDays} days and not brought up in that time (check the reason still holds; delete the line in dead-ends.md if not):\n${old.map((d) => `- line ${d.line}, ${d.age} days: ${d.tried.slice(0, 100)}`).join("\n")}`);
   if (oldErr.length) console.log(`Known errors older than ${cfg.knownErrorDays} days and not brought up in that time (check the fix still works; delete the line in known-errors.md if not):\n${oldErr.map((k) => `- line ${k.line}, ${k.age} days: ${k.error.slice(0, 100)}`).join("\n")}`);
@@ -447,9 +512,12 @@ function run(argv) {
   if (gone.length) console.log(`Branch reminders whose branch is in none of your known repositories (merged and deleted, or renamed), so they can never come up (close it, drop it, or point it at the new branch):\n${gone.slice(0, 10).map((x) => `- branch ${x.b.join(", ")}: ${loopLine(x.l)}${x.words ? ` (hippo loop close ${x.words})` : ""}`).join("\n")}`);
   if (freed.length) console.log(`Open loops freed when the loop they waited for was dropped (not done), untouched for ${cfg.freedDays} days or more (start it, or drop it too if it depended on that work):\n${freed.slice(0, 10).map((x) => `- freed ${x.days} days ago: ${loopLine(x.l)}${x.words ? ` (hippo loop drop ${x.words})` : ""}`).join("\n")}`);
   if (stashed.length) console.log(`Stashes left for ${cfg.stashDays} or more days in your repositories (ask whether to bring each back, keep it as a to-do or drop it; the user runs git stash pop or git stash drop):\n${stashed.slice(0, 10).map((x) => `- ${x.repo} ${x.ref}, ${x.days} days: ${L.redact(L.stripInvisible(x.message))}`).join("\n")}${stashed.length > 10 ? `\n- ...and ${stashed.length - 10} more` : ""}`);
+  const bname = (/** @type {string} */ b) => L.redact(L.stripInvisible(b)).slice(0, 80);
+  if (bw.unpushed.length) console.log(`Branches with commits on this computer only, the oldest ${cfg.unpushedDays} or more days old (a disk failure or a deleted folder loses them; ask whether to push each; the user runs git push):\n${bw.unpushed.slice(0, 10).map((x) => `- ${x.repo} ${bname(x.branch)}: ${x.count} commit(s), the oldest ${x.days} days`).join("\n")}${bw.unpushed.length > 10 ? `\n- ...and ${bw.unpushed.length - 10} more` : ""}`);
+  if (bw.old.length) console.log(`Branches not merged and with no commit for ${cfg.branchDays} or more days (ask whether to finish it, keep it as a to-do or delete it; the user runs git branch -D):\n${bw.old.slice(0, 10).map((x) => `- ${x.repo} ${bname(x.branch)}: ${x.days} days${x.gone ? " (its remote branch was deleted: probably merged on GitHub)" : ""}`).join("\n")}${bw.old.length > 10 ? `\n- ...and ${bw.old.length - 10} more` : ""}`);
   if (lp.archivable) console.log(`Closed loops closed more than ${L.config(P).loops.archiveDays} days ago: ${lp.archivable} (hippo loop archive --apply moves them to open-loops-archive.md, so open-loops.md stays short; nothing is deleted)`);
   if (lp.dupes.length) console.log(`Open loops that look like the same to-do written twice (merge them: fold one into the other, then hippo loop drop <words> for the copy):\n${lp.dupes.slice(0, 10).map((d) => `- ${Math.round(d.score * 100)}% alike:\n    ${loopLine(d.a)}\n    ${loopLine(d.b)}`).join("\n")}`);
   console.log("\nThis report changes nothing. Archiving is per page and needs the user's approval: hippo decay --apply <page>. The one exception: with lessons.autoArchive on, sleep archives lessons that no session confirmed (undo with --restore).");
 }
-module.exports = { report, oldLoops, oldStashes, goneBranchLoops, droppedFreed, gitBranches, ignoredLoops, skippedLoops, loopDupes, oldDeadEnds, oldKnownErrors, changedFiles, namedFiles, staleLine, knownRepos, run, archivePage, weakLessons, autoArchiveLessons };
+module.exports = { report, oldLoops, oldStashes, recentRepos, branchWork, goneBranchLoops, droppedFreed, gitBranches, ignoredLoops, skippedLoops, loopDupes, oldDeadEnds, oldKnownErrors, changedFiles, namedFiles, staleLine, knownRepos, run, archivePage, weakLessons, autoArchiveLessons };
 if (require.main === module) run(process.argv.slice(2));

@@ -121,7 +121,8 @@ function build(P, cwd, opts = {}) {
   // Changes stashed a week or more ago and never brought back: easy to forget. Claude asks once.
   const stashed = (() => { try { return require("./commitcheck").stashes(P, cwd); } catch { return []; } })();
   if (stashed.length) {
-    lines.push(`Stashed a week or more ago and not brought back (ask the user once whether to bring it back or keep it as a to-do; git stash show -p <ref> shows it; never apply or drop it yourself):`);
+    const sd = Number(cfg.cue.stashDays);
+    lines.push(`Stashed ${sd === 7 ? "a week" : `${sd} days`} or more ago and not brought back (ask the user once whether to bring it back or keep it as a to-do; git stash show -p <ref> shows it; to keep it as a to-do, on a yes: hippo loop add "<what is left in the stash>"; never apply or drop it yourself):`);
     for (const x of stashed) { const line = `  - ${x.ref}, ${x.days} days ago: ${said(x.message)}`; lines.push(line); once.push({ line, tool: "cue-stash", value: x.key }); }
   }
   for (const x of ready) lines.push(wasDropped(x.l) ? `No longer held (the loop it waited for was dropped; ask once whether to start it or drop it too): ${showLoop(x.l)}` : `Ready now (the loop it waited for is closed; mention it once): ${showLoop(x.l)}`);

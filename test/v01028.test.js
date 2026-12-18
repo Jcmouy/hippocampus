@@ -56,7 +56,7 @@ test("a stash left for a week is named once at the session start, without who ma
   try { git(repo, "stash", "push", "-q", "-m", "half the cart rewrite"); } finally { delete process.env.HIPPO_TEST_DATE; }
   fs.writeFileSync(path.join(repo, "cart.js"), "c\n"); git(repo, "stash", "push", "-q", "-m", "this morning's try"); // too new
   const c = cue.build(P, repo, { log: true, session: "s1" });
-  assert.match(c, /Stashed a week or more ago and not brought back \(ask the user once whether to bring it back or keep it as a to-do; git stash show -p <ref> shows it; never apply or drop it yourself\):\n  - stash@\{1\}, 10 days ago: on main: half the cart rewrite\n/);
+  assert.match(c, /Stashed a week or more ago and not brought back \(ask the user once whether to bring it back or keep it as a to-do; git stash show -p <ref> shows it; to keep it as a to-do, on a yes: hippo loop add "<what is left in the stash>"; never apply or drop it yourself\):\n  - stash@\{1\}, 10 days ago: on main: half the cart rewrite\n/);
   assert.doesNotMatch(c, /this morning's try|example\.com/);
   assert.doesNotMatch(cue.build(P, repo, { log: true, session: "s2" }), /Stashed/); // named once
   fs.writeFileSync(P.config, JSON.stringify({ cue: { stashDays: 0 } }));

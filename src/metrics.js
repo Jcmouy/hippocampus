@@ -95,7 +95,8 @@ function collect(P) {
   const covered = (/** @type {string} */ s) => { const w = [...new Set(C.workWords(s))]; return w.length > 0 && allLoops.some((t) => w.filter((x) => t.has(x)).length >= Math.min(2, w.length)); };
   const rev = notes.filter((x) => x.k === "r"), unf = notes.filter((x) => x.k === "u");
   const stashNotes = acc.filter((a) => a.tool === "cue-stash");
-  const gone = stashNotes.flatMap((a) => { const now = a.repo ? new Set(C.stashes(P, a.repo, { days: 0, all: true }).map((x) => x.key)) : null; return [].concat(a.keys || []).map((k) => (now ? !now.has(String(k)) : false)); });
+  // A repository deleted or moved since cannot say what came of its stashes: left out rather than counted as brought back.
+  const gone = stashNotes.filter((a) => a.repo && fs.existsSync(String(a.repo))).flatMap((a) => { const now = new Set(C.stashes(P, a.repo, { days: 0, all: true }).map((x) => x.key)); return [].concat(a.keys || []).map((k) => !now.has(String(k))); });
   m.commitNotes = { reverted: rev.length, keptAsDeadEnd: rev.filter((x) => require("./deadends").match(P, String(x.s || "")).length > 0).length, unfinished: unf.length, withLoop: unf.filter((x) => covered(String(x.s || ""))).length, stashes: gone.length, stashesGone: gone.filter(Boolean).length };
   const waitingLoops = L.openLoops(P).filter((l) => L.loopTriggers(l).length).length;
   m.reminders = { waiting: waitingLoops, shown: acc.filter((a) => a.tool === "reminder").length };

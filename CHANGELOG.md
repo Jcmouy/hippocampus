@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.10.30
+From a review of 0.10.29.
+- **Work on this computer only.** `hippo decay`, and so the weekly review, lists the local branches whose commits are on no remote branch, the oldest three days old or more (`decay.unpushedDays`), so Claude can ask whether to push them before a disk failure or a deleted folder loses them. Only in a repository that has a remote; a branch pushed once whose remote branch was deleted (merged on GitHub) is left out.
+- **Old branches.** It also lists the local branches not merged into the main branch with no commit for 30 days or more (`decay.branchDays`), so Claude can ask whether to finish, keep or delete each; one whose remote branch was deleted is marked "probably merged on GitHub". git runs for this only in the weekly review, never at a session start.
+- **The stash note gives the command.** To keep a stash as a to-do, the note gives `hippo loop add`, like the reverted and unfinished notes do.
+- **Fix:** a repository opened as a worktree too had its stashes listed twice in the weekly review. They share one stash list, so it is looked at once, under the main repository's name.
+- **Fix:** the session-start note said "Stashed a week or more ago" whatever `cue.stashDays` was set to. It now says the days it was set to.
+- **Fix:** `hippo metrics` counted the stashes of a repository deleted or moved since as brought back or dropped. They are now left out.
+
 ## 0.10.29
 From a review of 0.10.28.
 - **Old stashes in the weekly review.** `hippo decay`, and so the weekly review, lists the stashes left for two weeks or more (`decay.stashDays`) in every repository a session started in this month, not only the one you open, so one in a project you stopped opening is not lost.
