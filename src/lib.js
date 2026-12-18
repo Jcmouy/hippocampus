@@ -486,7 +486,7 @@ const waitKey = (l) => require("crypto").createHash("sha1").update(loopText(Stri
 /** Who a loop waits on ("" when it waits on no one). */
 const loopWaiting = (l) => { const m = String(l).match(/@waiting:(?:"([^"]+)"|([^"\s]\S*))/); return m ? String(m[1] || m[2]).trim() : ""; };
 // "@repeated:week" marks a repeat whose next copy was already added (src/repeat.js): bookkeeping, never shown.
-const loopText = (l) => String(l).replace(TRIGGER_RE, "").replace(DUE_RE, "").replace(EVERY_RE, "").replace(AFTER_RE, "").replace(WAITING_RE, "").replace(NEEDS_RE, "").replace(/@repeated:\S+/g, "").replace(/@size:\S+/g, "").replace(/\s{2,}/g, " ").trim();
+const loopText = (l) => String(l).replace(TRIGGER_RE, "").replace(DUE_RE, "").replace(EVERY_RE, "").replace(AFTER_RE, "").replace(WAITING_RE, "").replace(NEEDS_RE, "").replace(/@repeated:\S+/g, "").replace(/@size:small(?!\S)/gi, "").replace(/\s{2,}/g, " ").trim();
 const EVERY_UNITS = { d: "d", day: "d", days: "d", daily: "d", w: "w", week: "w", weeks: "w", weekly: "w", m: "m", month: "m", months: "m", monthly: "m", y: "y", year: "y", years: "y", yearly: "y" };
 /** A repeat as {n, unit: d|w|m|y} from "week", "2w", "monthly"..., or null when it is not one (hippo lint reports those). */
 function parseEvery(v) {

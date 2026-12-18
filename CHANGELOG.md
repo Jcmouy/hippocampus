@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.10.23
+From a review of 0.10.22.
+- **`hippo loop next` says when the blocker was dropped.** A loop freed because the loop it needed was dropped was shown with "the loop it waited for is closed", as if that work were done. It now says the loop was dropped, not done, so you check this one is still wanted.
+- **Unknown sizes are no longer lost.** `@size:quick` (any value but `small`) was taken out of the loop's text and ignored without a word. It now stays in the text, and `hippo lint` says only `@size:small` is read.
+- **Other assistants can mark a quick to-do.** `memory_update_loop` takes the action `small` (with `off` to take it away), as `hippo loop small` does.
+- **The weekly review covers every list of stuck loops.** `/brain lint` now proposes what to do with the branch reminders whose branch is gone and the loops freed by a dropped loop, both of which `hippo decay` already listed.
+- **The review proposes quick to-dos.** When fewer than three loops are marked small, it proposes marking up to three short, concrete ones, so "something quick" has one to pick.
+- **`hippo metrics` counts "what should I do next".** It shows how often `hippo loop next` (or `memory_next_loop`) was asked, how often for a quick one, and how many of the loops it picked were done since.
+
 ## 0.10.22
 From a review of 0.10.21.
 - **Merges with options.** `git merge -m "message" feat/x` (or `-s`, `-X`) read the message as the branch, so the reminders of the merged branch never came up. Options that take a value are skipped now, and `gh pr merge --repo owner/app 12` no longer names `owner/app` as the branch.

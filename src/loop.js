@@ -362,10 +362,11 @@ function next(P, o = {}) {
   const t = tier(best), left = best.left;
   const why = t === 0 ? (best.back && L.loopDueDay(best.l, L.config(P).cue.dueDays) === "" ? "its snooze just ended" : left === null ? "it is due" : left < 0 ? `it is ${-left} day${left === -1 ? "" : "s"} overdue` : left === 0 ? "it is due today" : `it is due in ${left} day${left === 1 ? "" : "s"}`)
     : t === 1 ? "its trigger matches this folder or branch"
-    : t === 2 ? "the loop it waited for is closed"
+    : t === 2 ? (marks.dropped.has(L.waitKey(best.l)) ? "the loop it waited for was dropped, not done, so check it still makes sense" : "the loop it waited for is done")
     : t === 3 ? `it has been free to move for ${age(best)} day${age(best) === 1 ? "" : "s"}, the longest of this project's open loops`
     : `it has been free to move for ${age(best)} day${age(best) === 1 ? "" : "s"}, the longest of the open loops`;
   const w = wordsFor(P, best.l);
+  L.logAccess(P, "loop-next", { key: L.waitKey(best.l), tier: t, ...(o.quick ? { quick: true } : {}) }); // metrics: how often it is asked, and whether its pick gets done
   return L.stripInvisible(L.redact([
     `Next: ${L.loopShow(best.l)}`,
     `Why: ${why}.`,

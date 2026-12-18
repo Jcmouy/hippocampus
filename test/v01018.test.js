@@ -103,7 +103,7 @@ test("other assistants can mark a loop as waiting on someone, and add one that w
   assert.match(file(P), /get the signed contract back @waiting:"the legal team"/);
   assert.match(M.call(P, "memory_update_loop", { action: "wait", words: "signed contract", off: true }), /No longer waiting/);
   assert.doesNotMatch(file(P), /@waiting/);
-  assert.throws(() => M.call(P, "memory_update_loop", { action: "reopen", words: "signed contract" }), /close, drop, snooze, due or wait/);
+  assert.throws(() => M.call(P, "memory_update_loop", { action: "reopen", words: "signed contract" }), /close, drop, snooze, due, wait or small/);
   assert.ok(M.tools(P).find((t) => t.name === "memory_add_loop").inputSchema.properties.waiting);
   M.call(P, "memory_add_loop", { text: "receive the new laptop", waiting: "IT" });
   assert.match(file(P), /receive the new laptop @waiting:IT/);
