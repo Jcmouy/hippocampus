@@ -47,13 +47,13 @@ function paths(vault = vaultDir()) {
 }
 
 const DEFAULTS = {
-  cue: { maxTokens: 400, loops: 5, dueDays: 7, oldLoopDays: 7 },
+  cue: { maxTokens: 400, loops: 5, dueDays: 7, oldLoopDays: 7, followUpDays: 7 },
   sleep: { enabled: true, model: "haiku", language: "auto", runBudgetUsd: 0.15, maxUsdPerDay: 0.5, maxRunsPerDay: 12, minUserTurns: 3, inputChars: 48000, turnChars: 1800, quietMinutes: 20, reviewPages: 3, reviewChars: 1200 },
   promptHint: { enabled: false, maxTokens: 120, minScore: 1.5, minTerms: 2, maxPages: 2, episodes: true, episodeMinScore: 2, maxEpisodes: 1 },
   guard: { enabled: true, minScore: 2.5, minTerms: 2, maxLessons: 1, maxTokens: 120, planCheck: true, planMaxTokens: 250 },
   knownErrors: { enabled: true, minCoverage: 0.8, maxTokens: 150 },
   deadEnds: { enabled: true, cue: 2, minWords: 3, minCoverage: 0.6, maxHints: 1 },
-  decay: { unusedDays: 90, draftDays: 30, verifiedDays: 180, deadEndDays: 180, knownErrorDays: 180, loopDays: 30, loopDupes: 0.4, ignoredShows: 10, watchFiles: true },
+  decay: { unusedDays: 90, draftDays: 30, verifiedDays: 180, deadEndDays: 180, knownErrorDays: 180, loopDays: 30, loopDupes: 0.4, ignoredShows: 10, ignoredDays: 5, watchFiles: true },
   index: { maxTokens: 8000 },
   lessons: { review: 3, boost: 0.1, autoArchive: true, archiveDays: 120, maxArchivePerRun: 3, noticeDays: 7, triggerAfter: 2 },
   readGuard: { enabled: true, minBytes: 2000, maxBytes: 10000000 },
@@ -422,6 +422,8 @@ const AFTER_RE = /@after:(\S+)/g;
 // apart, as a count, and never offers them as old loops: the next step is someone else's.
 const WAITING_RE = /@waiting:(?:"([^"]+)"|(\S+))/g;
 /** Who a loop waits on ("" when it waits on no one). */
+/** A loop's key that stays the same when its tags change (a new due day, a snooze, who it waits on): hippo loop wait logs it, the cue reads it. */
+const waitKey = (l) => require("crypto").createHash("sha1").update(loopText(String(l).replace(/^- \[[ x]\] /i, "")).toLowerCase()).digest("hex").slice(0, 10);
 const loopWaiting = (l) => { const m = String(l).match(/@waiting:(?:"([^"]+)"|(\S+))/); return m ? String(m[1] || m[2]).trim() : ""; };
 // "@repeated:week" marks a repeat whose next copy was already added (src/repeat.js): bookkeeping, never shown.
 const loopText = (l) => String(l).replace(TRIGGER_RE, "").replace(DUE_RE, "").replace(EVERY_RE, "").replace(AFTER_RE, "").replace(WAITING_RE, "").replace(/@repeated:\S+/g, "").replace(/\s{2,}/g, " ").trim();
@@ -570,5 +572,5 @@ module.exports = {
   tokenize, STOPWORDS, stripPrivate, stripBom, readStrength, writeStrength, reinforce, lessonEvent, lessonScore, markLesson,
   expandHome, vaultDir, paths, config, DEFAULTS, noteLanguage, redact, stripInvisible, suspicious, tokensEst, capTokens,
   SECRET_PATTERNS, INJECTION_RES, INVISIBLE_TEST, listTranscripts, readTranscript, outsideTool, parseFrontmatter, fmOf, walk,
-  readJsonl, appendJsonl, logAccess, openLoops, inboxNotes, markInboxReviewed, newInboxNotes, wikiPages, loopTriggers, loopText, triggerMatches, isShellTool, SHELL_TOOLS, triggeredLoops, seenOnce, forgetSeen, hintLines, writeAtomic, loopDue, loopAfter, loopSnoozed, loopNamedDay, loopDueDay, loopBack, loopEvery, parseEvery, addEvery, loopDate, daysUntil, dueLabel, loopShow, loopWaiting, validDay, lockSleep, unlockSleep, hookContext, words, jaccard, overlap, today, dayOf, dayTime, norm, eolOf, slug, flag, opt, positional,
+  readJsonl, appendJsonl, logAccess, openLoops, inboxNotes, markInboxReviewed, newInboxNotes, wikiPages, loopTriggers, loopText, triggerMatches, isShellTool, SHELL_TOOLS, triggeredLoops, seenOnce, forgetSeen, hintLines, writeAtomic, loopDue, loopAfter, loopSnoozed, loopNamedDay, loopDueDay, loopBack, loopEvery, parseEvery, addEvery, loopDate, daysUntil, dueLabel, loopShow, loopWaiting, waitKey, validDay, lockSleep, unlockSleep, hookContext, words, jaccard, overlap, today, dayOf, dayTime, norm, eolOf, slug, flag, opt, positional,
 };

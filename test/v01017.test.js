@@ -49,11 +49,13 @@ test("decay lists a loop the cue showed in many sessions and nobody changed", ()
   // The same session again (after a compaction) is not a new show.
   cp.spawnSync(process.execPath, [hook], { input: JSON.stringify({ session_id: "s3", cwd: "/x", source: "compact" }), env: { ...process.env, HIPPO_HOME: v, CLAUDE_BIN: "/nonexistent/claude" } });
   assert.ok(L.readJsonl(P.access).some((a) => a.tool === "cue-loops"), "session start logs the loops it showed");
+  // Spread the shows over ten days (decay.ignoredDays asks for 5 different days).
+  fs.writeFileSync(P.access, L.readJsonl(P.access).map((a) => JSON.stringify(a.tool === "cue-loops" ? { ...a, ts: new Date(Date.now() - Number(String(a.session).slice(1)) * 864e5).toISOString() } : a)).join("\n") + "\n");
   const D = require("../src/decay");
   assert.deepStrictEqual(D.ignoredLoops(P).map((r) => [r.l.replace(/^\S+ /, ""), r.shows]), [["(web) rotate the staging keys", 10], ["(web) answer the design review", 10]]);
   assert.strictEqual(cli("loop", "snooze", "staging", "--vault", v).status, 0);
   assert.deepStrictEqual(D.ignoredLoops(P).map((r) => r.l.replace(/^\S+ /, "")), ["(web) answer the design review"], "a change starts the count again");
-  assert.match(cli("decay", "--vault", v).stdout, /shown at the start of 10 or more sessions[\s\S]*shown in 10 sessions: .*answer the design review/);
+  assert.match(cli("decay", "--vault", v).stdout, /shown at the start of 10 or more sessions[\s\S]*shown in 10 sessions on \d+ days: .*answer the design review/);
   fs.writeFileSync(P.config, JSON.stringify({ decay: { ignoredShows: 0 } }));
   assert.deepStrictEqual(D.ignoredLoops(P), [], "0 turns it off");
 });

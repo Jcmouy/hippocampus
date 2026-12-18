@@ -258,7 +258,7 @@ Return ONLY one JSON object (no prose, no code fences) with exactly these keys:
  "known_errors": [{"error":"the stable part of an error message that appeared","fix":"what fixed it, in one sentence"}],
  "dead_ends": [{"tried":"the approach that was tried or assumed, in a few words","why":"why it does not hold, as the session showed","evidence":"short quote or paraphrase from the transcript"}],
  "dead_end_updates": [{"dead_end":"id of a dead end in <vault_dead_ends>, such as D1","evidence":"short quote or paraphrase showing it now works or no longer holds"}],
- "loop_updates": [{"loop":"id of a loop in <vault_loops>, such as L2","now":"the loop reworded with what changed, or empty","done":false,"evidence":"short quote or paraphrase"}],
+ "loop_updates": [{"loop":"id of a loop in <vault_loops>, such as L2","now":"the loop reworded with what changed, or empty","waiting_on":"who the next step now waits on, or empty","done":false,"evidence":"short quote or paraphrase"}],
  "violated": [{"lesson":"name of a lesson in <vault_lessons>","evidence":"short quote or paraphrase showing its mistake happened again","command":"the command that led to it, if there was one, else empty"}],
  "contradicted": [{"lesson":"name of a lesson in <vault_lessons>","evidence":"short quote or paraphrase showing the lesson is wrong or out of date"}]}
 wiki_proposals are PROPOSALS for the user to approve, never finished pages: give at most 2, and only when the session produced durable knowledge worth a page of its own; the default is an empty array. Use type "procedure" when the session carried out a multi-step task that worked and will likely be done again (a deploy, a release, a setup); its outline is the steps in order, with the checks that proved each one worked.
@@ -268,7 +268,7 @@ dead_ends are only for an approach this session actually tried or relied on and 
 dead_end_updates is only for a dead end in <vault_dead_ends> that this session clearly showed no longer holds (the approach now works, or the reason is gone); at most 2, and the default is an empty array. Never list again under dead_ends one that is already in <vault_dead_ends>.
 reinforced is only for a lesson in <vault_lessons> that this session clearly applied, repeated or proved right; the default is an empty array. Do not also list it under lessons.
 violated is only for a lesson in <vault_lessons> whose mistake happened again in this session (the lesson was right but not followed); contradicted is only for one this session showed to be wrong or out of date. Both default to empty arrays, and a lesson goes in at most one of reinforced, violated and contradicted.
-open_loops is only for follow-ups that are NOT already in <vault_loops>, and never for the upkeep of this memory itself (committing or pushing the vault, reviewing candidates, running lint). When the session touched a loop in <vault_loops>, give a loop_update instead: "done": true when the session finished it, or "now" with the loop reworded when what remains changed; leave a loop alone when nothing changed. At most 3 of each, default empty.
+open_loops is only for follow-ups that are NOT already in <vault_loops>, and never for the upkeep of this memory itself (committing or pushing the vault, reviewing candidates, running lint). When the session touched a loop in <vault_loops>, give a loop_update instead: "done": true when the session finished it, or "now" with the loop reworded when what remains changed; leave a loop alone when nothing changed. At most 3 of each, default empty. When the session shows that the next step of a loop is now someone else's (a reply, a review, a deploy, a delivery), set "waiting_on" to who it waits on (a first name, a team or a role, never an email), with "now" empty if nothing else changed; for a new follow-up that waits on someone else, end its text with @waiting:<who>.
 Never propose again anything in <vault_rejected>, in any wording.${heldRule(held)}
 Rules: be factual, no invention; never include secrets, tokens, URLs with credentials or personal data (names, emails, addresses); skip trivia; at most 5 lessons and only ones that would change future behavior; empty arrays are fine.
 ${languageRule(language)}
@@ -312,6 +312,17 @@ function parseJson(text) {
 // One line, no leading #: a model line that starts with ### would otherwise fake a candidate header.
 const clean = (s, n = 400) => L.redact(L.stripInvisible(String(s || ""))).replace(/\s+/g, " ").trim().replace(/^#+\s*/, "").slice(0, n);
 const arr = (a, n, len) => (Array.isArray(a) ? a.slice(0, n).map((x) => clean(x, len)).filter(Boolean) : []);
+/**
+ * One clean @waiting tag at the end of a loop text: the name comes from `who` or from an @waiting tag the text already has,
+ * and a name that is empty, looks like a secret or an instruction, or is not a name is dropped. Returns {text, who}.
+ */
+function withWaiting(text, who = "") {
+  const W = require("./loop");
+  const r = W.cleanWho(who || L.loopWaiting(text));
+  const base = String(text || "").replace(/@waiting:(?:"[^"]*"|\S*)/g, "").replace(/\s{2,}/g, " ").trim();
+  const ok = r.who && !r.bad ? r.who : "";
+  return { text: base && ok ? `${base} ${W.waitTag(ok)}` : base, who: ok };
+}
 
 /** Git repos (root folders) of the files the session edited, outside the vault: the surest sign of what it worked on. */
 function editedRepos(P, tr) {
@@ -440,14 +451,20 @@ function writeOutputs(P, tr, j, reviewed = [], shownLessons = [], shownLoops = [
   for (const x of Array.isArray(j.violated) ? j.violated.slice(0, 3) : []) { const n = shownName(x); if (n) broken.set(n, { evidence: clean(x.evidence, 200) || "its mistake happened again", command: require("./apply").cleanTrigger(clean(x.command, 80)) }); }
   for (const x of Array.isArray(j.contradicted) ? j.contradicted.slice(0, 3) : []) { const n = shownName(x); if (n) wrong.set(n, clean(x.evidence, 200) || "the session showed it wrong"); }
   const newLessons = lessons.filter((x) => x.dupType !== "lesson" && !wasRejected(`${x.title} ${x.text}`) && !isPending("lesson", `${x.title} ${x.text}`));
-  const loops = arr(j.open_loops, 3, 200).filter((x) => !nearLoop(x, known.loops) && !nearLoop(x, known.doneLoops)
+  const loops = arr(j.open_loops, 3, 200).map((x) => withWaiting(x).text).filter((x) => !nearLoop(x, known.loops) && !nearLoop(x, known.doneLoops)
     && !wasRejected(x) && !isPending("open-loop", x)); // already tracked, done, refused or waiting for review: drop
   const byId = new Map(shownLoops.map((l) => [l.id, l.line]));
   const loopUpdates = [];
   for (const x of Array.isArray(j.loop_updates) ? j.loop_updates.slice(0, 3) : []) {
     const line = byId.get(clean(x && x.loop, 10).toUpperCase());
     const done = !!x && (x.done === true || x.done === "true");
-    const now = done ? "" : clean(x && x.now, 200);
+    let now = done ? "" : clean(x && x.now, 200);
+    if (!done && line) {
+      // The next step is now someone else's: the rewrite carries one @waiting tag (applyLoop keeps the loop's other tags).
+      const w = withWaiting(now, clean(x && x.waiting_on, 60));
+      if (w.who && w.who.toLowerCase() !== L.loopWaiting(line).toLowerCase()) now = withWaiting(now || L.loopText(line.replace(/^- \[ \] /, "")), w.who).text;
+      else now = w.text;
+    }
     if (!line || loopUpdates.some((u) => u.line === line) || (!done && (!now || now === clean(L.loopText(line), 200)))) continue;
     loopUpdates.push({ line, done, now, evidence: clean(x && x.evidence, 200) });
   }

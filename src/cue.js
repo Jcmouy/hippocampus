@@ -80,6 +80,33 @@ function build(P, cwd, opts = {}) {
       ...(more > 0 ? [`  - ...and ${more} more (hippo loop list shows them all)`] : [])];
   };
   if (onOthers) lines.push(`Waiting on someone else: ${onOthers} (not listed; hippo loop list --waiting shows them)`);
+  // A loop that has waited on someone for cue.followUpDays or more: ask once whether to follow up. The wait starts on the
+  // day hippo loop wait (or an accepted loop update) set it, else on the loop's date; each loop is asked about at most
+  // once per followUpDays, and the longest wait comes first, taking turns by the hour.
+  const follow = (() => {
+    const days = Number(cfg.cue.followUpDays);
+    const pool = days > 0 ? ranked.filter((x) => !x.snoozed && !x.due && L.loopWaiting(x.l) && L.loopDate(x.l)) : [];
+    if (!pool.length) return null;
+    const started = new Map(), asked = new Map();
+    for (const a of L.readJsonl(P.access)) {
+      if (a.tool === "loop-wait" && a.key) started.set(a.key, Date.parse(a.ts));
+      if (a.tool === "cue-follow-up" && a.key) asked.set(a.key, Date.parse(a.ts));
+    }
+    const now = Date.now();
+    const rows = pool.map((x) => {
+      const k = L.waitKey(x.l), fromDate = -(L.daysUntil(L.loopDate(x.l)) ?? 0);
+      const fromLog = started.has(k) ? Math.floor((now - Number(started.get(k))) / 864e5) : Infinity;
+      return { ...x, k, age: Math.min(fromDate, fromLog) };
+    }).filter((x) => x.age >= days && !(asked.has(x.k) && now - Number(asked.get(x.k)) < days * 864e5))
+      .sort((a, b) => b.age - a.age || a.i - b.i);
+    const top = rows.filter((x) => x.age === (rows[0] || {}).age);
+    return rows.length ? top[Math.floor(now / 36e5) % top.length] : null;
+  })();
+  if (follow) {
+    const w = require("./loop").wordsFor(P, follow.l);
+    lines.push(`Waiting on ${L.loopWaiting(follow.l)} for ${follow.age} days: ${L.stripInvisible(L.redact(L.loopText(follow.l))).slice(0, 140)} (ask once whether to follow up, for example with a short draft for the user to send${w ? `; when the reply comes: hippo loop wait ${w} --off, or hippo loop close ${w}` : ""})`);
+    if (opts.log) L.logAccess(P, "cue-follow-up", { key: follow.k, session: String(opts.session || "").slice(0, 80) });
+  }
   if (waiting) lines.push(`Reminders waiting for their trigger: ${waiting} (shown when the prompt, a command or a file mentions it)`);
 
   // What was tried here and did not hold, newest first, so the session does not walk into it again.

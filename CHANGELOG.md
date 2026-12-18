@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.10.18
+From a review of 0.10.17.
+- **The review can run `hippo decay`.** Step 5 of the weekly review asks for `decay`'s new sections, but the review skill blocked every `decay` command. It may now run `decay` and `hippo loop list`; `decay --apply` and `--restore` stay blocked.
+- **Ignored reminders need several days.** A busy day of 10 sessions listed a loop added that morning as passed over. A loop must now also have been shown on 5 different days (`decay.ignoredDays`).
+- **`reopen` keeps the note.** A loop closed as `done 2026-12-01 (they paid by phone)` came back without its note; the note now stays.
+- **Line endings in the archive.** A new `open-loops-archive.md` was always written with LF; it now matches `open-loops.md`.
+- **Follow-up nudge.** A loop that has waited on someone for 7 days (`cue.followUpDays`) is named once in the cue, and Claude asks whether to follow up. The wait counts from the day `hippo loop wait` set it.
+- **Sleep notices a wait.** When a session shows that a loop's next step is now someone else's, sleep proposes a loop update that adds `@waiting:`; a new loop it proposes can carry one too. Accepting one keeps the loop's other tags.
+- **Other assistants can mark a wait.** `memory_update_loop` takes `wait` (with `on`, or `off`), and `memory_add_loop` takes `waiting`, when `mcp.editLoops` is on. The weekly review reads `hippo loop list` instead of the whole `open-loops.md`.
+
 ## 0.10.17
 From a review of 0.10.16.
 - **Private text stays out of new loops.** `hippo loop add "call the bank about <private>card ...</private>"` wrote the private part into `open-loops.md`. It is now written as `[private]`, as everywhere else, in the text and in `--when`; `memory_add_loop` does the same.

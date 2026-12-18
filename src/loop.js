@@ -106,6 +106,8 @@ function edit(P, action, words, opts = {}) {
   }
   lines[i] = after;
   L.writeAtomic(P.loops, lines.join(eol));
+  // The day the wait started, for the cue's follow-up nudge (cue.followUpDays).
+  if (action === "wait" && !opts.off) L.logAccess(P, "loop-wait", { key: L.waitKey(after), who });
   const added = action === "close" ? require("./repeat").renew(P) : [];
   const note = action === "snooze" && L.loopDue(after) && L.loopAfter(after) > L.loopDue(after) ? ` (its due day ${L.loopDue(after)} comes first, so it stays hidden until it is overdue)` : "";
   const verb = { close: "Closed", drop: "Dropped", snooze: `Snoozed until ${L.loopAfter(after)}${note}`, due: `Due on ${L.loopDue(after)}`, wait: opts.off ? "No longer waiting" : `Waiting on ${who}` }[action];
@@ -146,7 +148,9 @@ function reopen(P, lines, eol, words, fail) {
     if (j > from && lines[j].trim() === R.nextLine(every, day)) { lines.splice(j, 1); text = R.body(every); note = "\nIts next copy, added when it was closed, was taken out."; }
     else note = "\nIts next copy was changed or closed since, so it stays; this one stays marked as repeated, so closing it again adds no copy.";
   }
-  const after = `- [ ] ${text}`;
+  // A note written after the close ("done 2026-12-07 (codes already 12 characters)") is what was learned: it stays.
+  const kept = ((line.match(/\s(?:done|dropped) \d{4}-\d{2}-\d{2}\b(.*)$/i) || [])[1] || "").replace(/^[\s.,;:-]+/, "").trim();
+  const after = `- [ ] ${text}${kept ? ` ${kept}` : ""}`;
   if (!arch) { lines[i] = after; L.writeAtomic(P.loops, lines.join(eol)); }
   else {
     // Back at the end of open-loops.md first, then out of the archive: a stop in between leaves a copy, never a loss.
@@ -159,7 +163,7 @@ function reopen(P, lines, eol, words, fail) {
     L.writeAtomic(P.loopsArchive, arch.lines.join(arch.eol));
     note += "\nIt was in open-loops-archive.md and is back in open-loops.md.";
   }
-  return { ok: true, message: `Reopened: ${L.loopText(text).slice(0, 160)}${note}`, before: line, after, added: /** @type {string[]} */ ([]) };
+  return { ok: true, message: `Reopened: ${L.loopText(after.slice(6)).slice(0, 160)}${note}`, before: line, after, added: /** @type {string[]} */ ([]) };
 }
 
 /**
@@ -181,7 +185,8 @@ function archive(P, o = {}) {
   if (!old.length) return { lines: [], message: `No loop was closed more than ${days} days ago: nothing to archive.`, ok: true };
   const head = `${old.length} loop${old.length > 1 ? "s" : ""} closed more than ${days} days ago`;
   if (!o.apply) return { lines: old, message: `${head} would move to open-loops-archive.md (nothing is deleted; hippo loop reopen still finds them):\n${old.slice(0, 10).map((l) => `- ${L.redact(L.stripInvisible(L.loopText(require("./repeat").body(l)))).slice(0, 110)}`).join("\n")}${old.length > 10 ? `\n- ...and ${old.length - 10} more` : ""}\nAdd --apply to move them.`, ok: true };
-  const cur = fs.existsSync(P.loopsArchive) ? fs.readFileSync(P.loopsArchive, "utf8") : "# Open loops archive\nClosed loops moved here from open-loops.md by hippo loop archive. Nothing here is deleted; hippo loop reopen <words> brings one back.\n\n";
+  // A new archive takes the line endings of open-loops.md (CRLF on a Windows vault).
+  const cur = fs.existsSync(P.loopsArchive) ? fs.readFileSync(P.loopsArchive, "utf8") : ["# Open loops archive", "Closed loops moved here from open-loops.md by hippo loop archive. Nothing here is deleted; hippo loop reopen <words> brings one back.", "", ""].join(eol);
   const aeol = L.eolOf(cur);
   // The archive first, then open-loops.md: a stop in between leaves a copy in both, never a loss.
   L.writeAtomic(P.loopsArchive, `${cur}${cur.endsWith("\n") ? "" : aeol}${old.join(aeol)}${aeol}`);
@@ -295,4 +300,4 @@ function run(argv) {
   (r.ok ? console.log : console.error)(r.message);
   if (!r.ok) process.exit(1);
 }
-module.exports = { edit, add, list, find, archive, wordsFor, dayFor, run, ACTIONS, USAGE };
+module.exports = { edit, add, list, find, archive, wordsFor, dayFor, cleanWho, waitTag, run, ACTIONS, USAGE };

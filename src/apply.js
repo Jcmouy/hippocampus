@@ -43,6 +43,8 @@ function applyLoop(P, body) {
   }
   lines[i] = line;
   L.writeAtomic(P.loops, lines.join(eol));
+  // A rewrite that now waits on someone else starts the wait today, for the cue's follow-up nudge.
+  if (L.loopWaiting(line) && L.loopWaiting(line).toLowerCase() !== L.loopWaiting(orig).toLowerCase()) L.logAccess(P, "loop-wait", { key: L.waitKey(line), who: L.loopWaiting(line) });
   // A repeating loop (@every) gets its next copy, due one interval after today.
   if (line.startsWith("- [x] ")) { const next = require("./repeat").renew(P); if (next.length) return `${line}${eol}${next.join(eol)}`; }
   return line;
