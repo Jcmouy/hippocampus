@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.33
+From a review of 0.10.32.
+- **Fix:** an old branch checked out, in the repository or in a worktree, was offered for deleting, and `git branch -D` refuses it. It is now marked as checked out, with what to do first.
+
 ## 0.10.32
 From a review of 0.10.31.
 - **Branches with their to-do.** Each branch the weekly review lists names the open loop it may be about (a `@when:branch:` reminder for it, or the loop its words match), so Claude proposes the two together: push or finish the branch and keep the loop, or delete it and close the loop.
