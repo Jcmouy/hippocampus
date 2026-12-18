@@ -413,7 +413,9 @@ const DUE_RE = /@due:(\S+)/g;
 // A repeat on an open loop: "@every:week" (also day, month, year, 2w, 3d, 6m, daily, weekly, monthly, yearly).
 // Closing it adds the next one, due one interval after the day it was closed (src/repeat.js).
 const EVERY_RE = /@every:(\S+)/g;
-const loopText = (l) => String(l).replace(TRIGGER_RE, "").replace(DUE_RE, "").replace(EVERY_RE, "").replace(/\s{2,}/g, " ").trim();
+// A snooze: "@after:YYYY-MM-DD" keeps a loop out of the cue, the reminders and the old-loop prompt until that day.
+const AFTER_RE = /@after:(\S+)/g;
+const loopText = (l) => String(l).replace(TRIGGER_RE, "").replace(DUE_RE, "").replace(EVERY_RE, "").replace(AFTER_RE, "").replace(/\s{2,}/g, " ").trim();
 const EVERY_UNITS = { d: "d", day: "d", days: "d", daily: "d", w: "w", week: "w", weeks: "w", weekly: "w", m: "m", month: "m", months: "m", monthly: "m", y: "y", year: "y", years: "y", yearly: "y" };
 /** A repeat as {n, unit: d|w|m|y} from "week", "2w", "monthly"..., or null when it is not one (hippo lint reports those). */
 function parseEvery(v) {
@@ -442,6 +444,16 @@ function addEvery(day, every) {
 const validDay = (d) => { const t = /^\d{4}-\d{2}-\d{2}$/.test(String(d)) ? Date.parse(d + "T00:00:00Z") : NaN; return !isNaN(t) && new Date(t).toISOString().slice(0, 10) === d ? d : ""; };
 /** The loop's due day ("" when it has none, or none that is a real date: hippo lint reports those). */
 const loopDue = (l) => { const m = String(l).match(/@due:(\S+)/); return m ? validDay(m[1]) : ""; };
+/** The day a snoozed loop comes back ("" when it has no @after, or none that is a real date). */
+const loopAfter = (l) => { const m = String(l).match(/@after:(\S+)/); return m ? validDay(m[1]) : ""; };
+/** True while a loop is snoozed: its @after day is still ahead. */
+const loopSnoozed = (l) => { const n = daysUntil(loopAfter(l)); return n !== null && n > 0; };
+/** The earliest day from today on that a loop's text names (after its own date), when it has no @due: a due day to offer. */
+function loopNamedDay(l) {
+  if (loopDue(l)) return "";
+  const days = [...loopText(l).replace(/^\d{4}-\d{2}-\d{2} /, "").matchAll(/(?<![\d-])(\d{4}-\d{2}-\d{2})(?![\d-])/g)].map((m) => validDay(m[1])).filter((d) => d && (daysUntil(d) ?? -1) >= 0);
+  return days.sort()[0] || "";
+}
 /** The day a loop was written down (its leading date), or "". */
 const loopDate = (l) => validDay((String(l).match(/^(\d{4}-\d{2}-\d{2})/) || [])[1] || "");
 /** Whole days from today to a day (negative when it has passed), or null. */
@@ -453,7 +465,7 @@ function dueLabel(l) {
   return n < 0 ? `overdue by ${-n} day${n === -1 ? "" : "s"}` : n === 0 ? "due today" : n === 1 ? "due tomorrow" : `due in ${n} days`;
 }
 /** A loop as the cue and other assistants show it: its text, with "[due in 5 days]" in front when it has a due day. */
-const loopShow = (l) => { const d = [dueLabel(l), loopEvery(l) ? `repeats every ${loopEvery(l)}` : ""].filter(Boolean).join(", "); return (d ? `[${d}] ` : "") + loopText(l); };
+const loopShow = (l) => { const d = [dueLabel(l), loopEvery(l) ? `repeats every ${loopEvery(l)}` : "", loopSnoozed(l) ? `snoozed until ${loopAfter(l)}` : ""].filter(Boolean).join(", "); return (d ? `[${d}] ` : "") + loopText(l); };
 const normMatch = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036F]/g, "").replace(/\\/g, "/");
 /** A trigger with a slash or a dot matches as text (a path, a file name); a word matches a whole word or phrase. */
 /** The tools that run a shell command: Bash everywhere, and the PowerShell tool that Claude Code uses on Windows. */
@@ -470,7 +482,7 @@ function triggerMatches(trigger, haystack) {
 }
 /** Loops whose trigger appears in the text, as {line, text}. */
 function triggeredLoops(P, text) {
-  return openLoops(P).filter((l) => loopTriggers(l).some((t) => triggerMatches(t, text))).map((l) => ({ line: l, text: loopShow(l) }));
+  return openLoops(P).filter((l) => !loopSnoozed(l) && loopTriggers(l).some((t) => triggerMatches(t, text))).map((l) => ({ line: l, text: loopShow(l) }));
 }
 /** The sleep lock, shared by sleep and bench --live so their writes to the day's spend never overlap. */
 function lockSleep(P) {
@@ -538,5 +550,5 @@ module.exports = {
   tokenize, STOPWORDS, stripPrivate, stripBom, readStrength, writeStrength, reinforce, lessonEvent, lessonScore, markLesson,
   expandHome, vaultDir, paths, config, DEFAULTS, noteLanguage, redact, stripInvisible, suspicious, tokensEst, capTokens,
   SECRET_PATTERNS, INJECTION_RES, INVISIBLE_TEST, listTranscripts, readTranscript, outsideTool, parseFrontmatter, fmOf, walk,
-  readJsonl, appendJsonl, logAccess, openLoops, inboxNotes, markInboxReviewed, newInboxNotes, wikiPages, loopTriggers, loopText, triggerMatches, isShellTool, SHELL_TOOLS, triggeredLoops, seenOnce, forgetSeen, hintLines, writeAtomic, loopDue, loopEvery, parseEvery, addEvery, loopDate, daysUntil, dueLabel, loopShow, validDay, lockSleep, unlockSleep, hookContext, words, jaccard, overlap, today, dayOf, dayTime, norm, eolOf, slug, flag, opt, positional,
+  readJsonl, appendJsonl, logAccess, openLoops, inboxNotes, markInboxReviewed, newInboxNotes, wikiPages, loopTriggers, loopText, triggerMatches, isShellTool, SHELL_TOOLS, triggeredLoops, seenOnce, forgetSeen, hintLines, writeAtomic, loopDue, loopAfter, loopSnoozed, loopNamedDay, loopEvery, parseEvery, addEvery, loopDate, daysUntil, dueLabel, loopShow, validDay, lockSleep, unlockSleep, hookContext, words, jaccard, overlap, today, dayOf, dayTime, norm, eolOf, slug, flag, opt, positional,
 };

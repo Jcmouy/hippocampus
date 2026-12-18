@@ -9,7 +9,8 @@ const L = require("./lib");
  * Open loops in the order to show them for a context (a project folder, file or command): those overdue or due within
  * dueDays (@due:YYYY-MM-DD, soonest first, whatever their trigger), then those whose @when trigger matches it, then those
  * tagged with its project (or a tag its name starts with, as qu-hay for qu-hay-web), then the rest; newest first within
- * each group. Used by the session-start cue and by other assistants (MCP).
+ * each group; snoozed loops (@after a day still ahead) last, and never due or matched. Used by the session-start cue
+ * and by other assistants (MCP).
  * @param {string[]} lines
  * @param {string} [ctx]
  * @param {{dueDays?: number}} [opts]
@@ -21,10 +22,10 @@ function rankLoops(lines, ctx, { dueDays = 7 } = {}) {
   const tagOf = (l) => ((l.match(/^\d{4}-\d{2}-\d{2} \(([^)]*)\)/) || [])[1] || "").toLowerCase();
   const dateOf = (l) => (l.match(/^(\d{4}-\d{2}-\d{2})/) || [])[1] || "";
   const rows = lines.map((l, i) => {
-    const left = L.daysUntil(L.loopDue(l));
-    return { l, i, triggers: L.loopTriggers(l).length > 0, hit: here(l), due: left !== null && left <= dueDays, left };
+    const left = L.daysUntil(L.loopDue(l)), snoozed = L.loopSnoozed(l);
+    return { l, i, triggers: L.loopTriggers(l).length > 0, hit: !snoozed && here(l), due: !snoozed && left !== null && left <= dueDays, left, snoozed };
   });
-  const rel = (x) => (x.due ? -1 : x.hit ? 0 : (proj && require("./deadends").tagFits(tagOf(x.l), proj)) || (base && x.l.toLowerCase().includes(base)) ? 1 : 2);
+  const rel = (x) => (x.snoozed ? 3 : x.due ? -1 : x.hit ? 0 : (proj && require("./deadends").tagFits(tagOf(x.l), proj)) || (base && x.l.toLowerCase().includes(base)) ? 1 : 2);
   return rows.sort((a, b) => rel(a) - rel(b) || (a.due ? a.left - b.left : 0) || dateOf(b.l).localeCompare(dateOf(a.l)) || b.i - a.i);
 }
 
@@ -36,8 +37,9 @@ function build(P, cwd) {
   // A loop with "@when:<word or path>" waits for its trigger: here, the project folder; later, a prompt, command or file.
   // A loop due soon shows even while it waits for its trigger.
   const ranked = rankLoops(L.openLoops(P), cwd, { dueDays: cfg.cue.dueDays });
-  const waiting = ranked.filter((x) => x.triggers && !x.hit && !x.due).length;
-  const loops = ranked.filter((x) => !x.triggers || x.hit || x.due);
+  const snoozed = ranked.filter((x) => x.snoozed).length;
+  const waiting = ranked.filter((x) => !x.snoozed && x.triggers && !x.hit && !x.due).length;
+  const loops = ranked.filter((x) => !x.snoozed && (!x.triggers || x.hit || x.due));
   const showLoop = (/** @type {string} */ l) => L.stripInvisible(L.redact(L.loopShow(l))).slice(0, 140);
   // The newest loops fill the list, so an old one would never come back: one of the hidden loops older than
   // cue.oldLoopDays is added, this project's first, taking turns by the hour so each comes up in time.
@@ -55,9 +57,14 @@ function build(P, cwd) {
     if (!loops.length) return [];
     const old = oldOne(n);
     const more = loops.length - n - (old ? 1 : 0);
-    return [`Open loops (${loops.length}):`,
+    // A loop whose text names a day ahead but has no @due: the soonest such day is offered as its due day, once.
+    // This project's loops first.
+    const D = require("./deadends"), proj = D.projectOf(cwd), ours = (/** @type {string} */ l) => (proj && D.tagFits(((l.match(/^\d{4}-\d{2}-\d{2} \(([^)]*)\)/) || [])[1] || "").toLowerCase(), proj) ? 0 : 1);
+    const named = ranked.filter((x) => !x.snoozed && L.loopNamedDay(x.l)).map((x) => ({ ...x, day: L.loopNamedDay(x.l) })).sort((a, b) => ours(a.l) - ours(b.l) || a.day.localeCompare(b.day))[0];
+    return [`Open loops (${loops.length}${snoozed ? `, ${snoozed} snoozed` : ""}):`,
       ...loops.slice(0, n).map((x) => `  - ${showLoop(x.l)}`),
-      ...(old ? [`  - still open after ${old.age} days (ask once: close, keep, or add @due/@when?): ${showLoop(old.l)}`] : []),
+      ...(old ? [`  - still open after ${old.age} days (ask once: close, keep, snooze with @after:YYYY-MM-DD, or add @due/@when?): ${showLoop(old.l)}`] : []),
+      ...(named && named.l !== (old && old.l) ? [`  - names ${named.day} but has no due day (ask once whether to add @due:${named.day}): ${showLoop(named.l)}`] : []),
       ...(more > 0 ? [`  - ...and ${more} more in open-loops.md`] : [])];
   };
   if (waiting) lines.push(`Reminders waiting for their trigger: ${waiting} (shown when the prompt, a command or a file mentions it)`);

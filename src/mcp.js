@@ -74,7 +74,7 @@ function call(P, name, a = {}) {
     return [
       ...(due.length ? [due.some((x) => x.due) ? "Apply now (due soon, or their trigger matches the context):" : "Apply now (their trigger matches the context):", ...due.map((x) => "- " + show(x.l)), ""] : []),
       ...(due.length && rest.length ? ["Other open loops:"] : []),
-      ...rest.map((x) => { const t = L.loopTriggers(x.l); return "- " + show(x.l) + (t.length ? ` (when: ${t.join(", ")})` : ""); }),
+      ...rest.map((x) => { const t = x.snoozed ? [] : L.loopTriggers(x.l); return "- " + show(x.l) + (t.length ? ` (when: ${t.join(", ")})` : ""); }),
       ...(left > 0 ? [`...and ${left} more in open-loops.md (call again with limit 0 to list them all)`] : []),
     ].join("\n").trim();
   }

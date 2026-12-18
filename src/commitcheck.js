@@ -5,10 +5,14 @@
 const L = require("./lib");
 
 const IS_COMMIT = /\bgit(?:\s+-\S+(?:\s+\S+)?)*\s+(commit|merge)(?![\w-])|\bgh\s+pr\s+merge\b/i;
-/** The words that describe the work: -m messages, branch names after merge, and git's or gh's own summary lines. */
+// What git or gh prints when the work really landed: a commit's "[main 1a2b3c4] message", a merge's
+// "Fast-forward" or "Merge made by", gh's "Merged pull request" (also "Squashed and merged", "Rebased and merged").
+const LANDED = /^\[[^\]\s]+(?: \([^)]*\))? [0-9a-f]{7,}\]|^Fast-forward\b|^Merge made by\b|merged pull request #\d+/im;
+/** The words that describe the work: -m messages, branch names after merge, and git's or gh's own summary lines.
+ *  "" unless the output shows the commit or merge landed ("nothing to commit" or a conflict says nothing). */
 function workText(command, output) {
   const cmd = String(command || "");
-  if (!IS_COMMIT.test(cmd)) return "";
+  if (!IS_COMMIT.test(cmd) || !LANDED.test(String(output || "").slice(0, 4000))) return "";
   const out = [];
   for (const m of cmd.matchAll(/(?:^|\s)(?:-m|--message(?:=|\s))\s*(?:"((?:[^"\\]|\\.)*)"|'([^']*)'|(\S+))/g)) out.push(m[1] || m[2] || m[3] || "");
   for (const m of cmd.matchAll(/\b(?:merge|pr\s+merge)\s+(?:-\S+\s+)*([\w./-]+)/gi)) if (!/^\d+$/.test(m[1])) out.push(m[1].replace(/[\/_.-]+/g, " "));

@@ -65,8 +65,9 @@ function oldKnownErrors(P) {
  */
 function oldLoops(P) {
   const days = L.config(P).decay.loopDays;
-  const rows = L.openLoops(P).map((l) => ({ l, age: L.loopDate(l) ? -(L.daysUntil(L.loopDate(l)) ?? 0) : null, left: L.daysUntil(L.loopDue(l)) }));
+  const rows = L.openLoops(P).filter((l) => !L.loopSnoozed(l)).map((l) => ({ l, age: L.loopDate(l) ? -(L.daysUntil(L.loopDate(l)) ?? 0) : null, left: L.daysUntil(L.loopDue(l)) }));
   return {
+    named: rows.filter((r) => L.loopNamedDay(r.l)).map((r) => ({ ...r, day: L.loopNamedDay(r.l) })).sort((a, b) => a.day.localeCompare(b.day)),
     overdue: rows.filter((r) => r.left !== null && r.left < 0).sort((a, b) => (a.left ?? 0) - (b.left ?? 0)),
     old: days > 0 ? rows.filter((r) => r.age !== null && r.age > days && r.left === null).sort((a, b) => (b.age ?? 0) - (a.age ?? 0)) : [],
   };
@@ -285,13 +286,14 @@ function run(argv) {
       : `names ${c.file}, which changed in ${c.repo} on ${c.date}, after this page's last update (${c.updated}): re-verify`);
   }
   const lp = oldLoops(P);
-  if (!rows.length && !old.length && !oldErr.length && !lp.overdue.length && !lp.old.length) console.log("nothing to review.");
+  if (!rows.length && !old.length && !oldErr.length && !lp.overdue.length && !lp.old.length && !lp.named.length) console.log("nothing to review.");
   for (const r of rows) console.log(`- [[${r.name}]]\n    ${r.reasons.join("\n    ")}`);
   if (old.length) console.log(`Dead ends older than ${cfg.deadEndDays} days and not brought up in that time (check the reason still holds; delete the line in dead-ends.md if not):\n${old.map((d) => `- line ${d.line}, ${d.age} days: ${d.tried.slice(0, 100)}`).join("\n")}`);
   if (oldErr.length) console.log(`Known errors older than ${cfg.knownErrorDays} days and not brought up in that time (check the fix still works; delete the line in known-errors.md if not):\n${oldErr.map((k) => `- line ${k.line}, ${k.age} days: ${k.error.slice(0, 100)}`).join("\n")}`);
   const loopLine = (/** @type {string} */ l) => L.redact(L.stripInvisible(L.loopText(l))).slice(0, 110);
   if (lp.overdue.length) console.log(`Open loops past their due day (do it, close it with [x], or move @due):\n${lp.overdue.map((r) => `- ${L.dueLabel(r.l)}: ${loopLine(r.l)}`).join("\n")}`);
-  if (lp.old.length) console.log(`Open loops older than ${cfg.loopDays} days (close with [x] ... done YYYY-MM-DD, keep, or add @due:YYYY-MM-DD or @when:<word>):\n${lp.old.slice(0, 25).map((r) => `- ${r.age} days: ${loopLine(r.l)}`).join("\n")}${lp.old.length > 25 ? `\n- ...and ${lp.old.length - 25} more` : ""}`);
+  if (lp.old.length) console.log(`Open loops older than ${cfg.loopDays} days (close with [x] ... done YYYY-MM-DD, keep, snooze with @after:YYYY-MM-DD, or add @due:YYYY-MM-DD or @when:<word>):\n${lp.old.slice(0, 25).map((r) => `- ${r.age} days: ${loopLine(r.l)}`).join("\n")}${lp.old.length > 25 ? `\n- ...and ${lp.old.length - 25} more` : ""}`);
+  if (lp.named.length) console.log(`Open loops that name a day ahead but have no @due (add it, so the cue brings them up in time):\n${lp.named.slice(0, 25).map((r) => `- @due:${r.day}? ${loopLine(r.l)}`).join("\n")}`);
   console.log("\nThis report changes nothing. Archiving is per page and needs the user's approval: hippo decay --apply <page>. The one exception: with lessons.autoArchive on, sleep archives lessons that no session confirmed (undo with --restore).");
 }
 module.exports = { report, oldLoops, oldDeadEnds, oldKnownErrors, changedFiles, namedFiles, staleLine, knownRepos, run, archivePage, weakLessons, autoArchiveLessons };

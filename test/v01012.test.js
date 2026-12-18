@@ -131,10 +131,10 @@ test("a commit or merge whose message matches an open loop says the loop may be 
   assert.doesNotMatch(a, /privacy page|\(app\) token$|\(shop\)/m, "another project's loop is left out");
   assert.strictEqual(run('git commit -m "Rotate Turso token again"', "[main 5d6e7f8] Rotate Turso token again"), "", "once per session");
   assert.match(run("gh pr merge 7 --squash", "Squashed and merged pull request #7 (Write the privacy page)", "c2"), /write the privacy page/);
-  assert.match(run("git merge feature/privacy-page-write", "", "c3"), /write the privacy page/);
+  assert.match(run("git merge feature/privacy-page-write", "Updating 1a2..3b4\nFast-forward\n page.md | 2 +", "c3"), /write the privacy page/);
   assert.strictEqual(run("git status", "", "c4"), "", "not a commit");
   assert.strictEqual(run('git commit -m "Rotate Turso token"', "error", "c5", "PostToolUseFailure"), "", "a failed commit says nothing");
   assert.strictEqual(run('git commit -m "Update the token docs"', "[main 9] Update the token docs", "c6"), "", "one shared word is not enough");
   fs.writeFileSync(path.join(v, ".hippocampus.json"), JSON.stringify({ loops: { commitCheck: false } }));
-  assert.strictEqual(run('git commit -m "Rotate Turso token"', "", "c7"), "");
+  assert.strictEqual(run('git commit -m "Rotate Turso token"', "[main 7c8d9e0] Rotate Turso token", "c7"), "");
 });

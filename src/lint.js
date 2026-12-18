@@ -136,6 +136,7 @@ function lint(P) {
   // A due day that is not a real date is ignored by the cue, so the loop would never come up as due.
   if (fs.existsSync(P.loops)) L.stripBom(fs.readFileSync(P.loops, "utf8")).split(/\r?\n/).forEach((l, i) => {
     for (const m of l.matchAll(/@due:(\S*)/g)) if (!L.validDay(m[1])) warn(P.loops, `line ${i + 1}: "@due:${m[1]}" is not a date in the form @due:YYYY-MM-DD, so it is ignored`);
+    for (const m of l.matchAll(/@after:(\S*)/g)) if (!L.validDay(m[1])) warn(P.loops, `line ${i + 1}: "@after:${m[1]}" is not a date in the form @after:YYYY-MM-DD, so the loop is not snoozed`);
     for (const m of l.matchAll(/@every:(\S*)/g)) if (!L.parseEvery(m[1])) warn(P.loops, `line ${i + 1}: "@every:${m[1]}" is not a repeat (use day, week, month, year, or a number with d, w, m or y, such as 2w), so it is ignored`);
   });
 

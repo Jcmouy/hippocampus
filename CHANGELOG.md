@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.13
+From a review of 0.10.12, on a real vault where 44 of 52 open loops were over a week old and none had a due day.
+- **A repeat adds one copy, ever.** Editing the text of a repeating loop's new copy made the next session start add another, every session. The closed line's `@every` now becomes `@repeated` once its copy is added (a 0.10.12 vault gets the mark too).
+- **A dropped repeat stops.** A repeating loop closed as `dropped YYYY-MM-DD` came back, with "dropped" in its text. It now stops, and a note after `done YYYY-MM-DD` is no longer copied.
+- **The commit note needs a commit.** After `git commit` with "nothing to commit", a merge that was already up to date or one that hit a conflict, the note still named a loop from the `-m` text. It now needs git's or gh's own line that the work landed.
+- **Due days found in the text.** A loop whose text names a day ahead but has no `@due:` gets that day offered: the cue names the soonest one once, `hippo decay` lists them all, and the review proposes them.
+- **Snooze.** `@after:YYYY-MM-DD` keeps a loop out of the cue, its reminders, `decay` and the review until that day; the cue header counts snoozed loops, other assistants see them last with the day they come back, and the old-loop prompt now offers a snooze.
+
 ## 0.10.12
 From a review of 0.10.11.
 - **Split keeps Windows line endings.** `hippo split --apply` on a page saved with CRLF line endings (Windows with `core.autocrlf`) wrote `\r\r\n` into the hub. It now writes the page's own line ending only.
