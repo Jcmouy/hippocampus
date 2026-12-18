@@ -5,13 +5,14 @@
 const fs = require("fs");
 const L = require("./lib");
 
-const ACTIONS = ["list", "next", "add", "close", "drop", "snooze", "due", "wait", "reopen", "archive"];
+const ACTIONS = ["list", "next", "add", "close", "drop", "snooze", "due", "wait", "small", "reopen", "archive"];
 const USAGE = "hippo loop close|drop|snooze|due <words from the loop> [--day YYYY-MM-DD | --days N]  (snooze: 7 days unless told)\n"
-  + "hippo loop add \"<text>\" [--project name] [--due YYYY-MM-DD] [--when word] [--every week] [--after YYYY-MM-DD] [--waiting-on who] [--needs \"words from the loop it waits for\"] [--force]\n"
+  + "hippo loop add \"<text>\" [--project name] [--due YYYY-MM-DD] [--when word] [--every week] [--after YYYY-MM-DD] [--waiting-on who] [--needs \"words from the loop it waits for\"] [--small] [--force]\n"
   + "hippo loop wait <words from the loop> --on <who> | --off  (waiting on someone else: shown apart, never offered as old)\n"
   + "hippo loop reopen <words from a closed loop>  (undoes a close or a drop, also one moved to open-loops-archive.md)\n"
   + "hippo loop list [words] [--project name] [--limit N] [--waiting]  (open loops only, in the session-start order)\n"
-  + "hippo loop next [--project name]  (the one open loop to do now, and why)\n"
+  + "hippo loop small <words from the loop> [--off]  (marks a quick to-do, @size:small)\n"
+  + "hippo loop next [--project name] [--quick]  (the one open loop to do now, and why; --quick: a small one)\n"
   + "hippo loop archive [--days N] [--apply]  (moves loops closed more than N days ago to open-loops-archive.md; a dry run unless --apply)";
 
 /** The words of a loop that matching looks at: its project and text, without its leading date and its @tags. */
@@ -159,7 +160,7 @@ const waitTag = (/** @type {string} */ who) => `@waiting:${/\s/.test(who) ? `"${
  * Changes one open loop. Returns { ok, message, before, after, added }: ok is false, with nothing written, when no loop
  * or more than one matches, or the day is missing or not a real date.
  * @param {any} P
- * @param {string} action close | drop | snooze | due | wait | reopen
+ * @param {string} action close | drop | snooze | due | wait | small | reopen
  * @param {string} words
  * @param {{day?: string, days?: string | number, on?: string, off?: boolean}} [opts]
  */
@@ -187,6 +188,9 @@ function edit(P, action, words, opts = {}) {
     // The same name again keeps the day the wait started (the cue's follow-up counts from it).
     if (!opts.off && L.loopWaiting(line).toLowerCase() === who.toLowerCase()) return { ok: true, message: `Already waiting on ${L.loopWaiting(line)}: ${L.loopText(text).slice(0, 160)}. Nothing was changed.`, before: line, after: line, added: [] };
     after = opts.off ? dropTag(line, "waiting") : `${dropTag(line, "waiting")} ${waitTag(who)}`;
+  } else if (action === "small") {
+    if (opts.off ? !L.loopSmall(line) : L.loopSmall(line)) return { ok: true, message: `${opts.off ? "Not marked small" : "Already marked small"}: ${L.loopText(text).slice(0, 160)}. Nothing was changed.`, before: line, after: line, added: [] };
+    after = opts.off ? dropTag(line, "size") : `${dropTag(line, "size")} @size:small`;
   } else {
     const day = dayFor(action, { day: opts.day || "", days: opts.days === undefined ? "" : String(opts.days) });
     if (!day) return fail(`${action} needs a real day: --day YYYY-MM-DD or --days N${action === "due" ? "" : " (default 7)"}. Nothing was changed.`);
@@ -204,7 +208,7 @@ function edit(P, action, words, opts = {}) {
   // A wait that ended: the loop can move again from today (its age as an old loop counts from now).
   if (action === "wait" && opts.off) L.logAccess(P, "loop-ready", { key: L.waitKey(after), day: L.loopDate(text) });
   const note = action === "snooze" && L.loopDue(after) && L.loopAfter(after) > L.loopDue(after) ? ` (its due day ${L.loopDue(after)} comes first, so it stays hidden until it is overdue)` : "";
-  const verb = { close: "Closed", drop: "Dropped", snooze: `Snoozed until ${L.loopAfter(after)}${note}`, due: `Due on ${L.loopDue(after)}`, wait: opts.off ? "No longer waiting" : `Waiting on ${who}` }[action];
+  const verb = { close: "Closed", drop: "Dropped", snooze: `Snoozed until ${L.loopAfter(after)}${note}`, due: `Due on ${L.loopDue(after)}`, wait: opts.off ? "No longer waiting" : `Waiting on ${who}`, small: opts.off ? "No longer marked small" : "Marked small" }[action];
   return { ok: true, message: `${verb}: ${L.loopText(text).slice(0, 160)}${added.length ? `\nNext repeat added: ${added.map((a) => L.loopShow(a.replace(/^- \[ \] /, ""))).join("; ")}` : ""}${freed.length ? (action === "drop" ? `\nNo longer held (it waited for the loop just dropped; drop it too if it depended on that one): ` : `\nNow ready (it waited for this one): `) + freed.map((l) => L.loopText(l).slice(0, 120)).join("; ") : ""}`, before: line, after, added };
 }
 
@@ -321,10 +325,11 @@ function list(P, o = {}) {
 
 /**
  * The one open loop to do now, and why: due or overdue first (soonest first), then one whose trigger matches the folder
- * or branch, then one just freed by the loop it waited for, then the one free to move for the longest. Snoozed loops,
- * loops held back by @needs and loops waiting on someone else (unless due) are skipped.
+ * or branch, then one just freed by the loop it waited for, then this project's, then the one free to move for the
+ * longest. Snoozed loops, loops held back by @needs, loops waiting on someone else and reminders that come up only on
+ * their trigger (@when) are skipped unless due. quick keeps only loops marked @size:small.
  * @param {any} P
- * @param {{context?: string, branch?: string, project?: string}} [o]
+ * @param {{context?: string, branch?: string, project?: string, quick?: boolean}} [o]
  */
 function next(P, o = {}) {
   let open = L.openLoops(P);
@@ -334,31 +339,38 @@ function next(P, o = {}) {
   if (!open.length) return proj ? "No open loop matches." : "No open loops.";
   const held = heldBy(P, all), marks = readyMarks(P), ctx = String(o.context || "");
   const ranked = require("./cue").rankLoops(open, ctx, { dueDays: L.config(P).cue.dueDays, branch: o.branch || "" });
-  const skip = { held: 0, waiting: 0, snoozed: 0 };
+  const skip = { held: 0, waiting: 0, snoozed: 0, trigger: 0, big: 0 };
   const free = ranked.filter((x) => {
     if (x.snoozed) return !++skip.snoozed;
     if (held(x.l)) return !++skip.held;
     if (L.loopWaiting(x.l) && !x.due) return !++skip.waiting;
+    // "Remind me when I touch X": it comes up when X does, as in the session-start note.
+    if (x.triggers && !x.hit && !x.due) return !++skip.trigger;
+    if (o.quick && !L.loopSmall(x.l)) return !++skip.big;
     return true;
   });
   if (!free.length) {
-    const why = [skip.held && `${skip.held} wait for another loop`, skip.waiting && `${skip.waiting} wait on someone else`, skip.snoozed && `${skip.snoozed} snoozed`].filter(Boolean).join(", ");
+    if (o.quick && skip.big) return "No open loop marked small is free to move now. Mark a quick one with: hippo loop small <words from it>";
+    const why = [skip.held && `${skip.held} wait for another loop`, skip.waiting && `${skip.waiting} wait on someone else`, skip.trigger && `${skip.trigger} come up only on their trigger`, skip.snoozed && `${skip.snoozed} snoozed`].filter(Boolean).join(", ");
     return `No open loop is free to move now${why ? ` (${why})` : ""}.`;
   }
+  const D = require("./deadends"), here = ctx ? String(D.projectOf(ctx) || "").toLowerCase() : "";
+  const ours = (/** @type {string} */ l) => !!here && D.tagFits(((l.match(/^\d{4}-\d{2}-\d{2} \(([^)]*)\)/) || [])[1] || "").toLowerCase(), here);
   const age = (/** @type {any} */ x) => startAge(x.l, marks) ?? 0;
-  const tier = (/** @type {any} */ x) => (x.due ? 0 : x.hit ? 1 : marks.pending.has(L.waitKey(x.l)) ? 2 : 3);
+  const tier = (/** @type {any} */ x) => (x.due ? 0 : x.hit ? 1 : marks.pending.has(L.waitKey(x.l)) ? 2 : ours(x.l) ? 3 : 4);
   const best = [...free].sort((a, b) => tier(a) - tier(b) || (a.due && b.due ? (a.left ?? 0) - (b.left ?? 0) : 0) || age(b) - age(a))[0];
   const t = tier(best), left = best.left;
   const why = t === 0 ? (best.back && L.loopDueDay(best.l, L.config(P).cue.dueDays) === "" ? "its snooze just ended" : left === null ? "it is due" : left < 0 ? `it is ${-left} day${left === -1 ? "" : "s"} overdue` : left === 0 ? "it is due today" : `it is due in ${left} day${left === 1 ? "" : "s"}`)
     : t === 1 ? "its trigger matches this folder or branch"
     : t === 2 ? "the loop it waited for is closed"
+    : t === 3 ? `it has been free to move for ${age(best)} day${age(best) === 1 ? "" : "s"}, the longest of this project's open loops`
     : `it has been free to move for ${age(best)} day${age(best) === 1 ? "" : "s"}, the longest of the open loops`;
   const w = wordsFor(P, best.l);
   return L.stripInvisible(L.redact([
     `Next: ${L.loopShow(best.l)}`,
     `Why: ${why}.`,
     ...(w ? [`Done? hippo loop close ${w}   Not now? hippo loop snooze ${w}`] : []),
-    ...(free.length > 1 ? [`(${free.length - 1} other open loop${free.length === 2 ? " is" : "s are"} free to move; hippo loop list shows them.)`] : []),
+    ...(free.length > 1 ? [`(${free.length - 1} other open loop${free.length === 2 ? " is" : "s are"} ${o.quick ? "small and " : ""}free to move; hippo loop list shows them.)`] : []),
   ].join("\n")));
 }
 
@@ -369,18 +381,19 @@ function next(P, o = {}) {
  * already open in the same project (decay.loopDupes of all their words alike, or 60% of the new words already in it), naming it, so the same to-do is not written twice.
  * @param {any} P
  * @param {string} text
- * @param {{project?: string, due?: string, when?: string, every?: string, after?: string, waitingOn?: string, needs?: string, force?: boolean}} [o]
+ * @param {{project?: string, due?: string, when?: string, every?: string, after?: string, waitingOn?: string, needs?: string, small?: boolean, force?: boolean}} [o]
  */
 function add(P, text, o = {}) {
   const fail = (/** @type {string} */ message) => ({ ok: false, message, line: "" });
   const t = L.stripInvisible(L.stripPrivate(text)).replace(/[\r\n]+/g, " ").replace(/\s+/g, " ").trim().replace(/^- \[[ x]\] /i, "").replace(/^\d{4}-\d{2}-\d{2} /, "");
   if (!t || !L.tokenize(t).length) return fail(`Say what the loop is: ${USAGE}`);
-  if (/@(?:due|when|every|after|waiting|needs|repeated):/.test(t)) return fail("Put due days, triggers, repeats, who it waits on and the loop it waits for in --due, --when, --every, --after, --waiting-on and --needs, not in the text. Nothing was added.");
+  if (/@(?:due|when|every|after|waiting|needs|repeated|size):/.test(t)) return fail("Put due days, triggers, repeats, who it waits on, the loop it waits for and a quick size in --due, --when, --every, --after, --waiting-on, --needs and --small, not in the text. Nothing was added.");
   if (L.suspicious(t) || L.SECRET_PATTERNS.some(([re]) => re.test(t))) return fail("That text looks like a secret or an instruction, so it was not added. Nothing was added.");
   const tags = [];
   for (const [k, v] of [["due", o.due], ["after", o.after]]) if (v) { if (!L.validDay(v)) return fail(`--${k} needs a real day as YYYY-MM-DD (got ${v}). Nothing was added.`); tags.push(`@${k}:${v}`); }
   if (o.after && !(L.daysUntil(o.after) > 0)) return fail(`--after needs a day after today, as a snooze does (got ${o.after}). Nothing was added.`);
   const late = o.after && o.due && o.after > o.due ? ` (its due day ${o.due} comes first, so it stays hidden until it is overdue)` : "";
+  if (o.small) tags.push("@size:small");
   if (o.every) { if (!L.parseEvery(o.every)) return fail(`--every needs a repeat such as day, week, month, year or 2w (got ${o.every}). Nothing was added.`); tags.push(`@every:${o.every}`); }
   const when = L.stripInvisible(L.stripPrivate(o.when || "")).replace(/["\r\n]+/g, " ").trim();
   if (when && (L.suspicious(when) || L.SECRET_PATTERNS.some(([re]) => re.test(when)))) return fail("That trigger looks like a secret or an instruction, so it was not added. Nothing was added.");
@@ -433,7 +446,7 @@ function run(argv) {
   }
   if (action === "next") {
     const pr = L.opt(argv, "--project");
-    console.log(next(P, { context: pr || process.cwd(), branch: pr ? "" : L.gitBranch(process.cwd()), project: pr || "" }));
+    console.log(next(P, { context: pr || process.cwd(), branch: pr ? "" : L.gitBranch(process.cwd()), project: pr || "", quick: L.flag(argv, "--quick") }));
     return;
   }
   if (action === "archive") {
@@ -444,7 +457,7 @@ function run(argv) {
     return;
   }
   const r = action === "add"
-    ? add(P, words.join(" "), { project: argv.includes("--project") ? L.opt(argv, "--project") : undefined, due: L.opt(argv, "--due"), when: L.opt(argv, "--when"), every: L.opt(argv, "--every"), after: L.opt(argv, "--after"), waitingOn: argv.includes("--waiting-on") ? L.opt(argv, "--waiting-on") : undefined, needs: argv.includes("--needs") ? L.opt(argv, "--needs") : undefined, force: L.flag(argv, "--force") })
+    ? add(P, words.join(" "), { project: argv.includes("--project") ? L.opt(argv, "--project") : undefined, due: L.opt(argv, "--due"), when: L.opt(argv, "--when"), every: L.opt(argv, "--every"), after: L.opt(argv, "--after"), waitingOn: argv.includes("--waiting-on") ? L.opt(argv, "--waiting-on") : undefined, needs: argv.includes("--needs") ? L.opt(argv, "--needs") : undefined, small: L.flag(argv, "--small"), force: L.flag(argv, "--force") })
     : edit(P, action, words.join(" "), { day: L.opt(argv, "--day") || "", days: L.opt(argv, "--days") ?? undefined, on: L.opt(argv, "--on"), off: L.flag(argv, "--off") });
   (r.ok ? console.log : console.error)(r.message);
   if (!r.ok) process.exit(1);

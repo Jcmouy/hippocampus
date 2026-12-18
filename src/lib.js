@@ -54,7 +54,7 @@ const DEFAULTS = {
   guard: { enabled: true, minScore: 2.5, minTerms: 2, maxLessons: 1, maxTokens: 120, planCheck: true, planMaxTokens: 250 },
   knownErrors: { enabled: true, minCoverage: 0.8, maxTokens: 150 },
   deadEnds: { enabled: true, cue: 2, minWords: 3, minCoverage: 0.6, maxHints: 1 },
-  decay: { unusedDays: 90, draftDays: 30, verifiedDays: 180, deadEndDays: 180, knownErrorDays: 180, loopDays: 30, loopDupes: 0.4, ignoredShows: 10, ignoredDays: 5, watchFiles: true, accessKeepDays: 365 },
+  decay: { unusedDays: 90, draftDays: 30, verifiedDays: 180, deadEndDays: 180, knownErrorDays: 180, loopDays: 30, loopDupes: 0.4, ignoredShows: 10, ignoredDays: 5, watchFiles: true, accessKeepDays: 365, freedDays: 7 },
   index: { maxTokens: 8000 },
   lessons: { review: 3, boost: 0.1, autoArchive: true, archiveDays: 120, maxArchivePerRun: 3, noticeDays: 7, triggerAfter: 2 },
   readGuard: { enabled: true, minBytes: 2000, maxBytes: 10000000 },
@@ -316,6 +316,18 @@ function trimAccess(P, { now = Date.now(), minBytes = 1e6 } = {}) {
     // The newest old mark of each loop and page stays at the top for good, so after a full read the archive's time
     // says when: the log is read in full at most once a week, not at every session end.
     if (fs.existsSync(P.accessArchive) && now - fs.statSync(P.accessArchive).mtimeMs < 7 * 864e5) return 0;
+    // Two sessions ending at once must not both copy the same entries: one takes the lock, the other leaves it.
+    const lock = P.accessArchive + ".lock";
+    try { fs.writeFileSync(lock, String(process.pid), { flag: "wx" }); }
+    catch { if (Date.now() - fs.statSync(lock).mtimeMs < 10 * 60e3) return 0; fs.rmSync(lock, { force: true }); fs.writeFileSync(lock, String(process.pid), { flag: "wx" }); }
+    try { return trimLocked(P, now, cut); } finally { fs.rmSync(lock, { force: true }); }
+  } catch { return 0; }
+}
+/** trimAccess's work once it holds the lock (the archive's time is checked again: another session may just have finished).
+ * @param {any} P @param {number} now @param {number} cut */
+function trimLocked(P, now, cut) {
+  {
+    if (fs.existsSync(P.accessArchive) && now - fs.statSync(P.accessArchive).mtimeMs < 7 * 864e5) return 0;
     const raw = fs.readFileSync(P.access, "utf8");
     const rows = raw.split("\n").filter(Boolean).map((l) => { let a = null; try { a = JSON.parse(l); } catch {} return { l, a, t: a ? Date.parse(a.ts) : NaN }; });
     const id = (/** @type {any} */ a) => [a.tool, a.key || "", a.page || "", a.who || "", [].concat(a.keys || []).join(",")].join("|");
@@ -331,7 +343,7 @@ function trimAccess(P, { now = Date.now(), minBytes = 1e6 } = {}) {
     const gi = path.join(P.vault, ".gitignore");
     if (fs.existsSync(gi) && !/^\.access-log-archive\.jsonl$/m.test(fs.readFileSync(gi, "utf8"))) { const g = fs.readFileSync(gi, "utf8"); fs.writeFileSync(gi, g + (g.endsWith("\n") || !g ? "" : "\n") + ".access-log-archive.jsonl\n"); }
     return move.length;
-  } catch { return 0; }
+  }
 }
 /** The access log with its archive (older entries first), for totals over all time (hippo metrics). */
 const readAccessAll = (P) => [...readJsonl(P.accessArchive), ...readJsonl(P.access)];
@@ -466,13 +478,15 @@ const WAITING_RE = /@waiting:(?:"([^"]+)"|([^"\s]\S*))/g;
 // open loop has all of those words, the cue counts this one apart; once it is closed, this one comes back on its own.
 const NEEDS_RE = /@needs:(?:"([^"]+)"|([^"\s]\S*))/g;
 /** The words of the loop this one waits for (@needs), or "". */
+// "@size:small" marks a quick to-do, for hippo loop next --quick.
+const loopSmall = (l) => /@size:small(?!\S)/i.test(String(l));
 const loopNeeds = (l) => { const m = String(l).match(/@needs:(?:"([^"]+)"|([^"\s]\S*))/); return m ? String(m[1] || m[2]).trim() : ""; };
 /** A loop's key that stays the same when its tags change (a new due day, a snooze, who it waits on): hippo loop wait logs it, the cue reads it. */
 const waitKey = (l) => require("crypto").createHash("sha1").update(loopText(String(l).replace(/^- \[[ x]\] /i, "")).toLowerCase()).digest("hex").slice(0, 10);
 /** Who a loop waits on ("" when it waits on no one). */
 const loopWaiting = (l) => { const m = String(l).match(/@waiting:(?:"([^"]+)"|([^"\s]\S*))/); return m ? String(m[1] || m[2]).trim() : ""; };
 // "@repeated:week" marks a repeat whose next copy was already added (src/repeat.js): bookkeeping, never shown.
-const loopText = (l) => String(l).replace(TRIGGER_RE, "").replace(DUE_RE, "").replace(EVERY_RE, "").replace(AFTER_RE, "").replace(WAITING_RE, "").replace(NEEDS_RE, "").replace(/@repeated:\S+/g, "").replace(/\s{2,}/g, " ").trim();
+const loopText = (l) => String(l).replace(TRIGGER_RE, "").replace(DUE_RE, "").replace(EVERY_RE, "").replace(AFTER_RE, "").replace(WAITING_RE, "").replace(NEEDS_RE, "").replace(/@repeated:\S+/g, "").replace(/@size:\S+/g, "").replace(/\s{2,}/g, " ").trim();
 const EVERY_UNITS = { d: "d", day: "d", days: "d", daily: "d", w: "w", week: "w", weeks: "w", weekly: "w", m: "m", month: "m", months: "m", monthly: "m", y: "y", year: "y", years: "y", yearly: "y" };
 /** A repeat as {n, unit: d|w|m|y} from "week", "2w", "monthly"..., or null when it is not one (hippo lint reports those). */
 function parseEvery(v) {
@@ -533,7 +547,7 @@ function dueLabel(l) {
   return own ? s : `${s}, the day its text names`;
 }
 /** A loop as the cue and other assistants show it: its text, with "[due in 5 days]" in front when it has a due day. */
-const loopShow = (l) => { const d = [dueLabel(l), loopWaiting(l) ? `waiting on ${loopWaiting(l)}` : "", loopEvery(l) ? `repeats every ${loopEvery(l)}` : "", loopSnoozed(l) ? `snoozed until ${loopAfter(l)}` : loopBack(l) ? `back from snooze since ${loopAfter(l)}` : ""].filter(Boolean).join(", "); return (d ? `[${d}] ` : "") + loopText(l); };
+const loopShow = (l) => { const d = [dueLabel(l), loopWaiting(l) ? `waiting on ${loopWaiting(l)}` : "", loopEvery(l) ? `repeats every ${loopEvery(l)}` : "", loopSmall(l) ? "small" : "", loopSnoozed(l) ? `snoozed until ${loopAfter(l)}` : loopBack(l) ? `back from snooze since ${loopAfter(l)}` : ""].filter(Boolean).join(", "); return (d ? `[${d}] ` : "") + loopText(l); };
 const normMatch = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036F]/g, "").replace(/\\/g, "/");
 /** A trigger with a slash or a dot matches as text (a path, a file name); a word matches a whole word or phrase. */
 /** The tools that run a shell command: Bash everywhere, and the PowerShell tool that Claude Code uses on Windows. */
@@ -650,5 +664,5 @@ module.exports = {
   tokenize, STOPWORDS, stripPrivate, stripBom, readStrength, writeStrength, reinforce, lessonEvent, lessonScore, markLesson,
   expandHome, vaultDir, paths, config, DEFAULTS, noteLanguage, redact, stripInvisible, suspicious, tokensEst, capTokens,
   SECRET_PATTERNS, INJECTION_RES, INVISIBLE_TEST, listTranscripts, readTranscript, outsideTool, parseFrontmatter, fmOf, walk,
-  readJsonl, appendJsonl, logAccess, trimAccess, readAccessAll, openLoops, inboxNotes, markInboxReviewed, newInboxNotes, wikiPages, loopTriggers, loopText, triggerMatches, isShellTool, SHELL_TOOLS, triggeredLoops, seenOnce, forgetSeen, hintLines, writeAtomic, loopDue, loopAfter, loopSnoozed, loopNamedDay, loopDueDay, loopBack, loopEvery, parseEvery, addEvery, loopDate, daysUntil, dueLabel, loopShow, loopWaiting, loopNeeds, waitKey, gitBranch, branchMatches, validDay, lockSleep, unlockSleep, hookContext, words, jaccard, overlap, today, dayOf, dayTime, norm, eolOf, slug, flag, opt, positional,
+  readJsonl, appendJsonl, logAccess, trimAccess, readAccessAll, openLoops, inboxNotes, markInboxReviewed, newInboxNotes, wikiPages, loopTriggers, loopText, triggerMatches, isShellTool, SHELL_TOOLS, triggeredLoops, seenOnce, forgetSeen, hintLines, writeAtomic, loopDue, loopAfter, loopSnoozed, loopNamedDay, loopDueDay, loopBack, loopEvery, parseEvery, addEvery, loopDate, daysUntil, dueLabel, loopShow, loopWaiting, loopNeeds, loopSmall, waitKey, gitBranch, branchMatches, validDay, lockSleep, unlockSleep, hookContext, words, jaccard, overlap, today, dayOf, dayTime, norm, eolOf, slug, flag, opt, positional,
 };

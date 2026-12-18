@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.10.22
+From a review of 0.10.21.
+- **Merges with options.** `git merge -m "message" feat/x` (or `-s`, `-X`) read the message as the branch, so the reminders of the merged branch never came up. Options that take a value are skipped now, and `gh pr merge --repo owner/app 12` no longer names `owner/app` as the branch.
+- **`hippo loop next` leaves trigger reminders alone.** It suggested a reminder meant only for when you touch something (`@when:`), because it was the oldest. Those now come up only on their trigger, as in the session-start note.
+- **`hippo loop next` prefers this project.** Inside one repository it suggested another project's to-do. This project's loops now come before the rest.
+- **The log trim runs once.** Two sessions ending at the same moment both copied the same old entries to `.access-log-archive.jsonl`, so `hippo metrics` counted them twice. A lock lets only one do it.
+- **`memory_next_loop`.** Other assistants get the same pick as `hippo loop next`.
+- **Quick to-dos.** `hippo loop small <words>` marks a loop as quick (`@size:small`, shown as `[small]`), `hippo loop add ... --small` adds one, and `hippo loop next --quick` picks only among them.
+- **Freed by a drop and forgotten.** `hippo decay` lists a loop freed because the loop it needed was dropped, when it is still untouched `decay.freedDays` (7) days later.
+
 ## 0.10.21
 From a review of 0.10.20.
 - **The access log stays small.** `.access-log.jsonl` only grew, and every session start read all of it (a 100,000-line log took about 160 ms). Once it is over 1 MB, the end of a session moves entries older than `decay.accessKeepDays` (365) to `.access-log-archive.jsonl`, keeping the newest entry for each loop and page, so waits, reads and ready marks still count. `hippo metrics` reads both files.

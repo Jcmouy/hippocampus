@@ -53,18 +53,37 @@ function match(P, text, cfg = L.config(P).loops, cwd = "") {
 function mergedBranch(command, output, cwd = "") {
   const cmd = String(command || ""), out = String(output || "").slice(0, 4000);
   if (!LANDED.test(out)) return "";
-  const git = cmd.match(/\bgit(?:\s+-\S+(?:\s+\S+)?)*\s+merge\s+((?:-\S+\s+)*)([^\s;&|]+)/i);
-  if (git && !/^-/.test(git[2])) return git[2].replace(/^(?:origin|upstream)\//, "");
-  if (/\bgit\b/i.test(cmd) && /\bmerge\b/i.test(cmd)) {
+  const strip = (/** @type {string} */ b) => b.replace(/^(?:origin|upstream)\//, "");
+  const git = argAfter(cmd, /\bgit(?:\s+-\S+(?:\s+\S+)?)*\s+merge(?=\s|$)/i, GIT_VALUED);
+  if (git.found) {
+    if (git.arg) return strip(git.arg);
     const m = out.match(/^Merge (?:remote-tracking )?branch '([^']+)'/m);
-    return m ? m[1].replace(/^(?:origin|upstream)\//, "") : "";
+    return m ? strip(m[1]) : "";
   }
-  if (!/\bgh\s+pr\s+merge\b/i.test(cmd)) return "";
+  const gh = argAfter(cmd, /\bgh\s+pr\s+merge\b/i, GH_VALUED);
+  if (!gh.found) return "";
   const del = out.match(/Deleted (?:local |remote )?branch ([\w./-]+)/i);
   if (del) return del[1];
-  const arg = (cmd.match(/\bpr\s+merge\s+((?:-\S+\s+)*)([^\s;&|]*)/i) || [])[2] || "";
-  if (/^\d+$|^#\d+$|^https?:/.test(arg)) return "";
-  return arg && !arg.startsWith("-") ? arg : cwd ? L.gitBranch(cwd) : "";
+  if (/^#?\d+$|^https?:/.test(gh.arg)) return "";
+  return gh.arg || (cwd && !gh.repo ? L.gitBranch(cwd) : "");
+}
+// Options that take a value, so the word after them is not the branch.
+const GIT_VALUED = new Set(["-m", "--message", "-s", "--strategy", "-X", "--strategy-option", "-F", "--file", "--into-name", "--cleanup", "-S", "--gpg-sign"]);
+const GH_VALUED = new Set(["-R", "--repo", "-t", "--subject", "-b", "--body", "-F", "--body-file", "-A", "--author-email", "--match-head-commit"]);
+/** The first word that is not an option after the command (quotes kept together), up to ; & or |. */
+function argAfter(cmd, re, valued) {
+  const m = re.exec(cmd);
+  if (!m) return { found: false, arg: "", repo: false };
+  const words = [...cmd.slice(m.index + m[0].length).split(/[;&|]/)[0].matchAll(/"((?:[^"\\]|\\.)*)"|'([^']*)'|(\S+)/g)].map((w) => w[1] ?? w[2] ?? w[3]);
+  let repo = false;
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i];
+    if (w === "-R" || w === "--repo" || w.startsWith("--repo=")) repo = true;
+    if (valued.has(w)) { i++; continue; }
+    if (w.startsWith("-")) continue;
+    return { found: true, arg: w, repo };
+  }
+  return { found: true, arg: "", repo };
 }
 /** Open loops that come up only on that branch by name (@when:branch:<name>, not a prefix with "*"): once it is merged they never come up again. */
 function branchLoops(P, branch) {

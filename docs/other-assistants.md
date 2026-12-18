@@ -30,7 +30,7 @@ The command uses the absolute path of your Node.js, because desktop apps often s
 
 Each client's output ends with a short block for its instructions file. It tells the assistant to:
 
-- call `memory_open_loops` at the start of a task,
+- call `memory_open_loops` at the start of a task, and `memory_next_loop` when the user asks what to do next,
 - call `memory_find` / `memory_read_page` or `memory_recall` before answering about past work,
 - call `memory_known_errors` when a command fails,
 - call `memory_dead_ends` before an approach it is unsure of,
@@ -44,7 +44,7 @@ The server also sends the same guidance as MCP server instructions when a client
 |---|---|
 | Search the wiki (`memory_find`, which also lists matching dead ends, open loops and known errors) and read pages | Learning from sessions (`sleep`), episodes and the review queue |
 | Search past session summaries (`memory_recall`) | The session-start cue |
-| Open loops and triggered reminders (`memory_open_loops`) | Mistake reminders before risky commands |
+| Open loops and triggered reminders (`memory_open_loops`), the one to do next (`memory_next_loop`) | Mistake reminders before risky commands |
 | Known errors and their fixes (`memory_known_errors`) | Known-error hints after a failing command, prompt hints |
 | Dead ends, by approach or by project (`memory_dead_ends`) | Dead-end hints before a command, the project's dead ends in the cue |
 

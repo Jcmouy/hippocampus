@@ -14,7 +14,7 @@ const COMMANDS = {
   sleep: "consolidate sessions: --session <id> | --catchup [--dry-run]",
   candidates: "review queue: list [--expired] | tidy | show <id> | accept <id>... | reject <id>... | done | expire | undo <id> | auto [--dry-run] | stats",
   conflicts: "find pages that give different values for the same fact (model-free)",
-  loop: "list, add or change open loops: loop list [words] [--project P] [--waiting] | loop next [--project P] | loop add \"<text>\" [--due day] [--when word] [--every week] [--waiting-on who] | loop close|drop|snooze|due|reopen <words> [--day YYYY-MM-DD | --days N] | loop wait <words> --on who | --off | loop archive [--days N] [--apply]",
+  loop: "list, add or change open loops: loop list [words] [--project P] [--waiting] | loop next [--project P] [--quick] | loop small <words> [--off] | loop add \"<text>\" [--due day] [--when word] [--every week] [--waiting-on who] | loop close|drop|snooze|due|reopen <words> [--day YYYY-MM-DD | --days N] | loop wait <words> --on who | --off | loop archive [--days N] [--apply]",
   decay: "report pages to re-verify or archive (and old or overdue open loops); --apply / --restore <page>",
   split: "split a long page into a short hub and parts: split [<page> [--keep \"A,B\"] [--own \"C\"] [--apply]]",
   metrics: "health of the memory system",

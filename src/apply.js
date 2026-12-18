@@ -23,7 +23,7 @@ function checkLoop(P, body) {
 }
 /**
  * Applies a [loop-update]: "done: yes" closes the loop as "- [x] ... done YYYY-MM-DD"; "now: <text>" rewrites it,
- * keeping its date, its (project) and any @when, @due, @every, @after, @waiting, @needs or @repeated the new text leaves out ("waiting: off" drops @waiting). Closing an @every loop adds its next copy. Returns the new line.
+ * keeping its date, its (project) and any @when, @due, @every, @after, @waiting, @needs, @repeated or @size the new text leaves out ("waiting: off" drops @waiting). Closing an @every loop adds its next copy. Returns the new line.
  */
 function applyLoop(P, body) {
   const why = checkLoop(P, body);
@@ -41,7 +41,7 @@ function applyLoop(P, body) {
     // A due day is kept unless the new text sets its own.
     // "waiting: off" (the reply came, the next step is the user's again) drops the @waiting the loop had.
     const off = /^off$/i.test(field(body, "waiting"));
-    const keep = (orig.match(/@(?:when|due|every|after|waiting|needs|repeated):(?:"[^"]+"|\S+)/g) || []).filter((t) => !(off && t.startsWith("@waiting:")) && !now.includes(t) && !["@due:", "@every:", "@after:", "@waiting:", "@needs:", "@repeated:"].some((k) => t.startsWith(k) && now.includes(k)));
+    const keep = (orig.match(/@(?:when|due|every|after|waiting|needs|repeated|size):(?:"[^"]+"|\S+)/g) || []).filter((t) => !(off && t.startsWith("@waiting:")) && !now.includes(t) && !["@due:", "@every:", "@after:", "@waiting:", "@needs:", "@repeated:", "@size:"].some((k) => t.startsWith(k) && now.includes(k)));
     line = `- [ ] ${head}${now}${keep.length ? " " + keep.join(" ") : ""}`;
   }
   lines[i] = line;

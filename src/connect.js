@@ -65,7 +65,7 @@ const CLIENTS = {
 
 const AGENTS_BLOCK = `## Memory (Hippocampus)
 You can use the user's long-term memory through the hippocampus MCP tools (read-only).
-- At the start of a task, call memory_open_loops with the project folder as context.
+- At the start of a task, call memory_open_loops with the project folder as context; when the user asks what to do next, call memory_next_loop.
 - Before answering about past work, decisions or how the user does things, call memory_find, then memory_read_page; memory_recall searches past session summaries.
 - When a command fails, call memory_known_errors with the error message; reuse a fix that is there before trying new ones.
 - Before trying an approach you are unsure of, call memory_dead_ends with it (and the project folder as context): the user may have tried it and dropped it.

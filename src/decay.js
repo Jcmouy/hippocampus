@@ -187,6 +187,18 @@ function goneBranchLoops(P) {
   if (!names.length) return [];
   return want.filter((x) => x.b.every((b) => !names.some((n) => L.branchMatches(b, n)))).map((x) => ({ ...x, words: require("./loop").wordsFor(P, x.l) }));
 }
+/**
+ * Open loops freed because the loop they needed (@needs) was dropped, not done, and not changed in decay.freedDays since:
+ * the work they waited for will not happen, so start each one or drop it too.
+ */
+function droppedFreed(P) {
+  const days = Number(L.config(P).decay.freedDays) || 0;
+  if (!(days > 0)) return [];
+  const B = require("./loop"), marks = B.readyMarks(P), open = L.openLoops(P), held = B.heldBy(P, open), now = Date.now();
+  return open.filter((l) => marks.dropped.has(L.waitKey(l)) && !L.loopSnoozed(l) && !L.loopDue(l) && !L.loopWaiting(l) && !held(l))
+    .map((l) => ({ l, days: Math.floor((now - Number(marks.since.get(L.waitKey(l)))) / 864e5), words: B.wordsFor(P, l) }))
+    .filter((x) => x.days >= days);
+}
 const VAULT_DIRS = /^(wiki|raw|episodes|inbox|memory|template)\//; // the vault's own files, which change all the time
 /**
  * Relative file paths a page names (src/lib/start-point.ts, or src\\lib\\start-point.ts as Windows writes it, read as
@@ -381,8 +393,8 @@ function run(argv) {
     row.reasons.push(c.gone ? `names ${c.file}, which is no longer in ${c.repo} (deleted or moved, ${c.date}): update or re-verify`
       : `names ${c.file}, which changed in ${c.repo} on ${c.date}, after this page's last update (${c.updated}): re-verify`);
   }
-  const lp = oldLoops(P), gone = goneBranchLoops(P);
-  if (!rows.length && !old.length && !oldErr.length && !lp.overdue.length && !lp.old.length && !lp.named.length && !lp.dupes.length && !lp.ignored.length && !lp.archivable && !lp.waitHints.length && !gone.length) console.log("nothing to review.");
+  const lp = oldLoops(P), gone = goneBranchLoops(P), freed = droppedFreed(P);
+  if (!rows.length && !old.length && !oldErr.length && !lp.overdue.length && !lp.old.length && !lp.named.length && !lp.dupes.length && !lp.ignored.length && !lp.archivable && !lp.waitHints.length && !gone.length && !freed.length) console.log("nothing to review.");
   for (const r of rows) console.log(`- [[${r.name}]]\n    ${r.reasons.join("\n    ")}`);
   if (old.length) console.log(`Dead ends older than ${cfg.deadEndDays} days and not brought up in that time (check the reason still holds; delete the line in dead-ends.md if not):\n${old.map((d) => `- line ${d.line}, ${d.age} days: ${d.tried.slice(0, 100)}`).join("\n")}`);
   if (oldErr.length) console.log(`Known errors older than ${cfg.knownErrorDays} days and not brought up in that time (check the fix still works; delete the line in known-errors.md if not):\n${oldErr.map((k) => `- line ${k.line}, ${k.age} days: ${k.error.slice(0, 100)}`).join("\n")}`);
@@ -393,9 +405,10 @@ function run(argv) {
   if (lp.ignored.length) console.log(`Open loops shown at the start of ${cfg.ignoredShows} or more sessions, on ${cfg.ignoredDays} or more days, and never changed (a reminder read and passed over each time: close it, snooze it, give it a due day, or drop it; hippo loop close|snooze|due|drop <words>):\n${lp.ignored.slice(0, 15).map((r) => `- shown in ${r.shows} sessions on ${r.days} days: ${loopLine(r.l)}`).join("\n")}${lp.ignored.length > 15 ? `\n- ...and ${lp.ignored.length - 15} more` : ""}`);
   if (lp.waitHints.length) console.log(`Open loops whose text says they wait on someone, with no @waiting (mark one and the cue only counts it, then asks once whether to follow up: hippo loop wait <words> --on <who>):\n${lp.waitHints.slice(0, 10).map((r) => `- ${loopLine(r.l)}${r.words ? ` (hippo loop wait ${r.words} --on <who>)` : ""}`).join("\n")}${lp.waitHints.length > 10 ? `\n- ...and ${lp.waitHints.length - 10} more` : ""}`);
   if (gone.length) console.log(`Branch reminders whose branch is in none of your known repositories (merged and deleted, or renamed), so they can never come up (close it, drop it, or point it at the new branch):\n${gone.slice(0, 10).map((x) => `- branch ${x.b.join(", ")}: ${loopLine(x.l)}${x.words ? ` (hippo loop close ${x.words})` : ""}`).join("\n")}`);
+  if (freed.length) console.log(`Open loops freed when the loop they waited for was dropped (not done), untouched for ${cfg.freedDays} days or more (start it, or drop it too if it depended on that work):\n${freed.slice(0, 10).map((x) => `- freed ${x.days} days ago: ${loopLine(x.l)}${x.words ? ` (hippo loop drop ${x.words})` : ""}`).join("\n")}`);
   if (lp.archivable) console.log(`Closed loops closed more than ${L.config(P).loops.archiveDays} days ago: ${lp.archivable} (hippo loop archive --apply moves them to open-loops-archive.md, so open-loops.md stays short; nothing is deleted)`);
   if (lp.dupes.length) console.log(`Open loops that look like the same to-do written twice (merge them: fold one into the other, then hippo loop drop <words> for the copy):\n${lp.dupes.slice(0, 10).map((d) => `- ${Math.round(d.score * 100)}% alike:\n    ${loopLine(d.a)}\n    ${loopLine(d.b)}`).join("\n")}`);
   console.log("\nThis report changes nothing. Archiving is per page and needs the user's approval: hippo decay --apply <page>. The one exception: with lessons.autoArchive on, sleep archives lessons that no session confirmed (undo with --restore).");
 }
-module.exports = { report, oldLoops, goneBranchLoops, gitBranches, ignoredLoops, loopDupes, oldDeadEnds, oldKnownErrors, changedFiles, namedFiles, staleLine, knownRepos, run, archivePage, weakLessons, autoArchiveLessons };
+module.exports = { report, oldLoops, goneBranchLoops, droppedFreed, gitBranches, ignoredLoops, loopDupes, oldDeadEnds, oldKnownErrors, changedFiles, namedFiles, staleLine, knownRepos, run, archivePage, weakLessons, autoArchiveLessons };
 if (require.main === module) run(process.argv.slice(2));
