@@ -93,21 +93,54 @@ function live(P, m, max) {
  * page lacks, so one alias or tag (or a fix to the answer key, if the other page is the better answer) settles it.
  * @returns {string[]}
  */
+// Question words that say nothing about the topic, however few pages use them.
+const GENERIC = new Set(L.tokenize("happen happens happened work works working worked used using thing things way ways first last best good right wrong mean means kind sort start started pasa paso funciona usar primero ultimo mejor cosa forma manera"));
 function missed(P, m) {
-  return m.rows.filter((r) => r.rank !== 1).map((r) => {
+  const rows = m.rows.filter((r) => r.rank !== 1);
+  if (!rows.length) return [];
+  // Only words few pages use are worth adding: a common one ("first") would lift many pages, not this one.
+  const pages = L.wikiPages(P), df = new Map();
+  for (const f of pages) for (const w of new Set(L.tokenize(fs.readFileSync(f, "utf8")))) df.set(w, (df.get(w) || 0) + 1);
+  const rare = Math.max(2, Math.floor(pages.length * 0.1));
+  return rows.map((r) => {
     const f = pageFile(P, r.page);
     if (!f) return `Missed: "${r.q.slice(0, 80)}" expects [[${r.page}]], which is not in the wiki: fix the answer key.`;
     const have = new Set(L.tokenize(fs.readFileSync(f, "utf8")));
-    const lack = [...new Set(String(r.q).toLowerCase().split(/[^\p{L}\p{N}_-]+/u).filter((w) => { const t = L.tokenize(w)[0]; return t && t.length > 3 && !have.has(t); }))].slice(0, 3);
+    const lack = [...new Set(String(r.q).toLowerCase().split(/[^\p{L}\p{N}_-]+/u).filter((w) => { const t = L.tokenize(w)[0]; return t && t.length > 3 && !have.has(t) && !GENERIC.has(t) && (df.get(t) || 0) <= rare; }))].slice(0, 3);
     const first = r.first ? `[[${r.first}]] came first` : "no page matched";
-    return `Missed: "${r.q.slice(0, 80)}" expects [[${r.page}]], ${first}. ${lack.length ? `Add ${lack.map((w) => `"${w}"`).join(", ")} to the aliases or tags of [[${r.page}]]` : `Make [[${r.page}]]'s title or tldr use the question's words`}, or fix the answer key if the other page answers it better.`;
+    return `Missed: "${r.q.slice(0, 80)}" expects [[${r.page}]], ${first}. ${lack.length ? `Add ${lack.map((w) => `"${w}"`).join(", ")} to the aliases or tags of [[${r.page}]]` : `Make [[${r.page}]]'s title or tldr say what the question asks, in its words`}, or fix the answer key if the other page answers it better.`;
   });
+}
+
+/**
+ * One question for the answer key from real use: the page whose search words learned from your messages (src/words.js)
+ * were seen most, among pages no golden question covers yet, built from its 3 most seen words, kept only when search
+ * already finds that page first for them, so the question guards how you really ask. "" when there is none.
+ */
+function suggest(P) {
+  const covered = new Set(golden(P).map((g) => g.page));
+  const learned = require("./words").learned(P), F = require("./find");
+  const options = Object.entries(learned).filter(([page]) => !covered.has(page) && page !== "golden-questions" && pageFile(P, page))
+    .map(([page, ws]) => ({ page, ws: Object.entries(ws).filter(([, n]) => n >= 2).sort((a, b) => b[1] - a[1]).slice(0, 3) }))
+    .filter((o) => o.ws.length >= 2).sort((a, b) => b.ws.reduce((s, w) => s + w[1], 0) - a.ws.reduce((s, w) => s + w[1], 0));
+  for (const o of options.slice(0, 5)) {
+    const q = o.ws.map((w) => w[0]).join(" ");
+    const top = F.search(P, [q], { max: 2 }).filter((r) => r.name !== "golden-questions")[0];
+    if (!top || top.name !== o.page) continue;
+    const body = fs.readFileSync(pageFile(P, o.page), "utf8");
+    const tldr = (body.match(/^tldr:\s*(.+)$/m) || [])[1] || "";
+    const expect = [...new Set(tldr.toLowerCase().split(/[^\p{L}\p{N}_-]+/u).filter((w) => w.length > 4 && !L.tokenize(q).includes(L.tokenize(w)[0])))].slice(0, 2);
+    if (!expect.length) continue;
+    const seen = o.ws.reduce((s, w) => s + w[1], 0);
+    return `Suggested: your own words led to [[${o.page}]] ${seen} times and no golden question covers it. To keep search finding it, add to wiki/syntheses/golden-questions.md: - Q: ${q} | page: ${o.page} | expect: ${expect.join("; ")}`;
+  }
+  return "";
 }
 
 function run(argv) {
   const P = L.paths(L.vaultDir(argv));
   const m = measure(P);
-  if (!m.questions) { console.log("No golden questions yet. Add lines like this to wiki/syntheses/golden-questions.md:\n- Q: <question> | page: <page-name> | expect: <keyword>; <keyword>"); return; }
+  if (!m.questions) { console.log("No golden questions yet. Add lines like this to wiki/syntheses/golden-questions.md:\n- Q: <question> | page: <page-name> | expect: <keyword>; <keyword>"); const s = suggest(P); if (s) console.log(s); return; }
   let lv = null;
   if (L.flag(argv, "--live")) lv = live(P, m, Math.max(1, +L.opt(argv, "--max", 3) || 3));
   if (L.flag(argv, "--json")) return console.log(JSON.stringify({ ...m, live: lv }, null, 1));
@@ -116,6 +149,8 @@ function run(argv) {
   for (const r of m.rows) console.log(`- ${r.q.slice(0, 70)}\n    expected [[${r.page}]]: ${r.rank ? `rank ${r.rank}` : "not in top 3"} | keywords in opened page ${r.found}/${r.expect} | tokens: memory ~${r.memory}, index ~${r.index}, no memory ~${r.all}`);
   console.log(`\nSearch: right page first ${m.hit1}/${m.questions}, in top 3 ${m.hit3}/${m.questions}; answer present in the opened page ${m.answered}/${m.questions}`);
   for (const line of missed(P, m)) console.log(line);
+  const sug = suggest(P);
+  if (sug) console.log(sug);
   console.log(`Average tokens per question: memory ~${m.avg.memory} | index route ~${m.avg.index} (${pct(m.avg.memory, m.avg.index)}) | no memory ~${m.avg.all} (${pct(m.avg.memory, m.avg.all)})`);
   console.log("Estimates use ~4 characters per token. 'No memory' assumes Claude would read the whole wiki and raw/ to find the answer.");
   if (lv) {
@@ -130,5 +165,5 @@ function run(argv) {
     console.log(`Live cost: $${usd.toFixed(4)}`);
   }
 }
-module.exports = { golden, measure, missed, run };
+module.exports = { golden, measure, missed, suggest, run };
 if (require.main === module) run(process.argv.slice(2));

@@ -4,7 +4,10 @@
 // skipped, and so are read-only commands in between (ls, cat, git status...). The failure waits in the temp folder
 // (session state, gone after a reboot) for 15 minutes; the candidate goes to the review queue like any other, has its
 // own review record (so rejecting these never holds back what sleep proposes) and is never auto-accepted.
-// Never for an error already in known-errors.md or pending, a command that looks secret or like an instruction.
+// Never when Claude edited a file between the failure and the success (the fix was the code change, not a command),
+// nor for an error already in known-errors.md or pending, or a command that looks secret or like an instruction.
+// The same state tells whether a known error's fix, once shown, worked: the failed command then works (confirmed) or
+// fails again with the same error (the fix may no longer work); hippo decay lists the second kind.
 // At most 2 per session. Turn it off with "knownErrors": { "fromCommands": false }.
 "use strict";
 const fs = require("fs");
@@ -40,8 +43,13 @@ function failed(P, session, cmd, text) {
   if (!err || !b || E.signature(err).length < 2 || risky(`${cmd}\n${err}`)) return;
   const s = readState(P);
   const mine = (s[session] ||= { fails: [], made: 0 });
+  // A known error's fix was shown for this command, and it fails again with the same error: the fix may no longer work.
+  for (const k of (mine.shown || []).filter((k) => k.base === b && k.at < Date.now() - 1000 && Date.now() - k.at < WINDOW_MS && k.sig === E.signature(err).join(" "))) {
+    if (!k.failed) L.logAccess(P, "known-error-failed", { key: k.key });
+    k.failed = true;
+  }
   const old = mine.fails.find((f) => f.base === b); // the same command failing again keeps its first steps
-  mine.fails = [...mine.fails.filter((f) => f !== old && Date.now() - f.at < WINDOW_MS), { base: b.slice(0, 400), err, at: Date.now(), steps: old ? old.steps : [] }].slice(-3);
+  mine.fails = [...mine.fails.filter((f) => f !== old && Date.now() - f.at < WINDOW_MS), { base: b.slice(0, 400), err, at: Date.now(), steps: old ? old.steps : [], edited: old ? old.edited : false }].slice(-3);
   const keep = Object.entries(s).sort((a, c) => Math.max(...c[1].fails.map((f) => f.at), 0) - Math.max(...a[1].fails.map((f) => f.at), 0)).slice(0, 20);
   writeState(P, Object.fromEntries(keep));
 }
@@ -54,12 +62,15 @@ function failed(P, session, cmd, text) {
 function worked(P, session, cmd) {
   if (!session || !cmd) return null;
   const s = readState(P), mine = s[session];
-  if (!mine || !mine.fails.length) return null;
+  if (!mine || (!mine.fails.length && !(mine.shown || []).length)) return null;
   mine.fails = mine.fails.filter((f) => Date.now() - f.at < WINDOW_MS);
   const ps = parts(cmd).filter((x, i, a) => !(isCd(x) && i < a.length - 1));
   // "npm install && npm run build" after "npm run build" failed: the last part is the failed command, the rest the fix.
   const f = mine.fails.slice().reverse().find((x) => ps.join(" && ") === x.base || ps.slice(-parts(x.base).length).join(" && ") === x.base);
   const steps = (x) => x.filter((p) => !readOnly(p));
+  // A known error shown for this command: working now confirms its fix.
+  for (const k of (mine.shown || []).filter((k) => Date.now() - k.at < WINDOW_MS && ps.join(" && ").endsWith(k.base))) L.logAccess(P, "known-error-confirmed", { key: k.key });
+  mine.shown = (mine.shown || []).filter((k) => Date.now() - k.at < WINDOW_MS && !ps.join(" && ").endsWith(k.base));
   if (!f) {
     const add = steps(ps);
     if (add.length) for (const x of mine.fails) x.steps = [...x.steps, ...add].slice(-MAX_STEPS);
@@ -69,7 +80,7 @@ function worked(P, session, cmd) {
   mine.fails = mine.fails.filter((x) => x !== f);
   const fix = [...f.steps, ...steps(ps.slice(0, ps.length - parts(f.base).length))].slice(-MAX_STEPS);
   writeState(P, s);
-  if (!fix.length || mine.made >= MAX_PER_SESSION) return null; // a plain retry that worked fixed nothing
+  if (!fix.length || f.edited || mine.made >= MAX_PER_SESSION) return null; // a plain retry fixed nothing, and an edit means the code was the fix
   const fixText = E.clean(L.redact(`run ${fix.map((x) => `\`${x.slice(0, 120)}\``).join(", then ")}, then \`${f.base.slice(0, 120)}\` again`), 300);
   if (risky(fixText) || E.match(P, f.err)) return null;
   // Not twice for the same error: a pending candidate with the same signature is enough.
@@ -85,4 +96,23 @@ function worked(P, session, cmd) {
   return { error: f.err, fix: fixText };
 }
 
-module.exports = { failed, worked, errorLine, program, base, KIND };
+/** Claude edited a file: a failure of this session that later works was fixed by the code, not by a command. */
+function edited(P, session) {
+  if (!session) return;
+  const s = readState(P), mine = s[session];
+  if (!mine || !mine.fails.length) return;
+  for (const f of mine.fails) f.edited = true;
+  writeState(P, s);
+}
+
+/** A known error's fix was shown after this command failed: remember it, to see whether the fix works. */
+function shown(P, session, cmd, key, err) {
+  const b = base(cmd);
+  if (!session || !b || !key) return;
+  const s = readState(P);
+  const mine = (s[session] ||= { fails: [], made: 0 });
+  mine.shown = [...(mine.shown || []).filter((k) => Date.now() - k.at < WINDOW_MS && k.key !== key), { key, base: b.slice(0, 400), sig: E.signature(E.clean(L.redact(errorLine(err)), 160).replace(/^(error:\s*)+/i, "")).join(" "), at: Date.now() }].slice(-3);
+  writeState(P, s);
+}
+
+module.exports = { failed, worked, edited, shown, errorLine, program, base, KIND };

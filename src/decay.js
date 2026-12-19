@@ -59,6 +59,21 @@ function oldDeadEnds(P) {
 
 /** Known errors older than decay.knownErrorDays (by their "| added:" date): the fix may no longer be the right one
  * (a tool upgraded, a setup changed). One a hook, a search or another assistant brought up within that time is left out. */
+/**
+ * Known errors whose fix, once shown, did not work: the failed command failed again with the same error in 2 or more
+ * sessions of the last 60 days, with no session since in which the fix worked (src/freefix.js logs both).
+ */
+function staleFixes(P) {
+  const since = Date.now() - 60 * 864e5, by = new Map();
+  for (const a of L.readJsonl(P.access)) {
+    if ((a.tool !== "known-error-failed" && a.tool !== "known-error-confirmed") || !a.key || !(Date.parse(a.ts) >= since)) continue;
+    const r = by.get(a.key) || { failed: 0, last: "" };
+    if (a.tool === "known-error-failed") { r.failed++; r.last = "failed"; } else { r.failed = 0; r.last = "confirmed"; } // a fix that worked starts the count again
+    by.set(a.key, r);
+  }
+  const E = require("./errors");
+  return E.read(P).filter((k) => { const r = by.get(E.key(k)); return r && r.failed >= 2 && r.last === "failed"; }).map((k) => ({ line: k.line, error: k.error, fix: k.fix }));
+}
 function oldKnownErrors(P) {
   const days = L.config(P).decay.knownErrorDays;
   if (!(days > 0)) return [];
@@ -555,7 +570,7 @@ function run(argv) {
   const cfg = L.config(P).decay;
   const rows = report(P);
   console.log(`decay report. Thresholds: unused ${cfg.unusedDays}d, draft ${cfg.draftDays}d, verified ${cfg.verifiedDays}d.`);
-  const old = oldDeadEnds(P), oldErr = oldKnownErrors(P);
+  const old = oldDeadEnds(P), oldErr = oldKnownErrors(P), stale = staleFixes(P);
   for (const c of changedFiles(P)) {
     const row = rows.find((r) => r.name === c.name) || (rows.push({ name: c.name, reasons: [] }), rows[rows.length - 1]);
     row.reasons.push(c.gone ? `names ${c.file}, which is no longer in ${c.repo} (deleted or moved, ${c.date}): update or re-verify`
@@ -564,10 +579,11 @@ function run(argv) {
   const lp = oldLoops(P), gone = goneBranchLoops(P), freed = droppedFreed(P), stashed = oldStashes(P), bw = branchWork(P);
   const oldSet = new Set([...lp.old, ...lp.overdue].map((r) => r.l)), grow = growingLoops(P);
   grow.loops = grow.loops.filter((x) => !oldSet.has(x.l));
-  if (!grow.loops.length && !stashed.length && !bw.unpushed.length && !bw.old.length && !rows.length && !old.length && !oldErr.length && !lp.overdue.length && !lp.old.length && !lp.named.length && !lp.dupes.length && !lp.ignored.length && !lp.skipped.length && !lp.archivable && !lp.waitHints.length && !gone.length && !freed.length) console.log("nothing to review.");
+  if (!grow.loops.length && !stashed.length && !bw.unpushed.length && !bw.old.length && !rows.length && !old.length && !oldErr.length && !stale.length && !lp.overdue.length && !lp.old.length && !lp.named.length && !lp.dupes.length && !lp.ignored.length && !lp.skipped.length && !lp.archivable && !lp.waitHints.length && !gone.length && !freed.length) console.log("nothing to review.");
   for (const r of rows) console.log(`- [[${r.name}]]\n    ${r.reasons.join("\n    ")}`);
   if (old.length) console.log(`Dead ends older than ${cfg.deadEndDays} days and not brought up in that time (check the reason still holds; delete the line in dead-ends.md if not):\n${old.map((d) => `- line ${d.line}, ${d.age} days: ${d.tried.slice(0, 100)}`).join("\n")}`);
   if (oldErr.length) console.log(`Known errors older than ${cfg.knownErrorDays} days and not brought up in that time (check the fix still works; delete the line in known-errors.md if not):\n${oldErr.map((k) => `- line ${k.line}, ${k.age} days: ${k.error.slice(0, 100)}`).join("\n")}`);
+  if (stale.length) console.log(`Known errors whose fix did not work the last times it was shown (the command failed again with the same error; check the fix and change it in known-errors.md, or delete the line):\n${stale.map((k) => `- line ${k.line}: ${L.redact(k.error).slice(0, 90)} | fix: ${L.redact(k.fix).slice(0, 90)}`).join("\n")}`);
   const loopLine = (/** @type {string} */ l) => L.redact(L.stripInvisible(L.loopText(l))).slice(0, 110);
   if (lp.overdue.length) console.log(`Open loops past their due day (do it, close it with [x], or move @due):\n${lp.overdue.map((r) => `- ${L.dueLabel(r.l)}: ${loopLine(r.l)}`).join("\n")}`);
   if (lp.old.length) console.log(`Open loops older than ${cfg.loopDays} days, counted from the last day they could move (close with [x] ... done YYYY-MM-DD, keep, snooze with @after:YYYY-MM-DD, or add @due:YYYY-MM-DD or @when:<word>):\n${lp.old.slice(0, 25).map((r) => `- ${r.age} days: ${loopLine(r.l)}`).join("\n")}${lp.old.length > 25 ? `\n- ...and ${lp.old.length - 25} more` : ""}`);
@@ -588,5 +604,5 @@ function run(argv) {
   if (lp.dupes.length) console.log(`Open loops that look like the same to-do written twice (merge them: fold one into the other, then hippo loop drop <words> for the copy):\n${lp.dupes.slice(0, 10).map((d) => `- ${Math.round(d.score * 100)}% alike:\n    ${loopLine(d.a)}\n    ${loopLine(d.b)}`).join("\n")}`);
   console.log("\nThis report changes nothing. Archiving is per page and needs the user's approval: hippo decay --apply <page>. The one exception: with lessons.autoArchive on, sleep archives lessons that no session confirmed (undo with --restore).");
 }
-module.exports = { report, growingLoops, oldLoops, oldStashes, recentRepos, branchWork, goneBranchLoops, droppedFreed, gitBranches, ignoredLoops, skippedLoops, loopDupes, oldDeadEnds, oldKnownErrors, changedFiles, namedFiles, staleLine, knownRepos, run, archivePage, weakLessons, autoArchiveLessons };
+module.exports = { report, growingLoops, oldLoops, oldStashes, recentRepos, branchWork, goneBranchLoops, droppedFreed, gitBranches, ignoredLoops, skippedLoops, loopDupes, oldDeadEnds, oldKnownErrors, staleFixes, changedFiles, namedFiles, staleLine, knownRepos, run, archivePage, weakLessons, autoArchiveLessons };
 if (require.main === module) run(process.argv.slice(2));

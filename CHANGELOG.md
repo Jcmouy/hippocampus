@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.40
+Fewer wrong guesses, and known errors that report whether they still work.
+- **No fix learned from a code change.** When Claude edits a file between a failed command and the same command working, the edit was the fix, so no command is proposed as one (a failing test fixed in the code no longer becomes "run the linter, then npm test").
+- **Known errors confirmed by use.** When a known error's fix is shown and the command then works, the fix is confirmed. When the command fails again with the same error in 2 or more sessions, with no session since in which it worked, `hippo decay` and the weekly check list it as a fix that may no longer work.
+- **Better words for missed questions.** The search test suggests only words few pages use, never generic ones like "first" or "happens"; with none, it suggests the page's title or tldr.
+- **An answer key that grows.** The search test, and so the weekly check, suggests one golden question from real use: the page your own words led to most often, among pages no golden question covers, when search already finds it first for them.
+- **Closing offers read the right part.** Only the part of a message that says something is done counts, and it must cover most of the to-do's words, so "the login flow is done, now write tests for it" no longer offers to close the tests.
+
 ## 0.10.39
 Free known errors that are real fixes, and two more ways things close themselves.
 - **Known errors from commands, only when it really was a fix.** A suggestion is made only when a failed command later works, and the fix is what ran in between ("run `npm install`, then `npm run dev` again"). A plain retry, a different command that works, or only read-only commands in between (`ls`, `git status`...) make none, and a leading `cd <folder> &&` no longer counts as the command. On made-up cases, none of 7 unrelated pairs became a suggestion, where 6 did before.

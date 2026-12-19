@@ -70,6 +70,8 @@ function hints(P, input) {
   const cfg = L.config(P).guard;
   const ti = input.tool_input || {};
   const isBash = L.isShellTool(input.tool_name); // Bash or PowerShell: both run a command
+  // A file edit after a failed command: if the command then works, the code was the fix, not a command (src/freefix.js).
+  if (!isBash) { try { const k = L.config(P).knownErrors; if (k.enabled && k.fromCommands !== false) require("../src/freefix").edited(P, input.session_id); } catch {} }
   const subject = L.stripPrivate(String(isBash ? ti.command || "" : ti.file_path || ti.notebook_path || ""));
   if (!subject.trim()) return [];
   const h = L.hintLines(P, input.session_id || "", cfg.maxTokens, HEADER);
