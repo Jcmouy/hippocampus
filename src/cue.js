@@ -238,10 +238,13 @@ function build(P, cwd, opts = {}) {
   const recent = L.readStrength(P).archived.filter((x) => Date.now() - Date.parse(x.at) < cfg.lessons.noticeDays * 864e5);
   if (recent.length) lines.push(`Lessons archived for lack of confirmation: ${recent.slice(-3).map((x) => x.name).join(", ")}${recent.length > 3 ? ` (+${recent.length - 3})` : ""} (tell the user; undo: hippo decay --restore <name>)`);
 
+  // The weekly check: one line until it is reviewed. It holds the lint findings, so the lint line is left out meanwhile.
+  const weekly = require("./weekly").cueLine(P);
+  if (weekly) lines.push(weekly);
   if (fs.existsSync(P.lintReport)) {
     const rep = fs.readFileSync(P.lintReport, "utf8");
     const m = rep.match(/(\d+) error\(s\), (\d+) warning\(s\)/);
-    if (m && (+m[1] || +m[2])) lines.push(`Last wiki lint: ${m[1]} error(s), ${m[2]} warning(s) (run: hippo lint)`);
+    if (m && (+m[1] || +m[2]) && !weekly) lines.push(`Last wiki lint: ${m[1]} error(s), ${m[2]} warning(s) (run: hippo lint)`);
     // A page that grew past size.maxPageTokens costs that much every time it is read: offer the split, once. The weekly
     // lint report names the pages; each is measured again here, so one already split is not offered.
     const named = [...rep.matchAll(/^WARN +(wiki\/[^:]+\.md): page is ~\d+ tokens/gm)].map((x) => path.join(P.vault, x[1]));

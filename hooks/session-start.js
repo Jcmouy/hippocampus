@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // SessionStart hook: prints the small retrieval cue (plain stdout is added to Claude's context),
-// and in the background catches up on unconsolidated sessions and refreshes a stale lint report.
+// and in the background catches up on unconsolidated sessions and, once a week, builds the weekly check (src/weekly.js).
 "use strict";
 const fs = require("fs");
 const L = require("../src/lib");
@@ -23,9 +23,11 @@ try {
   if (input.source === "compact" || input.source === "clear") { require("../src/readguard").reset(P, String(input.session_id || "")); L.forgetSeen(P, String(input.session_id || "")); }
   if (!input.source || input.source === "startup") {
     detached("sleep.js", ["--catchup", ...v]);
+    // Once a week the read-only reports run in the background and leave one prepared list for the review (lint included).
     let age = Infinity;
     try { age = Date.now() - fs.statSync(P.lintReport).mtimeMs; } catch {}
-    if (age > 7 * 864e5) detached("lint.js", ["--report", "--quiet", ...v]);
+    if (require("../src/weekly").due(P)) detached("weekly.js", ["--run", "--quiet", ...v]);
+    else if (age > 7 * 864e5) detached("lint.js", ["--report", "--quiet", ...v]);
   }
   // Loops closed with @every since the last session get their next copy before the cue lists them.
   try { require("../src/repeat").renew(P); } catch {}

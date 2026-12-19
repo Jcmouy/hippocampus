@@ -17,6 +17,7 @@ const COMMANDS = {
   loop: "list, add or change open loops: loop list [words] [--project P] [--limit N] [--waiting] | loop next [--project P] [--quick] [--skip <words>] | loop small <words> [--off] | loop add \"<text>\" [--project P] [--due day] [--when word] [--every week] [--after day] [--waiting-on who] [--needs \"words\"] [--small] [--force] | loop close|drop|snooze|due|reopen <words> [--day YYYY-MM-DD | --days N] | loop wait <words> --on who | --off | loop archive [--days N] [--apply]",
   decay: "report pages to re-verify or archive (and old or overdue open loops); --apply / --restore <page>",
   split: "split a long page into a short hub and parts: split [<page> [--keep \"A,B\"] [--own \"C\"] [--apply]]",
+  weekly: "the weekly check, built in the background once a week: weekly [--run] | weekly done",
   metrics: "health of the memory system",
   bench: "token meter over the golden questions (free); --live asks the small model",
   errors: "known errors and their fixes: list | add <error> --fix <fix> | match <text> | check",

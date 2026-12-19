@@ -6,6 +6,8 @@
 .sleep.lock
 .sleep-cwd/
 .lint-report.txt
+.weekly-report.md
+.weekly.lock
 .hook-seen.json
 .commit-seen.json
 *.tmp

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.35
+The weekly check runs by itself.
+- **One prepared list a week.** The first session start after `weekly.days` (7) days runs, in the background and without a model call, the read-only reports the weekly review needs: the review queue sorted, `decay` (pages, to-dos, stashes and branches), `split` with a plan for each long page, `lint`, `conflicts`, closed loops old enough to archive and the free search test. It writes one list, `.weekly-report.md` in the vault (git ignores it), with only the sections that hold something for you.
+- **One line at the session start.** The session starts with one line naming the list and how many things it holds, until it is reviewed. Claude goes through it with you, one proposed step per item, and runs only what you agree to. The lint line is left out meanwhile, since the list holds it.
+- **The review reads the list.** `/brain inbox` and `/brain lint` use the list instead of running `decay`, `split`, `lint` and `conflicts` again. The review queue is still read fresh.
+- **New command:** `hippo weekly` shows the list, `hippo weekly --run` builds it now and `hippo weekly done` marks it reviewed. `"weekly": { "auto": false }` stops the background run.
+
 ## 0.10.34
 Commands start the next step, so less waits for another command.
 - **Accepting a page checks it.** `hippo candidates accept <id> --page <name>` checks that page at once: lint lines about it and contradictions with other pages, so a problem is fixed before you commit rather than found by the weekly lint.
