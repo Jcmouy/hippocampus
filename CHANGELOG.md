@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.44
+Undo that does what it says, one change at a time, and the batch in other assistants.
+- **No false snooze after an undo.** A batch undone with `hippo batch --undo` no longer counts as having snoozed its to-dos, so the next batch offers a snooze again, not a drop.
+- **The undo message says what happened.** It no longer says that later changes are gone, except after `--undo --force`, when they are.
+- **Put back one change.** `hippo batch --undo 3` puts back change 3 alone, while its to-do is still as the batch left it, so it works after other edits, when a whole undo is refused. A snooze put back this way is not remembered as snoozed.
+- **The batch in other assistants.** The read-only MCP server has `memory_batch`, the same list as `hippo batch`, so Codex, Cursor and the rest can show it; applying it stays with you.
+
 ## 0.10.43
 The batch made safe to trust, and it learns what you skip.
 - **A to-do others wait for is never dropped.** The batch no longer drops a to-do that another open to-do needs (`@needs`), however long it sat untouched.

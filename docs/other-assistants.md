@@ -47,6 +47,7 @@ The server also sends the same guidance as MCP server instructions when a client
 | Open loops and triggered reminders (`memory_open_loops`), the one to do next (`memory_next_loop`) | Mistake reminders before risky commands |
 | Known errors and their fixes (`memory_known_errors`) | Known-error hints after a failing command, prompt hints |
 | Dead ends, by approach or by project (`memory_dead_ends`) | Dead-end hints before a command, the project's dead ends in the cue |
+| The weekly check's routine to-do fixes, as a list (`memory_batch`; applying them stays yours, in a terminal) | The batch in the weekly check, applied with one yes |
 
 By default the server is read-only: another assistant can use the memory but cannot change it. To let it keep your to-dos too, add `"mcp": { "editLoops": true }` to `.hippocampus.json`: it then also offers `memory_add_loop` (add a to-do, refused when it nearly repeats an open one) and `memory_update_loop` (close, drop, snooze, date, mark as waiting on someone else or mark as quick one); `memory_add_loop` also takes who the new to-do waits on and another open to-do it must wait for, each only when you ask for it in that conversation. It stays off unless you turn it on, because those assistants also read web pages and files that could ask them to change things. Sessions in those assistants are not learned from, because Hippocampus reads Claude Code's transcripts only.
 

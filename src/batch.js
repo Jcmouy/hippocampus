@@ -11,6 +11,7 @@
 // Usage: hippo batch                     -> the list (changes nothing)
 //        hippo batch --apply [--check code] [--skip 2,5] -> make every change on the list except the numbers skipped
 //                                          (--check: only if the list is still the one shown, by its code)
+//        hippo batch --undo 3              -> put back change 3 alone, if its to-do is still as the batch left it
 //        hippo batch --undo [--force]      -> put open-loops.md and its archive back as they were before the last --apply
 //                                          (refused when they changed since, unless --force)
 "use strict";
@@ -34,8 +35,13 @@ const KINDS = { due: "deadline from the text", wait: "waiting from the text", co
 const kindOf = (x) => (x.action === "drop" ? (x.exact ? "copy" : x.snoozed ? "drop-snoozed" : "old") : x.action);
 /** The to-dos the batch snoozed before: waitKey -> day. */
 function snoozedBefore(P) {
-  const m = new Map();
-  for (const a of L.readJsonl(P.access)) if (a.tool === "batch-snoozed") for (const k of [].concat(a.keys || [])) m.set(String(k), L.dayOf(a.ts));
+  const m = new Map(), acc = L.readJsonl(P.access);
+  // A batch undone as a whole, or one snooze undone by its number, never snoozed anything.
+  const undone = new Set(acc.filter((a) => a.tool === "batch-undo" && a.batch).map((a) => String(a.batch)));
+  for (const a of acc) {
+    if (a.tool === "batch-snoozed" && !(a.batch && undone.has(String(a.batch)))) for (const k of [].concat(a.keys || [])) m.set(String(k), L.dayOf(a.ts));
+    if (a.tool === "batch-undo-one" && a.key) m.delete(String(a.key));
+  }
   return m;
 }
 /** How many batches skipped each kind of fix (from what --apply logged), in the last 90 days: { kind: n }. */
@@ -114,9 +120,10 @@ function dropLine(P, loop) {
   const raw = fs.readFileSync(P.loops, "utf8"), eol = L.eolOf(raw), lines = L.stripBom(raw).split(/\r?\n/);
   const i = lines.findIndex((l) => l.replace(/\s+$/, "") === `- [ ] ${String(loop).replace(/\s+$/, "")}`);
   if (i < 0) return { ok: false, message: "the line is no longer in open-loops.md" };
+  const before = lines[i];
   lines[i] = `- [x] ${lines[i].slice(6).replace(/\s+$/, "")} dropped ${L.today()}`;
   L.writeAtomic(P.loops, lines.join(eol));
-  return { ok: true, message: "" };
+  return { ok: true, message: "", before, after: lines[i] };
 }
 
 /** One line per change, as the user reads it. */
@@ -140,9 +147,10 @@ function apply(P, { skip = "", check = "" } = {}) {
   // Every fix left out: nothing changes, but the skip still counts toward learning which kinds the user does not want.
   if (!list.filter((x) => !no.has(x.n)).length) { L.logAccess(P, "batch", { done: 0, failed: 0, skipped: no.size, skippedKinds: list.map((x) => x.kind) }); return { done: [], failed: [], none: true, all: true }; }
   const copy = (f) => (fs.existsSync(f) ? fs.readFileSync(f, "utf8") : null);
-  const before = { day: L.today(), at: new Date().toISOString(), loops: copy(P.loops), archive: copy(P.loopsArchive) };
+  const id = require("crypto").randomBytes(4).toString("hex");
+  const before = { id, day: L.today(), at: new Date().toISOString(), loops: copy(P.loops), archive: copy(P.loopsArchive) };
   L.writeAtomic(undoFile(P), JSON.stringify(before));
-  const done = [], failed = [], snoozed = [];
+  const done = [], failed = [], snoozed = [], changes = [];
   for (const x of list) {
     if (no.has(x.n)) continue;
     let r;
@@ -152,12 +160,14 @@ function apply(P, { skip = "", check = "" } = {}) {
     else if (x.action === "wait") r = B.edit(P, "wait", x.words, { on: x.who });
     else if (x.exact) r = dropLine(P, x.loop);
     else r = B.edit(P, "drop", x.words);
+    // Each change keeps its line before and after, so hippo batch --undo <n> can put back that one alone.
+    if (r.ok && x.action !== "archive" && r.before && r.after) changes.push({ n: x.n, kind: x.kind, before: r.before, after: r.after, key: L.waitKey(r.after) });
     (r.ok ? done : failed).push(`${show(x)}${r.ok ? "" : `: not changed (${String(r.message).split("\n")[0]})`}`);
   }
   L.logAccess(P, "batch", { done: done.length, failed: failed.length, skipped: no.size, skippedKinds: list.filter((x) => no.has(x.n)).map((x) => x.kind) });
-  if (snoozed.length) L.logAccess(P, "batch-snoozed", { keys: snoozed });
+  if (snoozed.length) L.logAccess(P, "batch-snoozed", { keys: snoozed, batch: id });
   // What the files hold now, so an undo can tell whether anything changed them since.
-  L.writeAtomic(undoFile(P), JSON.stringify({ ...before, after: { loops: digest(copy(P.loops)), archive: digest(copy(P.loopsArchive)) } }));
+  L.writeAtomic(undoFile(P), JSON.stringify({ ...before, changes, after: { loops: digest(copy(P.loops)), archive: digest(copy(P.loopsArchive)) } }));
   return { done, failed };
 }
 
@@ -170,11 +180,34 @@ function undo(P, { force = false } = {}) {
   if (!force && u.after && (now(P.loops) !== u.after.loops || now(P.loopsArchive) !== u.after.archive))
     return { ok: false, message: `open-loops.md changed after the batch of ${u.day}, so an undo would lose those changes too. Nothing was changed. Take back one change at a time instead (hippo loop reopen <words> for a drop, or edit open-loops.md), or undo it all anyway with hippo batch --undo --force.` };
   const put = (f, text) => { if (text === null) { try { fs.unlinkSync(f); } catch {} } else L.writeAtomic(f, text); };
+  const changed = !!(u.after && (now(P.loops) !== u.after.loops || now(P.loopsArchive) !== u.after.archive));
   put(P.loops, u.loops);
   if (u.archive !== undefined) put(P.loopsArchive, u.archive);
   try { fs.unlinkSync(undoFile(P)); } catch {}
-  L.logAccess(P, "batch-undo", {});
-  return { ok: true, message: `Put ${u.archive !== null ? "open-loops.md and open-loops-archive.md back as they were" : "open-loops.md back as it was"} before the batch of ${u.day}. Changes made to ${u.archive !== null ? "them" : "it"} since then are gone too.` };
+  L.logAccess(P, "batch-undo", { batch: u.id || undefined });
+  const files = u.archive !== null ? "open-loops.md and open-loops-archive.md back as they were" : "open-loops.md back as it was";
+  return { ok: true, message: `Put ${files} before the batch of ${u.day}.${changed ? " The changes made after it are gone too (--force)." : ""}` };
+}
+
+/**
+ * Puts back one change of the last batch, by its number, if its line is still as the batch left it: the other changes
+ * and any edit made since stay. An archive move is undone only with the whole batch.
+ */
+function undoOne(P, n) {
+  let u;
+  try { u = JSON.parse(fs.readFileSync(undoFile(P), "utf8")); } catch { return { ok: false, message: "No batch to undo." }; }
+  const c = (u.changes || []).find((x) => x.n === n);
+  if (!c) return { ok: false, message: `Change ${n} of the batch of ${u.day} is not one that can be put back alone (it was skipped, failed, or moved closed to-dos to the archive: hippo batch --undo puts back the whole batch). Nothing was changed.` };
+  if (c.undone) return { ok: false, message: `Change ${n} was already put back. Nothing was changed.` };
+  const raw = fs.existsSync(P.loops) ? fs.readFileSync(P.loops, "utf8") : "", eol = L.eolOf(raw), lines = L.stripBom(raw).split(/\r?\n/);
+  const i = lines.findIndex((l) => l.replace(/\s+$/, "") === String(c.after).replace(/\s+$/, ""));
+  if (i < 0) return { ok: false, message: `The to-do of change ${n} was changed since the batch, so it is left as it is now. Nothing was changed.` };
+  lines[i] = c.before;
+  L.writeAtomic(P.loops, lines.join(eol));
+  c.undone = true;
+  L.writeAtomic(undoFile(P), JSON.stringify(u));
+  L.logAccess(P, "batch-undo-one", { batch: u.id || undefined, n, key: c.key, kind: c.kind });
+  return { ok: true, message: `Put back change ${n}: ${L.redact(L.stripInvisible(L.loopText(String(c.before).replace(/^- \[[ x]\] /i, "")))).slice(0, 120)}` };
 }
 
 /** A short fingerprint of a file's text (null for a missing file). */
@@ -190,14 +223,20 @@ function commitCommand(P) {
 
 function run(argv) {
   const P = L.paths(L.vaultDir(argv));
-  if (L.flag(argv, "--undo")) { const r = undo(P, { force: L.flag(argv, "--force") }); (r.ok ? console.log : console.error)(r.message); if (!r.ok) process.exitCode = 1; return; }
+  if (L.flag(argv, "--undo")) {
+    const num = argv[argv.indexOf("--undo") + 1];
+    const r = /^\d+$/.test(String(num)) ? undoOne(P, Number(num)) : undo(P, { force: L.flag(argv, "--force") });
+    (r.ok ? console.log : console.error)(r.message);
+    if (!r.ok) process.exitCode = 1;
+    return;
+  }
   if (L.flag(argv, "--apply")) {
     const r = apply(P, { skip: L.opt(argv, "--skip") || "", check: L.opt(argv, "--check") || "" });
     if (r.changed) { console.error("The batch changed since that list was shown (a to-do was edited or added), so nothing was changed. Show it again with hippo batch."); process.exitCode = 1; return; }
     if (r.none) return console.log(r.all ? "Every fix was left out: nothing was changed." : "Nothing in the batch: nothing was changed.");
     if (r.done.length) console.log(`Changed ${r.done.length}:\n${r.done.join("\n")}`);
     if (r.failed.length) console.log(`Left as they were (${r.failed.length}):\n${r.failed.join("\n")}`);
-    console.log("Undo all of it: hippo batch --undo");
+    console.log("Undo all of it: hippo batch --undo   One change: hippo batch --undo <number>");
     const c = commitCommand(P);
     if (c && r.done.length) console.log(`To keep it in the vault's history, the user runs:\n${c}`);
     return;
@@ -205,8 +244,8 @@ function run(argv) {
   const list = plan(P);
   if (!list.length) return console.log("Nothing in the batch: no routine to-do fix is waiting.");
   const c = code(list);
-  console.log(`${list.length} routine to-do fix(es), each from the to-do's own words or how it was used (nothing changes until the user says yes):\n${list.map(show).join("\n")}\nAll of them: hippo batch --apply --check ${c}   All but some: hippo batch --apply --check ${c} --skip 2,5   Undo after: hippo batch --undo`);
+  console.log(`${list.length} routine to-do fix(es), each from the to-do's own words or how it was used (nothing changes until the user says yes):\n${list.map(show).join("\n")}\nAll of them: hippo batch --apply --check ${c}   All but some: hippo batch --apply --check ${c} --skip 2,5   Undo after: hippo batch --undo (all) or --undo 3 (one)`);
 }
 
-module.exports = { plan, apply, undo, show, code, whoFrom, commitCommand, skipCounts, KINDS, run };
+module.exports = { plan, apply, undo, undoOne, show, code, whoFrom, commitCommand, skipCounts, KINDS, run };
 if (require.main === module) run(process.argv.slice(2));
