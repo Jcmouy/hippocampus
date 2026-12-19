@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.46
+From the first days of real use.
+- **Old commands in a CLAUDE.md are caught.** A vault set up before the plugin had its own scripts (`node tools/wiki-find.js`, `tools/recall.js` and the rest). A CLAUDE.md that still names them sends every session to a file that is gone. `hippo doctor` now lists each such line in your global CLAUDE.md, your vault's and the project's, with the `hippo` command that replaces it (`wiki-find.js` -> `hippo find`), and the session cue says so in one line until the line changes. Hippocampus never edits a CLAUDE.md itself: changing the line is yours.
+- **The batch's commit takes the .gitignore too.** When the weekly check or `hippo batch --apply` adds its own files to an older vault's `.gitignore`, the git command the batch prints now includes `.gitignore`, so `git status` ends clean. Any other change you made to `.gitignore` stays out of that command.
+
 ## 0.10.45
 Two small fixes from a review of 0.10.44.
 - **The undo file stays out of git.** In a vault made before 0.10.42, `hippo batch --apply` now adds `.batch-undo.json` (and the weekly check's own files) to the vault's `.gitignore` before writing it, so `git add -A` never commits a copy of your to-dos.

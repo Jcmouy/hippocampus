@@ -44,6 +44,10 @@ function run(argv) {
     }
     ok(/PowerShell/.test(hooks), "hooks also listen to the PowerShell tool", "added in 0.9.2: re-run hippo install so reminders show for PowerShell commands too");
   }
+  {
+    const S = require("./stale"), old = S.scan(P, process.cwd());
+    ok(!old.length, old.length ? `instruction files name ${old.length} old command(s) that no longer exist:\n${old.map((x) => `       - ${S.label(x)}`).join("\n")}` : "instruction files (CLAUDE.md) name no old commands", "change those lines to the hippo command; Hippocampus never edits a CLAUDE.md itself");
+  }
   // Check the very claude that sleep and bench will run, started the same way (no model call: --version only).
   const sl = require("./sleep");
   const bin = sl.claudeBin();

@@ -272,6 +272,9 @@ function build(P, cwd, opts = {}) {
   // The weekly check: one line until it is reviewed. It holds the lint findings, so the lint line is left out meanwhile.
   const weekly = require("./weekly").cueLine(P);
   if (weekly) lines.push(weekly);
+  // An instruction file that still names an old script sends the session to a file that is gone: say so every session
+  // until the line changes. It goes first, so a tight budget cuts other lines before it (hippo doctor lists them all).
+  try { const old = require("./stale").cueLine(P, cwd); if (old) lines.unshift(old); } catch {}
   if (fs.existsSync(P.lintReport)) {
     const rep = fs.readFileSync(P.lintReport, "utf8");
     const m = rep.match(/(\d+) error\(s\), (\d+) warning\(s\)/);

@@ -215,10 +215,24 @@ function undoOne(P, n) {
 /** A short fingerprint of a file's text (null for a missing file). */
 const digest = (t) => (t === null ? null : require("crypto").createHash("sha1").update(String(t)).digest("hex").slice(0, 16));
 
+/**
+ * True when the vault's .gitignore has uncommitted changes and every one of them is a line Hippocampus adds there
+ * (an old vault gets them on its first batch or weekly check). Then the commit takes it too, so git status stays clean;
+ * any other change to it is the user's, and stays out.
+ */
+function onlyIgnoreLines(P) {
+  const r = require("child_process").spawnSync("git", ["-C", P.vault, "diff", "--no-color", "--no-ext-diff", "-U0", "--", ".gitignore"], { encoding: "utf8", timeout: 10000 });
+  if (r.status !== 0 || !r.stdout) return false;
+  const own = new Set(require("./weekly").IGNORE);
+  const changed = r.stdout.split(/\r?\n/).filter((l) => /^[+-]/.test(l) && !/^(\+\+\+|---) /.test(l));
+  return changed.length > 0 && changed.every((l) => l[0] === "+" && own.has(l.slice(1).trim()));
+}
+
 /** The git command that saves the change in the vault's history, when the vault is a git repository ("" otherwise). */
 function commitCommand(P) {
   if (!fs.existsSync(path.join(P.vault, ".git"))) return "";
   const files = ["open-loops.md", "open-loops-archive.md"].filter((f) => fs.existsSync(path.join(P.vault, f)));
+  if (onlyIgnoreLines(P)) files.push(".gitignore");
   const q = (s) => (/[\s"]/.test(s) ? `"${s.replace(/"/g, '\\"')}"` : s);
   return `git -C ${q(P.vault)} add ${files.join(" ")} && git -C ${q(P.vault)} commit -m "batch: weekly to-do fixes"`;
 }
@@ -249,5 +263,5 @@ function run(argv) {
   console.log(`${list.length} routine to-do fix(es), each from the to-do's own words or how it was used (nothing changes until the user says yes):\n${list.map(show).join("\n")}\nAll of them: hippo batch --apply --check ${c}   All but some: hippo batch --apply --check ${c} --skip 2,5   Undo after: hippo batch --undo (all) or --undo 3 (one)`);
 }
 
-module.exports = { plan, apply, undo, undoOne, show, code, whoFrom, commitCommand, skipCounts, KINDS, run };
+module.exports = { plan, apply, undo, undoOne, show, code, whoFrom, commitCommand, onlyIgnoreLines, skipCounts, KINDS, run };
 if (require.main === module) run(process.argv.slice(2));

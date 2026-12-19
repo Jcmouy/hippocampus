@@ -155,7 +155,7 @@ The MCP server is **read-only**: `memory_find`, `memory_read_page`, `memory_reca
 |---|---|
 | `hippo init [dir] [--language name] [--no-install]` | create a vault from the template (never overwrites; in a folder that already has a wiki it adds only the missing structure, not the sample pages); `--language` sets the notes language. Then it runs `hippo install` (with any of its flags you gave), unless the Claude Code plugin is enabled, the hooks are already there or you gave `--no-install`, and ends with `hippo doctor` |
 | `hippo install` / `uninstall` | wire / unwire hooks and the `/brain` and `brain-review` skills; `install` ends with `hippo doctor` |
-| `hippo doctor` | check the installation |
+| `hippo doctor` | check the installation, including any CLAUDE.md line that still names an old vault script (`tools/wiki-find.js` and the like) and the `hippo` command that replaces it |
 | `hippo cue` | print the short reminder that loads at session start (what Claude sees, and its size) |
 | `hippo find <terms>` | BM25 search over the wiki (name, title, aliases, tags, tldr, body, words learned from use), with other forms, English and Spanish words of the same meaning and typo fixes; then the two closest past sessions |
 | `hippo recall <terms> [--project name] [--repo path]` | search episodes, past transcripts and git history; `--project` keeps the sessions that ran in that project or edited files in it |
