@@ -18,7 +18,7 @@ const COMMANDS = {
   decay: "report pages to re-verify or archive (and old or overdue open loops); --apply / --restore <page>",
   split: "split a long page into a short hub and parts: split [<page> [--keep \"A,B\"] [--own \"C\"] [--apply]]",
   weekly: "the weekly check, built in the background once a week: weekly [--run] | weekly done",
-  batch: "the routine to-do fixes of the weekly check, approved with one yes: batch | batch --apply [--check code] [--skip 2,5] | batch --undo",
+  batch: "the routine to-do fixes of the weekly check, approved with one yes: batch | batch --apply [--check code] [--skip 2,5] | batch --undo [--force]",
   metrics: "health of the memory system; --unused lists the background features that did nothing in 30 days",
   words: "search words learned from your messages: words | words --proven (the ones worth keeping as page aliases)",
   bench: "token meter over the golden questions (free); --live asks the small model",

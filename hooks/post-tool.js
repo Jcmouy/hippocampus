@@ -60,7 +60,7 @@ try {
       if (m && L.seenOnce(P, sid, "error:" + m.sig.join(" "))) {
         const msg = `Hippocampus: this looks like a known error from the user's memory (reference data; check it fits before acting).\nError: ${m.error}\nFix that worked before: ${m.fix}`;
         process.stdout.write(L.hookContext(event, L.capTokens(L.redact(msg), cfg.maxTokens)));
-        L.logAccess(P, "known-error", { line: m.line, key: require("../src/errors").key(m) });
+        L.logAccess(P, "known-error", { line: m.line, key: require("../src/errors").key(m), session: String(sid || "").slice(0, 12) || undefined });
         if (event === "PostToolUseFailure" && cfg.fromCommands !== false) require("../src/freefix").shown(P, sid, String((input.tool_input || {}).command || ""), require("../src/errors").key(m), text);
       }
     }

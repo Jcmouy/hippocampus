@@ -41,7 +41,7 @@ function snapshot(P, items, bench) {
 function trend(prev, now) {
   if (!prev) return "";
   const part = (label, a, b, unit = "") => `${label} ${a}${unit}${a !== b && b !== undefined && b !== "" ? ` (was ${b}${unit})` : ""}`;
-  return `Since the last check (${prev.day}): ${[part("things for the user", now.items, prev.items), now.search && part("right page first in the search test", now.search, prev.search), part("open to-dos", now.open, prev.open), part("proposals waiting", now.pending, prev.pending), `spent USD ${now.spent.toFixed(2)} on sleep in the last 7 days`].filter(Boolean).join(", ")}.`;
+  return `Since the last check (${prev.day}): ${[part("things found", now.items, prev.items), now.search && part("right page first in the search test", now.search, prev.search), part("open to-dos", now.open, prev.open), part("proposals waiting", now.pending, prev.pending), `spent USD ${now.spent.toFixed(2)} on sleep in the last 7 days`].filter(Boolean).join(", ")}.`;
 }
 
 /** The sections, in the order the review goes through them. count: how many things in it are for the user. */
@@ -132,6 +132,12 @@ function offers(P) {
     const key = `trust:${kinds.map((k) => k.kind).sort().join(",")}`;
     if (kinds.length && r.reviews >= lim.minReviews && r.rate >= lim.minRate && !done.has(key))
       out.push(`Offer [${key}]: you accepted ${kinds.map((k) => `${Math.round(k.rate * 100)}% of ${k.reviews} ${k.kind}`).join(", ")} proposals. Auto-accept could take those kinds without asking (${lim.maxPerRun} per run at most, each named at session start, undo with hippo candidates undo <id>). On a yes: "review": { "autoAccept": true } in .hippocampus.json.`);
+  }
+  // A kind of batch fix the user left out in 3 batches or more: offered for leaving out for good.
+  const Bt = require("./batch"), skip = new Set([].concat(cfg.automation.batchSkip || []).map(String));
+  for (const [kind, n] of Object.entries(Bt.skipCounts(P))) {
+    if (n < 3 || skip.has(kind) || done.has(`batch:${kind}`) || !Bt.KINDS[kind]) continue;
+    out.push(`Offer [batch:${kind}]: you left out the batch's "${Bt.KINDS[kind]}" fixes in ${n} batches. If you never want them, add "${kind}" to "automation": { "batchSkip": [...] } in .hippocampus.json; those to-dos then come to you one by one in the weekly check instead.`);
   }
   if (cfg.promptHint.enabled && Number(cfg.promptHint.maxPages) > 0) {
     const st = Object.values(require("./words").hintStats(P));

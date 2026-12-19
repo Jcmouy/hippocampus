@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.10.43
+The batch made safe to trust, and it learns what you skip.
+- **A to-do others wait for is never dropped.** The batch no longer drops a to-do that another open to-do needs (`@needs`), however long it sat untouched.
+- **No snooze from one busy day.** A to-do is snoozed only after being shown in 5 sessions on 3 different days or more, so one written that morning stays put.
+- **Undo keeps your later edits.** `hippo batch --undo` is refused when the to-do files changed after the batch (a to-do added or closed since), so nothing of yours is lost; `--undo --force` does it anyway.
+- **The weekly trend counts what it says.** Its comparison line now reads "things found", the number found in all sections, while the header counts only the Start here list.
+- **Sleep sees known errors shown on a failing command,** the most common case, which the hook logged without its session.
+- **The review lists the batch fresh,** since the code in a weekly report from days ago may no longer match.
+- **The batch learns from what you skip.** Each `--skip` is remembered by kind of fix; after 3 batches the weekly check offers once to leave that kind out for good (`"automation": { "batchSkip": [...] }`), and those to-dos come to you one by one instead.
+- **Snooze, then drop.** A to-do the batch snoozed that comes back still untouched is offered as a drop, not a second snooze.
+
 ## 0.10.42
 Automation that asks less: one yes for the routine fixes, a short weekly list, and trust earned per kind.
 - **One yes for the routine to-do fixes.** `hippo batch` gathers the fixes whose evidence is mechanical: a deadline the to-do's own text names (set as `@due:`), a to-do whose text says it waits on someone (marked `@waiting:`), the newer of two to-dos written word for word the same, a to-do shown at 5 session starts and never touched (snoozed 14 days), one nobody could move for 60 days (dropped), and old closed ones (archived). You see the list and answer once: `hippo batch --apply --check <code>` makes them all, `--skip 2,5` leaves some out, and `hippo batch --undo` puts the to-do files back. In a git vault it prints the commit line for you to run; it never commits. On a copy of a real vault it gathered 4 of the 18 weekly items.

@@ -1,14 +1,18 @@
 // hippo batch: the routine to-do fixes of the weekly review, gathered into one list the user approves with one yes.
 // Only changes whose evidence is mechanical go in: a deadline the to-do's own text names (set as @due), a to-do whose
 // text says it waits on someone (marked @waiting), the second copy of a to-do written twice word for word (dropped), a
-// to-do shown at session start snoozeShows times or more and never touched (snoozed snoozeDays days), a to-do nobody
-// could move for dropDays days (dropped), and closed to-dos old enough for the archive (moved). Anything that needs
+// to-do shown at session start snoozeShows times or more, on 3 different days or more, and never touched (snoozed
+// snoozeDays days; one the batch snoozed before that comes back untouched is offered as a drop instead), a to-do nobody
+// could move for dropDays days and that no other open to-do waits for (dropped), and closed to-dos old enough for the
+// archive (moved). A kind of fix named in automation.batchSkip is left out (the weekly check offers that once a kind
+// was skipped in 3 batches). Anything that needs
 // judgment stays in the weekly report for the user. Every change goes through hippo loop's own code (nothing is ever
 // deleted: a drop is "- [x] ... dropped DATE"), the files are copied first, and hippo batch --undo puts them back.
 // Usage: hippo batch                     -> the list (changes nothing)
 //        hippo batch --apply [--check code] [--skip 2,5] -> make every change on the list except the numbers skipped
 //                                          (--check: only if the list is still the one shown, by its code)
-//        hippo batch --undo                -> put open-loops.md and its archive back as they were before the last --apply
+//        hippo batch --undo [--force]      -> put open-loops.md and its archive back as they were before the last --apply
+//                                          (refused when they changed since, unless --force)
 "use strict";
 const fs = require("fs");
 const path = require("path");
@@ -25,6 +29,22 @@ function whoFrom(text) {
   return require("./loop").cleanWho(art + w).who || "someone";
 }
 
+/** The kind of a fix, as automation.batchSkip and the skip counts name it. */
+const KINDS = { due: "deadline from the text", wait: "waiting from the text", copy: "exact copy", old: "untouched for long", snooze: "snooze", "drop-snoozed": "snoozed and still untouched", archive: "archive" };
+const kindOf = (x) => (x.action === "drop" ? (x.exact ? "copy" : x.snoozed ? "drop-snoozed" : "old") : x.action);
+/** The to-dos the batch snoozed before: waitKey -> day. */
+function snoozedBefore(P) {
+  const m = new Map();
+  for (const a of L.readJsonl(P.access)) if (a.tool === "batch-snoozed") for (const k of [].concat(a.keys || [])) m.set(String(k), L.dayOf(a.ts));
+  return m;
+}
+/** How many batches skipped each kind of fix (from what --apply logged), in the last 90 days: { kind: n }. */
+function skipCounts(P) {
+  const out = {}, since = Date.now() - 90 * 864e5;
+  for (const a of L.readJsonl(P.access)) if (a.tool === "batch" && Date.parse(a.ts) >= since) for (const k of new Set([].concat(a.skippedKinds || []))) out[k] = (out[k] || 0) + 1;
+  return out;
+}
+
 /**
  * The list: [{ n, action, loop, words, day?, who?, why }], at most automation.batchMax (the oldest evidence first).
  * action is due | wait | drop | snooze | archive. A to-do appears once, with the first change that fits it.
@@ -34,9 +54,15 @@ function plan(P) {
   if (!fs.existsSync(P.loops)) return [];
   const D = require("./decay"), B = require("./loop");
   const open = L.openLoops(P), isHeld = B.heldBy(P, open), marks = B.readyMarks(P);
+  // A to-do another open to-do waits for (@needs) is never dropped: dropping it would leave the other one stuck.
+  const closed = B.closedLines(P), needed = new Set();
+  for (const l of open) if (L.loopNeeds(l)) for (const n of B.needed(open, l, closed)) needed.add(n);
+  const skipKinds = new Set([].concat(cfg.batchSkip || []).map(String));
   const taken = new Set(), out = /** @type {any[]} */ ([]);
   const push = (/** @type {any} */ x) => {
     if (taken.has(x.loop) && x.action !== "archive") return;
+    if (skipKinds.has(kindOf(x))) return;
+    if (x.action === "drop" && needed.has(x.loop)) return;
     const words = x.action === "archive" ? "" : B.wordsFor(P, x.loop);
     if (x.action !== "archive" && !words && !x.exact) return; // no words pick it out alone: the user decides
     taken.add(x.loop);
@@ -56,12 +82,17 @@ function plan(P) {
   // 4. Shown at session start again and again and never touched: snoozed, so it comes back on a set day.
   const shows = Number(cfg.snoozeShows) || 0, days = Math.max(1, Math.min(90, Number(cfg.snoozeDays) || 14));
   if (shows > 0) {
-    const C = require("./cue"), seen = new Map();
-    for (const a of L.readJsonl(P.access)) if (a.tool === "cue-loops" && Array.isArray(a.keys)) for (const k of a.keys) { const s = seen.get(k) || new Set(); s.add(String(a.session || a.ts)); seen.set(k, s); }
+    // Sessions and days both count, so a busy day of many sessions never snoozes a to-do written that morning.
+    const C = require("./cue"), seen = new Map(), before = snoozedBefore(P);
+    for (const a of L.readJsonl(P.access)) if (a.tool === "cue-loops" && Array.isArray(a.keys)) for (const k of a.keys) { const s = seen.get(k) || { s: new Set(), d: new Set() }; s.s.add(String(a.session || a.ts)); s.d.add(L.dayOf(a.ts)); seen.set(k, s); }
     for (const l of open) {
       if (L.loopSnoozed(l) || L.loopWaiting(l) || L.loopDue(l) || L.loopEvery(l) || isHeld(l)) continue;
-      const n = (seen.get(C.loopKey(l)) || new Set()).size;
-      if (n >= shows) push({ action: "snooze", loop: l, day: B.dayFor("snooze", { days: String(days) }), why: `shown at the start of ${n} sessions and never changed` });
+      const e = seen.get(C.loopKey(l)), n = e ? e.s.size : 0, nd = e ? e.d.size : 0;
+      if (n < shows || nd < 3) continue;
+      // Snoozed once by the batch and back untouched: a second snooze would only hide it again.
+      const was = before.get(L.waitKey(l));
+      if (was) push({ action: "drop", loop: l, snoozed: was, why: `snoozed by the batch on ${was} and still untouched after ${n} sessions` });
+      else push({ action: "snooze", loop: l, day: B.dayFor("snooze", { days: String(days) }), why: `shown at the start of ${n} sessions on ${nd} days and never changed` });
     }
   }
   // 5. Nobody could move it for dropDays days: no due day, no wait, nothing it waits for, not a repeat.
@@ -75,7 +106,7 @@ function plan(P) {
   const arch = B.archive(P, {}).lines;
   if (arch.length) out.push({ action: "archive", loop: "", words: "", count: arch.length, why: `${arch.length} closed to-do(s) older than ${L.config(P).loops.archiveDays} days` });
   const max = Math.max(1, Math.min(100, Number(cfg.batchMax) || 20));
-  return out.slice(0, max).map((x, i) => ({ n: i + 1, ...x }));
+  return out.slice(0, max).map((x, i) => ({ n: i + 1, kind: kindOf(x), ...x }));
 }
 
 /** Drops one open loop by its whole line (an exact copy of another, which no words pick out alone). */
@@ -105,29 +136,39 @@ const skipped = (s) => new Set(String(s || "").split(/[\s,]+/).filter((x) => /^\
 function apply(P, { skip = "", check = "" } = {}) {
   const list = plan(P), no = skipped(skip), B = require("./loop");
   if (check && check !== code(list)) return { done: [], failed: [], changed: true };
-  if (!list.filter((x) => !no.has(x.n)).length) return { done: [], failed: [], none: true };
+  if (!list.length) return { done: [], failed: [], none: true };
+  // Every fix left out: nothing changes, but the skip still counts toward learning which kinds the user does not want.
+  if (!list.filter((x) => !no.has(x.n)).length) { L.logAccess(P, "batch", { done: 0, failed: 0, skipped: no.size, skippedKinds: list.map((x) => x.kind) }); return { done: [], failed: [], none: true, all: true }; }
   const copy = (f) => (fs.existsSync(f) ? fs.readFileSync(f, "utf8") : null);
-  L.writeAtomic(undoFile(P), JSON.stringify({ day: L.today(), at: new Date().toISOString(), loops: copy(P.loops), archive: copy(P.loopsArchive) }));
-  const done = [], failed = [];
+  const before = { day: L.today(), at: new Date().toISOString(), loops: copy(P.loops), archive: copy(P.loopsArchive) };
+  L.writeAtomic(undoFile(P), JSON.stringify(before));
+  const done = [], failed = [], snoozed = [];
   for (const x of list) {
     if (no.has(x.n)) continue;
     let r;
     if (x.action === "archive") r = B.archive(P, { apply: true });
     else if (x.action === "due") r = B.edit(P, "due", x.words, { day: x.day });
-    else if (x.action === "snooze") r = B.edit(P, "snooze", x.words, { day: x.day });
+    else if (x.action === "snooze") { r = B.edit(P, "snooze", x.words, { day: x.day }); if (r.ok) snoozed.push(L.waitKey(r.after)); }
     else if (x.action === "wait") r = B.edit(P, "wait", x.words, { on: x.who });
     else if (x.exact) r = dropLine(P, x.loop);
     else r = B.edit(P, "drop", x.words);
     (r.ok ? done : failed).push(`${show(x)}${r.ok ? "" : `: not changed (${String(r.message).split("\n")[0]})`}`);
   }
-  L.logAccess(P, "batch", { done: done.length, failed: failed.length, skipped: no.size });
+  L.logAccess(P, "batch", { done: done.length, failed: failed.length, skipped: no.size, skippedKinds: list.filter((x) => no.has(x.n)).map((x) => x.kind) });
+  if (snoozed.length) L.logAccess(P, "batch-snoozed", { keys: snoozed });
+  // What the files hold now, so an undo can tell whether anything changed them since.
+  L.writeAtomic(undoFile(P), JSON.stringify({ ...before, after: { loops: digest(copy(P.loops)), archive: digest(copy(P.loopsArchive)) } }));
   return { done, failed };
 }
 
 /** Puts back the files copied by the last --apply, if nothing changed them since. */
-function undo(P) {
+function undo(P, { force = false } = {}) {
   let u;
   try { u = JSON.parse(fs.readFileSync(undoFile(P), "utf8")); } catch { return { ok: false, message: "No batch to undo." }; }
+  // A change made since the batch (a to-do added, closed or edited) would be lost: refuse unless told.
+  const now = (f) => digest(fs.existsSync(f) ? fs.readFileSync(f, "utf8") : null);
+  if (!force && u.after && (now(P.loops) !== u.after.loops || now(P.loopsArchive) !== u.after.archive))
+    return { ok: false, message: `open-loops.md changed after the batch of ${u.day}, so an undo would lose those changes too. Nothing was changed. Take back one change at a time instead (hippo loop reopen <words> for a drop, or edit open-loops.md), or undo it all anyway with hippo batch --undo --force.` };
   const put = (f, text) => { if (text === null) { try { fs.unlinkSync(f); } catch {} } else L.writeAtomic(f, text); };
   put(P.loops, u.loops);
   if (u.archive !== undefined) put(P.loopsArchive, u.archive);
@@ -135,6 +176,9 @@ function undo(P) {
   L.logAccess(P, "batch-undo", {});
   return { ok: true, message: `Put ${u.archive !== null ? "open-loops.md and open-loops-archive.md back as they were" : "open-loops.md back as it was"} before the batch of ${u.day}. Changes made to ${u.archive !== null ? "them" : "it"} since then are gone too.` };
 }
+
+/** A short fingerprint of a file's text (null for a missing file). */
+const digest = (t) => (t === null ? null : require("crypto").createHash("sha1").update(String(t)).digest("hex").slice(0, 16));
 
 /** The git command that saves the change in the vault's history, when the vault is a git repository ("" otherwise). */
 function commitCommand(P) {
@@ -146,11 +190,11 @@ function commitCommand(P) {
 
 function run(argv) {
   const P = L.paths(L.vaultDir(argv));
-  if (L.flag(argv, "--undo")) { const r = undo(P); (r.ok ? console.log : console.error)(r.message); if (!r.ok) process.exitCode = 1; return; }
+  if (L.flag(argv, "--undo")) { const r = undo(P, { force: L.flag(argv, "--force") }); (r.ok ? console.log : console.error)(r.message); if (!r.ok) process.exitCode = 1; return; }
   if (L.flag(argv, "--apply")) {
     const r = apply(P, { skip: L.opt(argv, "--skip") || "", check: L.opt(argv, "--check") || "" });
     if (r.changed) { console.error("The batch changed since that list was shown (a to-do was edited or added), so nothing was changed. Show it again with hippo batch."); process.exitCode = 1; return; }
-    if (r.none) return console.log("Nothing in the batch: nothing was changed.");
+    if (r.none) return console.log(r.all ? "Every fix was left out: nothing was changed." : "Nothing in the batch: nothing was changed.");
     if (r.done.length) console.log(`Changed ${r.done.length}:\n${r.done.join("\n")}`);
     if (r.failed.length) console.log(`Left as they were (${r.failed.length}):\n${r.failed.join("\n")}`);
     console.log("Undo all of it: hippo batch --undo");
@@ -164,5 +208,5 @@ function run(argv) {
   console.log(`${list.length} routine to-do fix(es), each from the to-do's own words or how it was used (nothing changes until the user says yes):\n${list.map(show).join("\n")}\nAll of them: hippo batch --apply --check ${c}   All but some: hippo batch --apply --check ${c} --skip 2,5   Undo after: hippo batch --undo`);
 }
 
-module.exports = { plan, apply, undo, show, code, whoFrom, commitCommand, run };
+module.exports = { plan, apply, undo, show, code, whoFrom, commitCommand, skipCounts, KINDS, run };
 if (require.main === module) run(process.argv.slice(2));

@@ -103,7 +103,7 @@ test("the weekly check compares with the last one", () => {
   fs.writeFileSync(path.join(v, ".weekly-history.json"), JSON.stringify([{ day: "2026-01-01", items: 9, search: "5/10", open: 2, pending: 0, spent: 0.1 }]));
   Wk.build(P);
   const text = fs.readFileSync(path.join(v, ".weekly-report.md"), "utf8");
-  assert.match(text, /^Since the last check \(2026-01-01\): things for the user \d+ \(was 9\), .*open to-dos \d+ \(was 2\), proposals waiting 0, spent USD 0\.00 on sleep in the last 7 days\.$/m);
+  assert.match(text, /^Since the last check \(2026-01-01\): things found \d+ \(was 9\), .*open to-dos \d+ \(was 2\), proposals waiting 0, spent USD 0\.00 on sleep in the last 7 days\.$/m);
   const h = JSON.parse(fs.readFileSync(path.join(v, ".weekly-history.json"), "utf8"));
   assert.strictEqual(h.length, 2);
   assert.strictEqual(h[1].day, L.today());

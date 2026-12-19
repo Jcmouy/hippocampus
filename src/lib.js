@@ -64,7 +64,7 @@ const DEFAULTS = {
   loops: { commitCheck: true, doneWords: true, minCoverage: 0.6, minTerms: 2, maxHints: 2, archiveDays: 60 },
   mcp: { editLoops: false },
   weekly: { auto: true, days: 7, maxDecisions: 5 },
-  automation: { writes: true, batchMax: 20, dropDays: 60, snoozeShows: 5, snoozeDays: 14, sleepEvents: 10 },
+  automation: { writes: true, batchMax: 20, dropDays: 60, snoozeShows: 5, snoozeDays: 14, sleepEvents: 10, batchSkip: [] },
   review: { nudgeDays: 7, autoAccept: false, autoMinReviews: 20, autoMinRate: 0.8, autoMaxPerRun: 3, autoMinKindReviews: 10, learnFromReviews: true, minKindDecisions: 20, minKindRate: 0.3, expireDays: 30, autoMemory: true, autoMemoryMax: 5 },
 };
 /**
