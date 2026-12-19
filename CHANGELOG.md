@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.10.36
+Search that learns from use.
+- **Your words find the page.** A search word also counts, a little less, through other forms of it ("skipped" finds "skip"), a word with the same meaning in English or Spanish from a built-in list of common software and project words ("desplegar" finds "deploy", "factura" finds "invoice", "desplegamos" too), and, when it is on no page, the closest word that is ("deplyo" finds "deploy").
+- **It learns from what you open.** When Claude opens a wiki page within half an hour of your message, the message's words become search words for that page, so the next search in your words finds it. Only words are kept, never the message; private text and anything secret-looking is left out. They live in `.search-words.json`, which git ignores.
+- **Linked pages.** Pages linked to or from the best match get a small boost.
+- **One search for both.** `hippo find` shows the two closest past sessions under the pages, so `hippo recall` is needed only for more.
+- **Page hints are on by default.** A message that strongly matches a wiki page or a past session gets one or two lines naming it (120 tokens at most). `"promptHint": { "enabled": false }` turns them off.
+- On a copy of a real vault, the right page now comes first for 8 of 10 golden questions, up from 5.
+
 ## 0.10.35
 The weekly check runs by itself.
 - **One prepared list a week.** The first session start after `weekly.days` (7) days runs, in the background and without a model call, the read-only reports the weekly review needs: the review queue sorted, `decay` (pages, to-dos, stashes and branches), `split` with a plan for each long page, `lint`, `conflicts`, closed loops old enough to archive and the free search test. It writes one list, `.weekly-report.md` in the vault (git ignores it), with only the sections that hold something for you.

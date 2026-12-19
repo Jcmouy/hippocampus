@@ -1,0 +1,218 @@
+// Search words beyond the page text, so a search finds a page in the words the user actually uses. Model-free.
+//  - Same meaning in English and Spanish: a small built-in list of words that come up in software and project work
+//    ("desplegar" finds a page about "deploy"), with Spanish verb forms ("desplegamos", "arregle") matched by their stem.
+//  - Typos: a search word that is on no page is matched to the closest word that is (one letter off, two for long words).
+//  - Learned from use: when Claude opens a wiki page soon after a message, the message's words become search words for
+//    that page (.search-words.json in the vault, kept on this computer: git ignores it). Only words, never the message.
+"use strict";
+const fs = require("fs");
+const path = require("path");
+const L = require("./lib");
+
+// Each group holds words that mean the same thing, as tokenize() leaves them (lowercase, no accents, plural cut).
+const GROUPS = [
+  "deploy deployment desplegar despliegue desplegado deployar",
+  "publish publicar publicacion",
+  "release lanzamiento lanzar",
+  "database db bd",
+  "data dato",
+  "server servidor",
+  "error fallo falla",
+  "test testing prueba probar testear",
+  "branch rama",
+  "merge fusionar mergear",
+  "payment pay pago pagar cobro cobrar",
+  "price precio cost costo coste",
+  "invoice factura facturacion",
+  "free gratis gratuito",
+  "user usuario",
+  "password contrasena",
+  "key clave llave",
+  "secret secreto",
+  "backup respaldo",
+  "login signin sesion ingreso iniciar",
+  "file archivo fichero",
+  "folder carpeta directorio directory",
+  "page pagina",
+  "search buscar busqueda",
+  "update actualizar actualizacion",
+  "upgrade migrar migracion migration migrate",
+  "install instalar instalacion",
+  "setting config configuracion ajuste setup",
+  "email correo mail",
+  "message mensaje",
+  "notification notificacion aviso",
+  "event evento",
+  "city ciudad",
+  "language idioma lenguaje",
+  "translation traduccion traducir",
+  "review revision revisar",
+  "lesson leccion",
+  "task tarea pendiente todo",
+  "meeting reunion",
+  "document documento documentacion doc",
+  "step paso",
+  "rule regla",
+  "limit limite",
+  "slow lento lentitud",
+  "crash caida",
+  "delete borrar eliminar",
+  "create crear",
+  "build compilar construir",
+  "run correr ejecutar",
+  "fix arreglar arreglo solucion solucionar",
+  "schedule programar cron horario",
+  "week semana weekly semanal",
+  "daily diario",
+  "phone telefono celular",
+  "map mapa",
+  "hook gancho",
+  "repository repo repositorio",
+// Each word also as its plural is stored, since tokenize() cuts plurals unevenly ("invoices" is "invoic").
+].map((g) => [...new Set(g.split(" ").flatMap((w) => [w, `${w}s`, `${w}es`].map((x) => L.tokenize(x)[0] || x)))]);
+
+/** The stem a Spanish verb form keeps: "desplegamos" and "desplegar" share "despleg". */
+const sameWord = (a, b) => {
+  if (a === b) return true;
+  if (a.length < 6 || b.length < 6) return false;
+  const need = Math.max(6, Math.min(a.length, b.length) - 2);
+  let n = 0;
+  while (n < a.length && n < b.length && a[n] === b[n]) n++;
+  return n >= need;
+};
+/** The other words with the same meaning as this one (not the word itself). */
+function sameMeaning(word) {
+  const out = new Set();
+  for (const g of GROUPS) if (g.some((w) => sameWord(w, word))) for (const w of g) if (w !== word) out.add(w);
+  return [...out];
+}
+
+/** Edit distance with a cap (stops early once past it). */
+function distance(a, b, cap = 2) {
+  if (Math.abs(a.length - b.length) > cap) return cap + 1;
+  let older = /** @type {number[]} */ ([]), prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    let best = i;
+    for (let j = 1; j <= b.length; j++) {
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      // Two letters swapped ("deplyo" for "deploy") count as one typo.
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) cur[j] = Math.min(cur[j], older[j - 2] + 1);
+      best = Math.min(best, cur[j]);
+    }
+    if (best > cap) return cap + 1;
+    older = prev; prev = cur;
+  }
+  return prev[b.length];
+}
+/** The closest known word for a word on no page: one letter off (two from 8 letters), the most common one on a tie. */
+function closest(word, vocab) {
+  if (word.length < 4 || /^\d+$/.test(word)) return "";
+  const cap = word.length >= 8 ? 2 : 1;
+  let best = "", bd = cap + 1, bf = 0;
+  for (const [w, df] of vocab) {
+    if (w[0] !== word[0] && cap === 1) continue; // a typo rarely changes the first letter of a short word
+    const d = distance(word, w, cap);
+    if (d < bd || (d === bd && d <= cap && df > bf)) { best = w; bd = d; bf = df; }
+  }
+  return bd <= cap ? best : "";
+}
+
+/** A rough English stem, for other forms of a word: "skipped" and "skipping" are "skip", "deployed" is "deploy". */
+function stem(w) {
+  let s = w;
+  if (s.length > 5 && s.endsWith("ing")) s = s.slice(0, -3);
+  else if (s.length > 4 && s.endsWith("ed")) s = s.slice(0, -2);
+  else return w;
+  if (s.length > 3 && s[s.length - 1] === s[s.length - 2] && !/[lsz]/.test(s[s.length - 1])) s = s.slice(0, -1);
+  return s;
+}
+/** Each stem with the words on the pages that have it. */
+function stemIndex(vocab) {
+  const idx = new Map();
+  for (const w of vocab.keys()) { const s = stem(w); (idx.get(s) || idx.set(s, []).get(s)).push(w); }
+  return idx;
+}
+
+/**
+ * The search, word by word: each word with the words that also count for it and how much (1 for the word itself,
+ * 0.9 for another form of it, 0.8 for one with the same meaning, 0.7 for a typo's fix). vocab maps each word on any
+ * page to its page count.
+ * @returns {{word: string, alts: {t: string, w: number}[]}[]}
+ */
+function expand(words, vocab) {
+  const idx = stemIndex(vocab);
+  return words.map((word) => {
+    const alts = vocab.has(word) ? [{ t: word, w: 1 }] : [];
+    for (const f of idx.get(stem(word)) || []) if (f !== word) alts.push({ t: f, w: 0.9 });
+    for (const m of sameMeaning(word)) if (vocab.has(m)) alts.push({ t: m, w: 0.8 });
+    if (!alts.length) { const c = closest(word, vocab); if (c) alts.push({ t: c, w: 0.7 }); }
+    if (alts.length > 6) alts.length = 6; // a common stem has many forms: the closest few are enough
+    return { word, alts };
+  });
+}
+
+// ---- learned from use ----
+const MAX_PER_PAGE = 30, MAX_FROM_PROMPT = 8, WINDOW_MS = 30 * 60 * 1000;
+const learnedFile = (P) => path.join(P.vault, ".search-words.json");
+/** Session-local state: the last message's words per session, in the temp folder (gone after a reboot). */
+const lastFile = (P) => P.reads.replace(/reads-/, "prompt-");
+
+/** { page: { word: count } } */
+function learned(P) {
+  try { return JSON.parse(fs.readFileSync(learnedFile(P), "utf8")) || {}; } catch { return {}; }
+}
+/** The words of a message worth learning: no private text, nothing secret-looking, no numbers, three letters or more. */
+function promptWords(prompt) {
+  const text = L.redact(L.stripPrivate(String(prompt || ""))).replace(/\[[^\]\s]{2,30}\]/g, " "); // "[private]", "[API-KEY]" and the like are not words
+  return [...new Set(L.tokenize(text).filter((w) => w.length >= 3 && !/^\d+$/.test(w) && !/redacted/.test(w)))].slice(0, MAX_FROM_PROMPT);
+}
+/** Remembers a message's words for its session, for the page Claude may open next. */
+function notePrompt(P, session, prompt) {
+  if (!session) return;
+  const words = promptWords(prompt);
+  let s = {};
+  try { s = JSON.parse(fs.readFileSync(lastFile(P), "utf8")) || {}; } catch {}
+  s[String(session).slice(0, 80)] = { words, at: Date.now() };
+  const keep = Object.entries(s).sort((a, b) => b[1].at - a[1].at).slice(0, 20);
+  try { L.writeAtomic(lastFile(P), JSON.stringify(Object.fromEntries(keep))); } catch {}
+}
+/**
+ * Claude opened a wiki page: the words of the session's last message (from the last 30 minutes) that are not already on
+ * the page become search words for it. Returns the words added.
+ */
+function learnFromRead(P, session, file) {
+  let s = {};
+  try { s = JSON.parse(fs.readFileSync(lastFile(P), "utf8")) || {}; } catch { return []; }
+  const last = s[String(session || "").slice(0, 80)];
+  if (last && (last.seen || []).includes(file)) return [];
+  if (!last || !last.words || !last.words.length || Date.now() - last.at > WINDOW_MS) return [];
+  const rel = path.relative(P.wiki, file);
+  if (!rel || rel.startsWith("..") || path.isAbsolute(rel) || !file.endsWith(".md") || /^archive[\\/]/.test(rel)) return [];
+  const name = path.basename(file, ".md");
+  if (/^(index|log|golden-questions)$/.test(name)) return [];
+  let text = "";
+  try { text = fs.readFileSync(file, "utf8"); } catch { return []; }
+  // Words already on the page find it anyway: only the ones it lacks are worth learning.
+  const own = new Set(L.tokenize(`${name.replace(/-/g, " ")} ${text}`));
+  const words = last.words.filter((w) => !own.has(w));
+  if (!words.length) return [];
+  const all = learned(P);
+  const page = (all[name] ||= {});
+  for (const w of words) page[w] = (page[w] || 0) + 1;
+  all[name] = Object.fromEntries(Object.entries(page).sort((a, b) => b[1] - a[1]).slice(0, MAX_PER_PAGE));
+  try {
+    const first = !fs.existsSync(learnedFile(P));
+    L.writeAtomic(learnedFile(P), JSON.stringify(all));
+    const gi = path.join(P.vault, ".gitignore");
+    if (first && fs.existsSync(gi) && !/^\.search-words\.json$/m.test(fs.readFileSync(gi, "utf8"))) { const g = fs.readFileSync(gi, "utf8"); fs.writeFileSync(gi, g + (g.endsWith("\n") || !g ? "" : "\n") + ".search-words.json\n"); }
+  } catch {}
+  // A message teaches at most two pages (the first ones opened for it), so a long reading session does not spread it.
+  last.pages = (last.pages || 0) + 1;
+  last.seen = [...(last.seen || []), file];
+  if (last.pages >= 2) delete s[String(session).slice(0, 80)];
+  try { L.writeAtomic(lastFile(P), JSON.stringify(s)); } catch {}
+  return words;
+}
+
+module.exports = { GROUPS, stem, sameMeaning, distance, closest, expand, learned, promptWords, notePrompt, learnFromRead };

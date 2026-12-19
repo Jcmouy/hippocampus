@@ -8,6 +8,7 @@
 .lint-report.txt
 .weekly-report.md
 .weekly.lock
+.search-words.json
 .hook-seen.json
 .commit-seen.json
 *.tmp

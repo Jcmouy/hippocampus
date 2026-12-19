@@ -83,7 +83,8 @@ test("BM25 search ranks the focused page first, handles accents and plurals, and
   assert.ok(r[0].score > (r[1] ? r[1].score : 0));
   assert.match(r[0].matched, /^2\/3$/);
   assert.strictEqual(find.search(P, ["the", "and", "of"]).length, 0, "stopwords alone match nothing");
-  assert.strictEqual(find.search(P, ["Pósgres"]).length, 0);
+  assert.strictEqual(find.search(P, ["Pósgres"])[0].name, "postgres", "a word one letter off finds the word it misses (0.10.36)");
+  assert.strictEqual(find.search(P, ["Pxsgrxs"]).length, 0, "but not one three letters off");
   assert.strictEqual(find.search(P, ["POSTGRES"])[0].name, "postgres");
 });
 

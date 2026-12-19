@@ -46,14 +46,14 @@ test("session-start hook prints the cue; session-end returns fast", () => {
   assert.ok(Date.now() - t0 < 1500 + startup, `SessionEnd hooks share a 1.5 s budget (took ${Date.now() - t0} ms, node startup ${startup} ms)`);
 });
 
-test("prompt hint is silent by default and helpful when enabled", () => {
+test("prompt hint names a matching page by default (0.10.36) and is silent when turned off", () => {
   const v = freshVault();
   const input = JSON.stringify({ prompt: "how does this vault store episodes and the memory model?" });
-  const off = node([path.join(ROOT, "hooks/prompt-hint.js"), "--vault", v], { input });
-  assert.strictEqual(off.stdout, "");
-  fs.writeFileSync(path.join(v, ".hippocampus.json"), JSON.stringify({ promptHint: { enabled: true, minScore: 1.5 } }));
   const on = node([path.join(ROOT, "hooks/prompt-hint.js"), "--vault", v], { input });
   assert.match(on.stdout, /how-this-vault-works/);
+  fs.writeFileSync(path.join(v, ".hippocampus.json"), JSON.stringify({ promptHint: { enabled: false } }));
+  const off = node([path.join(ROOT, "hooks/prompt-hint.js"), "--vault", v], { input });
+  assert.strictEqual(off.stdout, "");
 });
 
 test("MCP server lists tools and answers a search", () => {

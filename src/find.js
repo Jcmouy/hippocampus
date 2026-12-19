@@ -1,5 +1,7 @@
 // Retrieval over the wiki beyond the index: BM25 ranking (no dependencies) with field weights
-// (name, title and aliases count most, then tags and tldr, then body); shows backlinks.
+// (name, title and aliases count most, then tags and tldr, then body); shows backlinks. Each search word also counts
+// through other forms of it, a word with the same meaning in English or Spanish, a typo's fix, and words learned from
+// use (src/words.js); pages linked to or from the best match get a small boost.
 // Lessons that sessions keep confirming rank a little higher (config lessons.boost per confirmation, up to 5).
 // The golden-questions page (the answer key) is left out unless the query asks for it by name.
 // Usage: hippo find <terms...> [--max 8] [--archive] [--json]
@@ -13,6 +15,7 @@ const K1 = 1.2, B = 0.75;
 
 /** Builds a weighted bag of tokens per page. Repeating a field's tokens is the classic BM25F shortcut. */
 function docs(P, archive) {
+  const learned = require("./words").learned(P);
   return L.wikiPages(P, { archive }).map((f) => {
     const { fm, body } = L.fmOf(fs.readFileSync(f, "utf8"));
     const name = path.basename(f, ".md");
@@ -22,24 +25,35 @@ function docs(P, archive) {
     const add = (text, w) => { for (const t of L.tokenize(text)) { tf.set(t, (tf.get(t) || 0) + w); len += w; } };
     add(name.replace(/-/g, " "), WEIGHTS.name); add(fm.title, WEIGHTS.title); add(field(fm.aliases), WEIGHTS.aliases);
     add(field(fm.tags), WEIGHTS.tags); add(fm.tldr, WEIGHTS.tldr); add(body, WEIGHTS.body);
+    // Words learned from use (a message followed by opening this page) count like a tag once seen twice.
+    for (const [w, n] of Object.entries(learned[name] || {})) if (L.tokenize(w).length === 1) add(w, n >= 2 ? WEIGHTS.tags : 1);
     const links = [...body.matchAll(/\[\[([^\]|#]+)/g)].map((m) => m[1].trim());
     return { f, name, fm, tf, len, links };
   });
 }
 
-/** BM25 over prepared docs ({tf, len}); returns [{d, s, hits}] with a positive score. */
+/**
+ * BM25 over prepared docs ({tf, len}); returns [{d, s, hits}] with a positive score. q is a list of words, or of
+ * {word, alts: [{t, w}]} where each word also counts through other words (same meaning, a typo's fix) at weight w;
+ * a word scores once, through its best match on the page, so a page is not counted twice for one word.
+ */
 function rank(pages, q) {
+  const groups = q.map((x) => (typeof x === "string" ? { word: x, alts: [{ t: x, w: 1 }] } : x));
   const N = pages.length || 1;
   const avg = pages.reduce((a, p) => a + p.len, 0) / N || 1;
-  const df = new Map(q.map((t) => [t, pages.filter((p) => p.tf.has(t)).length]));
+  const terms = [...new Set(groups.flatMap((g) => g.alts.map((a) => a.t)))];
+  const df = new Map(terms.map((t) => [t, pages.filter((p) => p.tf.has(t)).length]));
   return pages.map((p) => {
     let s = 0, hits = 0;
-    for (const t of q) {
-      const f = p.tf.get(t);
-      if (!f) continue;
-      hits++;
-      const idf = Math.log(1 + (N - df.get(t) + 0.5) / (df.get(t) + 0.5));
-      s += idf * (f * (K1 + 1)) / (f + K1 * (1 - B + B * p.len / avg));
+    for (const g of groups) {
+      let best = 0;
+      for (const { t, w } of g.alts) {
+        const f = p.tf.get(t);
+        if (!f) continue;
+        const idf = Math.log(1 + (N - df.get(t) + 0.5) / (df.get(t) + 0.5));
+        best = Math.max(best, w * idf * (f * (K1 + 1)) / (f + K1 * (1 - B + B * p.len / avg)));
+      }
+      if (best > 0) { hits++; s += best; }
     }
     return { d: p, s, hits };
   }).filter((r) => r.s > 0);
@@ -58,7 +72,16 @@ function search(P, terms, { max = 8, archive = false } = {}) {
   const strength = L.readStrength(P).lessons, boost = L.config(P).lessons.boost;
   const backlinks = {};
   for (const p of pages) for (const l of new Set(p.links)) (backlinks[l] ||= []).push(p.name);
-  return rank(pages, q).map(({ d: p, s, hits }) => {
+  // Every word on any page, with how many pages have it, so a search word can count through a word with the same
+  // meaning ("desplegar" for "deploy") or, when it is on no page, through the closest word (a typo).
+  const vocab = new Map();
+  for (const p of pages) for (const t of p.tf.keys()) vocab.set(t, (vocab.get(t) || 0) + 1);
+  const ranked = rank(pages, require("./words").expand(q, vocab));
+  // Pages linked to or from the best match get a small boost: what the best page points at is often the answer.
+  const top = ranked.reduce((b, r) => (!b || r.s > b.s ? r : b), null);
+  const near = new Set(top ? [...top.d.links, ...(backlinks[top.d.name] || [])] : []);
+  return ranked.map(({ d: p, s, hits }) => {
+    if (near.has(p.name)) s *= 1.1;
     const hitsSeen = p.fm.type === "lesson" && strength[p.name] ? Math.max(0, (strength[p.name].hits || 0) - (strength[p.name].wrong || 0)) : 0;
     if (hitsSeen) s *= 1 + boost * Math.min(hitsSeen, 5);
     return { name: p.name, file: path.relative(P.vault, p.f).replace(/\\/g, "/"), type: p.fm.type, status: p.fm.status, tldr: L.stripInvisible(String(p.fm.tldr || "")),
@@ -79,7 +102,9 @@ function searchEpisodes(P, terms, { max = 3 } = {}) {
     add(body.split(/^## Open-loop candidates/m)[0], 1); // what happened + decisions; candidates are unreviewed
     return { f, fm, tf, len };
   });
-  return rank(eps, q).map(({ d, s, hits }) => ({
+  const vocab = new Map();
+  for (const e of eps) for (const t of e.tf.keys()) vocab.set(t, (vocab.get(t) || 0) + 1);
+  return rank(eps, require("./words").expand(q, vocab)).map(({ d, s, hits }) => ({
     file: path.relative(P.vault, d.f).replace(/\\/g, "/"), date: String(d.fm.date || ""), project: String(d.fm.project || ""),
     title: L.stripInvisible(String(d.fm.title || "")), summary: L.stripInvisible(String(d.fm.summary || "")), score: +s.toFixed(2), matched: `${hits}/${q.length}`,
   })).sort((a, b) => b.score - a.score || b.date.localeCompare(a.date)).slice(0, max);
@@ -136,6 +161,12 @@ function run(argv) {
   for (const l of more.loops) console.log(`- open loop (open-loops.md): ${L.redact(L.loopText(l.text)).slice(0, 160)}`);
   for (const e of more.errors) console.log(`- known error (known-errors.md line ${e.line}): ${L.redact(e.error).slice(0, 140)} | fix: ${L.redact(e.fix).slice(0, 140)}`);
   for (const n of more.notes) console.log(`- ${n.kept ? "note kept after a review" : "unreviewed note"} (inbox.md): ${L.redact(n.text).slice(0, 160)}`);
+  // Past sessions too, so one search covers both: the two closest, when they share at least half of the words.
+  const eps = searchEpisodes(P, terms, { max: 2 }).filter((e) => { const [h, of] = e.matched.split("/").map(Number); return h >= Math.min(2, of) && h / of >= 0.5; });
+  if (eps.length) {
+    console.log("=== PAST SESSIONS (episodes: what happened, unreviewed; hippo recall shows more) ===");
+    for (const e of eps) console.log(`- ${e.date} ${L.redact(e.title).slice(0, 90)}: ${L.redact(e.summary).slice(0, 180)}\n    ${e.file}`);
+  }
 }
 module.exports = { search, searchEpisodes, rank, lineHits, run, logSearch };
 if (require.main === module) run(process.argv.slice(2));

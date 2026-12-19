@@ -7,7 +7,7 @@ const COMMANDS = {
   uninstall: "remove the hooks (your vault is not touched)",
   doctor: "check the installation",
   cue: "print the session-start cue",
-  find: "search the wiki: hippo find <terms>",
+  find: "search the wiki and past sessions, in English or Spanish, typos too: hippo find <terms>",
   recall: "search past sessions: hippo recall <terms> [--project name] [--repo path]",
   lint: "structural + security lint of the vault",
   scan: "secret / hidden-text scan of any folder",

@@ -74,7 +74,8 @@ test("similar past session: an opted-in prompt hint names the episode with its d
   fs.mkdirSync(path.join(v, "episodes"), { recursive: true });
   fs.writeFileSync(path.join(v, "episodes", "2026-11-20-abcd1234-stripe.md"), "---\ndate: 2026-11-20\nsession: abcd1234\nproject: /w/shop\ntitle: Fixed Stripe webhook signature failures\nsummary: The body was parsed before verification; using the raw body fixed it.\ntopics: [stripe, webhooks]\nstatus: unreviewed\n---\n## What happened\n- switched the webhook route to the raw body\n");
   const input = { session_id: "s1", prompt: "the stripe webhook signature check is failing again" };
-  assert.strictEqual(hook("prompt-hint.js", v, input).stdout, "", "opt-in");
+  fs.writeFileSync(path.join(v, ".hippocampus.json"), JSON.stringify({ promptHint: { enabled: false } }));
+  assert.strictEqual(hook("prompt-hint.js", v, input).stdout, "", "turned off");
   fs.writeFileSync(path.join(v, ".hippocampus.json"), JSON.stringify({ promptHint: { enabled: true } }));
   const on = hook("prompt-hint.js", v, input).stdout;
   assert.match(on, /Something similar came up on 2026-11-20: Fixed Stripe webhook/);

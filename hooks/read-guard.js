@@ -27,6 +27,11 @@ try {
   const P = L.paths(L.vaultDir(process.argv.slice(2)));
   if (fs.existsSync(P.vault)) {
     const input = readStdin();
+    // A wiki page opened after a message learns the message's words as search words (src/words.js).
+    try {
+      const f = String((input.tool_input || {}).file_path || "");
+      if (f) require("../src/words").learnFromRead(P, input.session_id, require("path").resolve(input.cwd || process.cwd(), L.expandHome(f)));
+    } catch {}
     const r = require("../src/readguard").check(P, input);
     if (r && r.deny) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: r.deny } }));
     else {
