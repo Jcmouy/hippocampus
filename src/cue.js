@@ -228,7 +228,7 @@ function build(P, cwd, opts = {}) {
     const today = L.today(), offered = cfg.review.nudgeDays > 0 && L.readJsonl(P.access).some((a) => a.tool === "cue-quick" && L.dayOf(a.ts) === today);
     const q = cfg.review.nudgeDays > 0 && !offered ? C.quick(P, 3).picked.length : 0;
     if (q && opts.log) L.logAccess(P, "cue-quick", { n: q });
-    const quickNote = q ? ` Once this session, when a task is done, offer a quick review: hippo candidates quick lists the best ${q}; show them numbered and the user answers in one line ("keep 1 and 3")` : "";
+    const quickNote = q ? ` When a task is done, offer once a one-line review of the best ${q}: hippo candidates quick` : "";
     lines.push(nudge
       ? `Candidates awaiting the user's review: ${pend.length}, the oldest from ${age} days ago${warn}. Nothing becomes knowledge until it is reviewed.${quickNote || ' Once this session, at a natural pause, offer a review ("/brain inbox": you propose a verdict for each, the user answers once)'}`
       : `Candidates awaiting the user's review: ${pend.length}${warn} (the user can say "/brain inbox").${quickNote}`);
@@ -254,7 +254,8 @@ function build(P, cwd, opts = {}) {
     // A page that grew past size.maxPageTokens costs that much every time it is read: offer the split, once. The weekly
     // lint report names the pages; each is measured again here, so one already split is not offered.
     const named = [...rep.matchAll(/^WARN +(wiki\/[^:]+\.md): page is ~\d+ tokens/gm)].map((x) => path.join(P.vault, x[1]));
-    const long = named.length ? require("./split").longPages(P, named) : [];
+    // While the weekly list is waiting, it holds the long pages with their split plans, so they are not named twice.
+    const long = named.length && !(weekly && /^## Long pages/m.test(require("./weekly").read(P)?.text || "")) ? require("./split").longPages(P, named) : [];
     if (long.length) lines.push(`Long page${long.length > 1 ? "s" : ""}: ${long.slice(0, 2).map((x) => `[[${x.name}]] ~${x.tokens} tokens`).join(", ")}${long.length > 2 ? ` (+${long.length - 2})` : ""}, over the ${long[0].limit}-token limit. Once this session, at a natural pause, offer to split it: hippo split ${long[0].name} shows a plan, and nothing changes until the user agrees`);
   }
 

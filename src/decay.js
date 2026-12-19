@@ -17,12 +17,12 @@ const daysSince = (d) => (d ? Math.floor((Date.now() - L.dayTime(d)) / 864e5) : 
 function report(P) {
   const cfg = L.config(P).decay;
   const lastAccess = {};
-  // The days in the last 60 a page was found first, named in a hint or opened: a draft used that often has earned a look.
+  // The days in the last 60 a page was opened or found first by a search (a hint alone is not a use: nobody chose it).
   const usedOn = {};
   for (const a of L.readJsonl(P.access)) {
     if (!a.page) continue;
     lastAccess[a.page] = L.dayOf(a.ts);
-    if (["read", "hint"].includes(a.tool) || (a.tool === "find" && !(a.rank > 0))) if (daysSince(L.dayOf(a.ts)) <= 60) (usedOn[a.page] ||= new Set()).add(L.dayOf(a.ts));
+    if (a.tool === "read" || (a.tool === "find" && !(a.rank > 0))) if (daysSince(L.dayOf(a.ts)) <= 60) (usedOn[a.page] ||= new Set()).add(L.dayOf(a.ts));
   }
   const rows = [];
   for (const f of L.wikiPages(P)) {
@@ -34,7 +34,7 @@ function report(P) {
     const reasons = [];
     if (fm.valid_until && fm.valid_until < L.today()) reasons.push(`expired valid_until ${fm.valid_until}: re-verify or mark stale`);
     const used = usedOn[name] ? usedOn[name].size : 0;
-    if (fm.status === "draft" && used >= 3) reasons.push(`draft, but used on ${used} days this month and last (searches, hints, opens): check it against its sources and mark it verified, or fix it`);
+    if (fm.status === "draft" && used >= 3) reasons.push(`draft, but used on ${used} days this month and last (opened, or first in a search): check it against its sources and mark it verified, or fix it`);
     else if (fm.status === "draft" && upd > cfg.draftDays) reasons.push(`draft for ${upd} days: verify or discard`);
     if (fm.status === "verified" && upd > cfg.verifiedDays) reasons.push(`verified but ${upd} days old: lower confidence or re-verify`);
     if (idle !== null && idle > cfg.unusedDays && fm.type !== "decision") reasons.push(`unused for ${idle} days (no update, no retrieval): archive candidate`);

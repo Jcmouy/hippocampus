@@ -2,7 +2,8 @@
 // is worth keeping moves into the wiki through the same review as everything else. Model-free; runs after sleep.
 // Claude Code keeps auto memory in ~/.claude/projects/<project>/memory/*.md (or the folder autoMemoryDirectory names).
 // Each new list line there (one not seen before, not like a lesson or page already in the wiki, not pending) becomes
-// a [lesson/auto-memory] candidate, at most review.autoMemoryMax per run, newest files first. Lines are untrusted:
+// a [lesson/auto-memory] candidate, at most review.autoMemoryMax per run, newest files first. The first run only
+// remembers the notes already there, so only notes saved from then on are queued. Lines are untrusted:
 // redacted, cleaned of invisible text, flagged when they read like instructions, never loaded anywhere, and never
 // auto-accepted. Turn it off with "review": { "autoMemory": false }.
 "use strict";
@@ -13,6 +14,12 @@ const L = require("./lib");
 
 const seenFile = (P) => path.join(P.vault, ".automem-seen.json");
 const hash = (s) => crypto.createHash("sha256").update(s).digest("hex").slice(0, 12);
+
+/** A vault made before this file existed: keep it out of git. */
+function ignoreSeen(P) {
+  const gi = path.join(P.vault, ".gitignore");
+  try { if (fs.existsSync(gi) && !/^\.automem-seen\.json$/m.test(fs.readFileSync(gi, "utf8"))) { const g = fs.readFileSync(gi, "utf8"); fs.writeFileSync(gi, g + (g.endsWith("\n") || !g ? "" : "\n") + ".automem-seen.json\n"); } } catch {}
+}
 
 /** The auto memory folders: each project's memory/ under Claude Code's projects, and autoMemoryDirectory if set. */
 function folders(P) {
@@ -47,8 +54,8 @@ function newLines(P) {
       const m = raw.match(/^\s*[-*] +(.{12,400})$/);
       if (!m) continue;
       const line = L.stripInvisible(m[1]).replace(/\s+/g, " ").trim();
-      // An index line that only points at another memory file says nothing by itself.
-      if (/^\[[^\]]*\]\([^)]*\.md\)\s*[-:]?\s*\S{0,40}$/.test(line)) continue;
+      // An index line (MEMORY.md) points at another memory file, whose own lines are read: skip it.
+      if (/^\[[^\]]*\]\([^)]*\.md\)/.test(line)) continue;
       const key = hash(line.toLowerCase());
       if (seen[key]) continue;
       out.push({ text: line, project: f.project, file: path.basename(f.file), key });
@@ -60,7 +67,7 @@ function newLines(P) {
 /**
  * Turns new auto memory lines into review candidates (one file per run). Returns the number added.
  * @param {any} P
- * @param {{max?: number}} [o]
+ * @param {{max?: number, all?: boolean}} [o]
  */
 function collect(P, o = {}) {
   const cfg = L.config(P).review;
@@ -68,6 +75,13 @@ function collect(P, o = {}) {
   const n = cfg.autoMemoryMax, max = o.max ?? (Number.isInteger(n) && n >= 0 && n <= 20 ? n : 5);
   const lines = newLines(P);
   if (!lines.length) return 0;
+  // The first run only remembers what is already there: the notes saved before Hippocampus looked are not queued.
+  if (!fs.existsSync(seenFile(P)) && !o.all) {
+    const base = Object.fromEntries(lines.map((x) => [x.key, L.today()]));
+    try { L.writeAtomic(seenFile(P), JSON.stringify(base)); } catch {}
+    ignoreSeen(P);
+    return 0;
+  }
   const pages = L.wikiPages(P).map((f) => { const { fm } = L.fmOf(fs.readFileSync(f, "utf8")); return `${fm.title || ""} ${fm.tldr || ""}`; });
   const pending = require("./candidates").all(P).filter((x) => !x.decision).map((x) => `${x.title} ${x.body.split("\n")[0]}`);
   let seen = {};
@@ -87,11 +101,8 @@ function collect(P, o = {}) {
   }
   // Remembered as seen even when skipped as already known, so it is not weighed again at every run.
   try {
-    const first = !fs.existsSync(seenFile(P));
     const keep = Object.entries(seen).sort((a, b) => String(b[1]).localeCompare(String(a[1]))).slice(0, 5000);
     L.writeAtomic(seenFile(P), JSON.stringify(Object.fromEntries(keep)));
-    const gi = path.join(P.vault, ".gitignore");
-    if (first && fs.existsSync(gi) && !/^\.automem-seen\.json$/m.test(fs.readFileSync(gi, "utf8"))) { const g = fs.readFileSync(gi, "utf8"); fs.writeFileSync(gi, g + (g.endsWith("\n") || !g ? "" : "\n") + ".automem-seen.json\n"); }
   } catch {}
   if (!blocks.length) return 0;
   fs.mkdirSync(P.auto, { recursive: true });

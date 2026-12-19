@@ -8,6 +8,7 @@
 .lint-report.txt
 .weekly-report.md
 .weekly.lock
+.weekly-history.json
 .search-words.json
 .automem-seen.json
 .hook-seen.json

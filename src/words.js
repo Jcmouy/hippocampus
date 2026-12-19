@@ -71,14 +71,22 @@ const GROUPS = [
 // Each word also as its plural is stored, since tokenize() cuts plurals unevenly ("invoices" is "invoic").
 ].map((g) => [...new Set(g.split(" ").flatMap((w) => [w, `${w}s`, `${w}es`].map((x) => L.tokenize(x)[0] || x)))]);
 
-/** The stem a Spanish verb form keeps: "desplegamos" and "desplegar" share "despleg". */
+// What may follow a Spanish verb's stem ("despleg-ar", "despleg-amos", "despleg-ue"), so "desplegable" (a dropdown) or
+// "actual" (current) is not taken for a form of "desplegar" or "actualizar".
+const ENDINGS = new Set(("ar er ir o a as an amos emos imos ais ado ada ados adas ido ida idos idas ando iendo e es en emo "
+  + "aste iste aron ieron io ia ian aba aban abamos ara aran ue uen ues ia ias ian are aria arian ando "
+  // and the same with a final "s" already cut by tokenize() ("desplegamos" is stored as "desplegamo")
+  + "amo emo imo ai abamo").split(" ").concat([""]));
+// Words that look like a verb form but are mostly something else ("publico" is usually "public").
+const NOT_A_FORM = new Set(["publico", "publica", "actual", "actuale", "prueba"]);
+/** True when a and b are the same word, or forms of one Spanish verb: a shared stem and a verb ending after it. */
 const sameWord = (a, b) => {
   if (a === b) return true;
-  if (a.length < 6 || b.length < 6) return false;
-  const need = Math.max(6, Math.min(a.length, b.length) - 2);
+  if (a.length < 5 || b.length < 5 || NOT_A_FORM.has(a) || NOT_A_FORM.has(b)) return false;
   let n = 0;
   while (n < a.length && n < b.length && a[n] === b[n]) n++;
-  return n >= need;
+  for (let k = n; k >= 4; k--) if (ENDINGS.has(a.slice(k)) && ENDINGS.has(b.slice(k))) return true;
+  return false;
 };
 /** The other words with the same meaning as this one (not the word itself). */
 function sameMeaning(word) {
@@ -107,7 +115,7 @@ function distance(a, b, cap = 2) {
 }
 /** The closest known word for a word on no page: one letter off (two from 8 letters), the most common one on a tie. */
 function closest(word, vocab) {
-  if (word.length < 4 || /^\d+$/.test(word)) return "";
+  if (word.length < 5 || /^\d+$/.test(word)) return ""; // "cart" is too short to tell a typo from another word
   const cap = word.length >= 8 ? 2 : 1;
   let best = "", bd = cap + 1, bf = 0;
   for (const [w, df] of vocab) {
@@ -140,13 +148,13 @@ function stemIndex(vocab) {
  * page to its page count.
  * @returns {{word: string, alts: {t: string, w: number}[]}[]}
  */
-function expand(words, vocab) {
+function expand(words, vocab, { typos = true } = {}) {
   const idx = stemIndex(vocab);
   return words.map((word) => {
     const alts = vocab.has(word) ? [{ t: word, w: 1 }] : [];
     for (const f of idx.get(stem(word)) || []) if (f !== word) alts.push({ t: f, w: 0.9 });
     for (const m of sameMeaning(word)) if (vocab.has(m)) alts.push({ t: m, w: 0.8 });
-    if (!alts.length) { const c = closest(word, vocab); if (c) alts.push({ t: c, w: 0.7 }); }
+    if (!alts.length && typos) { const c = closest(word, vocab); if (c) alts.push({ t: c, w: 0.7 }); }
     if (alts.length > 6) alts.length = 6; // a common stem has many forms: the closest few are enough
     return { word, alts };
   });
@@ -199,8 +207,14 @@ function learnFromRead(P, session, file) {
   if (!words.length) return [];
   const all = learned(P);
   const page = (all[name] ||= {});
-  for (const w of words) page[w] = (page[w] || 0) + 1;
-  all[name] = Object.fromEntries(Object.entries(page).sort((a, b) => b[1] - a[1]).slice(0, MAX_PER_PAGE));
+  // The object keeps the order words were last seen in (a word seen again moves to the end), so when the page is full
+  // the words seen once and longest ago make room, and a new word is always kept.
+  for (const w of words) { const n = (page[w] || 0) + 1; delete page[w]; page[w] = n; }
+  const order = Object.entries(page).map(([w, n], i) => ({ w, n, i }));
+  const keep = order.slice().sort((a, b) => b.n - a.n || b.i - a.i).slice(0, MAX_PER_PAGE);
+  const fresh = new Set(words);
+  if (order.length > MAX_PER_PAGE) for (const w of fresh) if (!keep.some((k) => k.w === w)) { const out = keep.reverse().findIndex((k) => k.n === 1 && !fresh.has(k.w)); keep.reverse(); if (out > -1) keep.splice(keep.length - 1 - out, 1, order.find((o) => o.w === w)); }
+  all[name] = Object.fromEntries(keep.sort((a, b) => a.i - b.i).map((k) => [k.w, k.n]));
   try {
     const first = !fs.existsSync(learnedFile(P));
     L.writeAtomic(learnedFile(P), JSON.stringify(all));
@@ -215,4 +229,25 @@ function learnFromRead(P, session, file) {
   return words;
 }
 
-module.exports = { GROUPS, stem, sameMeaning, distance, closest, expand, learned, promptWords, notePrompt, learnFromRead };
+/**
+ * How each page's hints went in the last 60 days: { page: { hints, opens } }. A page hinted 4 or more times and never
+ * opened needs a much stronger match to be hinted again; one opened after hints needs a little less.
+ */
+function hintStats(P) {
+  const out = {}, since = Date.now() - 60 * 864e5;
+  for (const a of L.readJsonl(P.access)) {
+    if (!a.page || !(Date.parse(a.ts) >= since)) continue;
+    if (a.tool === "hint") (out[a.page] ||= { hints: 0, opens: 0 }).hints++;
+    else if (a.tool === "read" && out[a.page]) out[a.page].opens++; // an open after a hint (the log is in time order)
+  }
+  return out;
+}
+/** The score a page needs to be hinted, from how its hints went (see hintStats). */
+function hintBar(stat, minScore) {
+  if (!stat) return minScore;
+  if (stat.hints >= 4 && !stat.opens) return minScore * 2;
+  if (stat.opens >= 2) return Math.round(minScore * 8) / 10;
+  return minScore;
+}
+
+module.exports = { hintStats, hintBar, GROUPS, stem, sameMeaning, distance, closest, expand, learned, promptWords, notePrompt, learnFromRead };

@@ -64,7 +64,7 @@ function rank(pages, q) {
  * so it matches nearly any question better than the answer itself. Search leaves it out unless the query says "golden".
  */
 const ANSWER_KEY = "golden-questions";
-function search(P, terms, { max = 8, archive = false } = {}) {
+function search(P, terms, { max = 8, archive = false, typos = true } = {}) {
   const q = [...new Set(L.tokenize(terms.join(" ")))];
   if (!q.length) return [];
   const wantKey = q.some((t) => t.startsWith("golden"));
@@ -76,7 +76,7 @@ function search(P, terms, { max = 8, archive = false } = {}) {
   // meaning ("desplegar" for "deploy") or, when it is on no page, through the closest word (a typo).
   const vocab = new Map();
   for (const p of pages) for (const t of p.tf.keys()) vocab.set(t, (vocab.get(t) || 0) + 1);
-  const ranked = rank(pages, require("./words").expand(q, vocab));
+  const ranked = rank(pages, require("./words").expand(q, vocab, { typos }));
   // Pages linked to or from the best match get a small boost: what the best page points at is often the answer.
   const top = ranked.reduce((b, r) => (!b || r.s > b.s ? r : b), null);
   const near = new Set(top ? [...top.d.links, ...(backlinks[top.d.name] || [])] : []);

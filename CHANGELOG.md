@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.10.38
+Quieter session starts, search that guesses less, and more learned for free.
+- **Shorter session-start lines.** The weekly check and the quick review each take one short line, and a long page the weekly list already names is not named again, so the open to-dos are no longer cut on a busy day.
+- **Spanish verbs by their endings.** A Spanish word counts as another form of a word only when both end in a verb ending ("actualizamos" and "actualizar"), so "actual", "desplegable", "configurable" or "publico" no longer turn into "update", "deploy", "setting" or "publish".
+- **Typo fixes only from 5 letters, never in hints.** A short word ("cart") is no longer changed into another ("card"), and page hints, which show without being asked for, never use typo fixes.
+- **Auto memory without its index.** Lines that only point at a note file (`- [Name](file.md)`) are skipped, and the first run only remembers the lines already there, so old notes are not proposed all at once.
+- **Learned words keep learning.** When a page has its 30 learned words, a new word takes the place of the oldest seen only once.
+- **Drafts counted by real use.** A hint no longer counts as using a draft page; only opening it or a search that puts it first does.
+- **Known errors for free.** When a command fails and a similar command of the same program works within 15 minutes, the pair becomes a `[known-error]` candidate with no model call (two per session at most). `"knownErrors": { "fromCommands": false }` turns it off.
+- **Hints that learn.** A page hinted 4 or more times in 60 days and never opened needs twice the score to be hinted again; one opened twice after hints needs a little less.
+- **The weekly check shows the trend.** Each list ends with a short comparison with the last one: things for you, the search test, open to-dos, proposals waiting and what sleep spent. It is kept in `.weekly-history.json`, which git ignores.
+
 ## 0.10.37
 Review with less noise, still your call.
 - **A quick review in one line.** `hippo candidates quick` picks the best few pending candidates (3 by default), leaving out likely rejects and anything that needs a careful look, ranked by how often you keep that kind, then those about to expire. Once a day at most, the session start asks Claude to offer them when a task is done, numbered, so you answer in one line ("keep 1 and 3"). The rest wait for `/brain inbox`.

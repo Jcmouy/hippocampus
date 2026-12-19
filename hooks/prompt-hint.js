@@ -44,7 +44,10 @@ function hint(P, input) {
     const terms = [...new Set(prompt.toLowerCase().normalize("NFD").replace(/[\u0300-\u036F]/g, "").split(/[^a-z0-9-]+/).filter((w) => w.length > 3 && !STOP.has(w)))].slice(0, 12);
     const find = require("../src/find");
     if (terms.length && fs.existsSync(P.wiki)) {
-      const rows = find.search(P, terms, { max: cfg.maxPages }).filter((r) => r.score >= cfg.minScore && +r.matched.split("/")[0] >= cfg.minTerms);
+      // No typo guesses here: a hint nobody asked for should rest on the words as written.
+      // Hints learn from use: a page hinted again and again but never opened needs a stronger match (src/words.js).
+      const W = require("../src/words"), stats = W.hintStats(P);
+      const rows = find.search(P, terms, { max: cfg.maxPages + 2, typos: false }).filter((r) => r.score >= W.hintBar(stats[r.name], cfg.minScore) && +r.matched.split("/")[0] >= cfg.minTerms).slice(0, cfg.maxPages);
       for (const r of rows) h.add("", `- Possibly relevant page [[${r.name}]] ${r.file}: ${r.tldr.slice(0, 160)}`, () => L.logAccess(P, "hint", { page: r.name }));
     }
     if (terms.length && cfg.episodes) {

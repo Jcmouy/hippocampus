@@ -52,7 +52,7 @@ const DEFAULTS = {
   sleep: { enabled: true, model: "haiku", language: "auto", runBudgetUsd: 0.15, maxUsdPerDay: 0.5, maxRunsPerDay: 12, minUserTurns: 3, inputChars: 48000, turnChars: 1800, quietMinutes: 20, reviewPages: 3, reviewChars: 1200 },
   promptHint: { enabled: true, maxTokens: 120, minScore: 1.5, minTerms: 2, maxPages: 2, episodes: true, episodeMinScore: 2, maxEpisodes: 1 },
   guard: { enabled: true, minScore: 2.5, minTerms: 2, maxLessons: 1, maxTokens: 120, planCheck: true, planMaxTokens: 250 },
-  knownErrors: { enabled: true, minCoverage: 0.8, maxTokens: 150 },
+  knownErrors: { enabled: true, minCoverage: 0.8, maxTokens: 150, fromCommands: true },
   deadEnds: { enabled: true, cue: 2, minWords: 3, minCoverage: 0.6, maxHints: 1 },
   decay: { unusedDays: 90, draftDays: 30, verifiedDays: 180, deadEndDays: 180, knownErrorDays: 180, loopDays: 30, loopDupes: 0.4, ignoredShows: 10, ignoredDays: 5, watchFiles: true, accessKeepDays: 365, freedDays: 7, skippedDays: 3, stashDays: 14, unpushedDays: 3, branchDays: 30, fetchDays: 14 },
   index: { maxTokens: 8000 },

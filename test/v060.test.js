@@ -106,9 +106,9 @@ test("the cue asks for a review once candidates have waited a week, and says how
   const cue = (v) => require("../src/cue").build(L.paths(v), "/x");
   const fresh = queue(daysAgo(2)), old = queue(daysAgo(9));
   assert.match(cue(fresh.v), /review: 3 \(the user can say "\/brain inbox"\)/);
-  assert.match(cue(old.v), /3, the oldest from 9 days ago.*offer a quick review/);
+  assert.match(cue(old.v), /3, the oldest from 9 days ago.*(offer once a one-line review|offer a review)/);
   fs.writeFileSync(path.join(old.v, ".hippocampus.json"), '{"review":{"nudgeDays":0}}');
-  assert.doesNotMatch(cue(old.v), /offer a quick review/, "0 turns the nudge off");
+  assert.doesNotMatch(cue(old.v), /one-line review|offer a review/, "0 turns the nudge off");
   assert.match(hippo(["candidates", "list", "--vault", old.v]).stdout, /the oldest from 9 day/);
 });
 

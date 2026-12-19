@@ -75,7 +75,7 @@ test("the session start names the list in one line, without the lint line, until
   const home = tmp(), v = busyVault(), P = L.paths(v);
   W.build(P);
   const cue = require("../src/cue").build(P, v);
-  assert.match(cue, new RegExp(`Weekly check from ${L.today()}: \\d+ thing\\(s\\) for the user`));
+  assert.match(cue, new RegExp(`Weekly check \\(${L.today()}\\): \\d+ item\\(s\\) prepared for the user`));
   assert.doesNotMatch(cue, /Last wiki lint:/, "the list holds the lint findings");
   const shown = cli(home, "weekly", "--vault", v);
   assert.match(shown.stdout, /^# Weekly check, /);
@@ -83,7 +83,7 @@ test("the session start names the list in one line, without the lint line, until
   const d = cli(home, "weekly", "done", "--vault", v);
   assert.match(d.stdout, /marked reviewed/);
   const after = require("../src/cue").build(P, v);
-  assert.doesNotMatch(after, /Weekly check from/);
+  assert.doesNotMatch(after, /Weekly check \(/);
   assert.match(after, /Last wiki lint: 0 error\(s\), 1 warning\(s\)/, "once reviewed, the lint line is back");
   assert.match(cli(home, "weekly", "done", "--vault", v).stdout, /Already marked reviewed/);
   assert.strictEqual(cli(home, "weekly", "bogus", "--vault", v).status, 2);

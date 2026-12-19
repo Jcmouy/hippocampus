@@ -2,7 +2,8 @@
 // PostToolUse / PostToolUseFailure hook (Bash and PowerShell): when a command fails with an error listed in known-errors.md,
 // reminds Claude of the fix that worked before; when a git commit or merge succeeds and its message matches an open loop,
 // says the loop may be done so Claude can ask the user;
-// after a merge it also names the reminders that came up only on the merged branch (@when:branch:<name>). Never blocks; each note is shown at most once per session.
+// after a merge it also names the reminders that came up only on the merged branch (@when:branch:<name>); a failing
+// command followed by a similar one that works becomes a known-error candidate (src/freefix.js). Never blocks; each note is shown at most once per session.
 "use strict";
 const fs = require("fs");
 const L = require("../src/lib");
@@ -62,6 +63,12 @@ try {
         L.logAccess(P, "known-error", { line: m.line, key: require("../src/errors").key(m) });
       }
     }
+  }
+  // A failure is remembered for the session; a similar command that then works makes a known-error candidate (no model).
+  if (cfg.enabled && cfg.fromCommands !== false && fs.existsSync(P.vault)) {
+    const F = require("../src/freefix"), cmd = String((input.tool_input || {}).command || "");
+    if (input.hook_event_name === "PostToolUseFailure") F.failed(P, sid, cmd, textOf([input.error, input.tool_response, input.tool_output]).join("\n").slice(-20000));
+    else F.worked(P, sid, cmd);
   }
 } catch {}
 process.exit(0);
