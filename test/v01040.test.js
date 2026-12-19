@@ -81,7 +81,7 @@ test("the search test suggests one question from real use for a page no golden q
   page(v, "billing-runbook", "Monthly invoices for clients and the refund steps", "Invoices go out on the 1st. Refunds take five days.");
   fs.writeFileSync(path.join(v, ".search-words.json"), JSON.stringify({ "billing-runbook": { factura: 4, cliente: 3, mensual: 2, once: 1 } }));
   const out = run([path.join(ROOT, "bin", "hippo.js"), "bench", "--vault", v]).stdout;
-  assert.match(out, /^Suggested: your own words led to \[\[billing-runbook\]\] 9 times and no golden question covers it\. To keep search finding it, add to wiki\/syntheses\/golden-questions\.md: - Q: factura cliente mensual \| page: billing-runbook \| expect: \S+; \S+$/m);
+  assert.match(out, /^Suggested: your own words led to \[\[billing-runbook\]\] 9 times and no golden question covers it\. To keep search finding it on any computer, add "factura", "cliente", "mensual" to the aliases of \[\[billing-runbook\]\], then add to wiki\/syntheses\/golden-questions\.md: - Q: factura cliente mensual \| page: billing-runbook \| expect: \S+; \S+$/m);
   require("../src/weekly").build(P);
   assert.match(fs.readFileSync(path.join(v, ".weekly-report.md"), "utf8"), /^Suggested: /m);
   const g = path.join(P.wiki, "syntheses", "golden-questions.md");

@@ -40,7 +40,7 @@ test("the weekly check writes one list with the sections that hold something, an
   assert.match(text, /^## Pages, to-dos, stashes and branches \(hippo decay\): \d+\n[\s\S]*same to-do written twice/m);
   assert.match(text, /^## Lint \(hippo lint\): 1\nWARN +wiki\/entities\/shop\.md: page is ~\d+ tokens/m);
   assert.match(text, /^## Search test \(hippo bench\)(: \d+)?\nSearch: right page first/m);
-  assert.match(text, /^Nothing to do: learning queue, contradictions, closed to-dos to archive\.$/m);
+  assert.match(text, /^Nothing to do: learning queue, contradictions, closed to-dos to archive, learned words to keep\.$/m);
   assert.strictEqual(snapshot(v), before, "the wiki, the loops and the rest of the vault are untouched");
   assert.match(fs.readFileSync(P.lintReport, "utf8"), /page is ~\d+ tokens/, "the lint report the cue reads is refreshed too");
   assert.match(fs.readFileSync(path.join(v, ".gitignore"), "utf8"), /^\.weekly-report\.md$/m);

@@ -268,4 +268,35 @@ function hintBar(stat, minScore) {
   return minScore;
 }
 
-module.exports = { hintStats, hintBar, GROUPS, stem, sameMeaning, distance, closest, expand, learned, promptWords, notePrompt, learnFromRead };
+/**
+ * Search words learned from use that proved themselves (seen 3 or more times for a page) and that the page does not
+ * hold yet: in its aliases they travel with the vault in git, so search finds the page the same way on another computer
+ * and from other assistants. [{ page, words: [[word, n]] }]
+ */
+function proven(P, min = 3) {
+  const out = [];
+  for (const [page, ws] of Object.entries(learned(P))) {
+    const f = L.wikiPages(P).find((x) => path.basename(x, ".md") === page);
+    if (!f) continue;
+    const have = new Set(L.tokenize(fs.readFileSync(f, "utf8")));
+    const keep = Object.entries(ws).filter(([w, n]) => n >= min && !have.has(L.tokenize(w)[0] || w)).sort((a, b) => b[1] - a[1]).slice(0, 5);
+    if (keep.length) out.push({ page, words: keep });
+  }
+  return out.sort((a, b) => b.words[0][1] - a.words[0][1]);
+}
+
+function run(argv) {
+  const P = L.paths(L.vaultDir(argv));
+  if (L.flag(argv, "--proven")) {
+    const rows = proven(P);
+    if (!rows.length) return console.log("No learned search word has proved itself yet (3 or more times for a page it is not on).");
+    console.log("Search words learned from your messages, seen 3 or more times for a page that does not hold them. Adding them to the page's aliases keeps them in git, so search finds the page the same way on another computer and from other assistants:");
+    for (const r of rows) console.log(`- [[${r.page}]]: add ${r.words.map(([w]) => `"${w}"`).join(", ")} to its aliases (seen ${r.words.map(([, n]) => n).join(", ")} times)`);
+    return;
+  }
+  const all = learned(P), pages = Object.keys(all);
+  if (!pages.length) return console.log("No search words learned yet. They are learned when Claude opens a page soon after your message.");
+  for (const p of pages.sort()) console.log(`- [[${p}]]: ${Object.entries(all[p]).sort((a, b) => b[1] - a[1]).map(([w, n]) => `${w} (${n})`).join(", ")}`);
+}
+
+module.exports = { proven, run, hintStats, hintBar, GROUPS, stem, sameMeaning, distance, closest, expand, learned, promptWords, notePrompt, learnFromRead };

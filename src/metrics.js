@@ -106,9 +106,43 @@ function collect(P) {
   return m;
 }
 
+// Each feature that works in the background, and how to tell from the access log that it did something.
+/** @type {Array<[string, (a: any) => boolean]>} */
+const FEATURES = [
+  ["page hints", (a) => a.tool === "hint"], ["past-session hints", (a) => a.tool === "hint-episode"],
+  ["lesson before a command", (a) => a.tool === "guard" && a.at !== "plan"], ["plan check", (a) => a.tool === "guard" && a.at === "plan"],
+  ["known error fixes", (a) => a.tool === "known-error"], ["dead-end warnings", (a) => a.tool === "dead-end"],
+  ["triggered reminders (@when)", (a) => a.tool === "reminder"], ["done by a commit", (a) => a.tool === "commit-loop" || a.tool === "merge-loop"],
+  ["done in your own words", (a) => a.tool === "done-words"], ["notes on code a page names", (a) => a.tool === "stale-page"],
+  ["re-read stop", (a) => a.tool === "read-guard"], ["search (find)", (a) => a.tool === "find"], ["past sessions (recall)", (a) => a.tool === "recall"],
+  ["what to do next", (a) => a.tool === "loop-next"], ["git notes at session start", (a) => /^cue-(commits|commit-notes|stash)$/.test(a.tool)],
+  ["quick review offer", (a) => a.tool === "cue-quick"], ["follow-up on waiting to-dos", (a) => a.tool === "cue-follow-up"],
+];
+/**
+ * What each background feature did in the last `days` days: [{ name, n }], plus the days the access log covers and the
+ * proposals from failing commands and Claude Code's auto memory, so the user can see what never fires and could go.
+ */
+function usage(P, days = 30) {
+  const since = Date.now() - days * 864e5, acc = L.readAccessAll(P).filter((a) => Date.parse(a.ts) >= since);
+  const first = acc.length ? Math.min(...acc.map((a) => Date.parse(a.ts))) : Date.now();
+  const rows = FEATURES.map(([name, f]) => ({ name, n: acc.filter(f).length }));
+  const files = (re) => { try { return fs.readdirSync(P.auto).filter((f) => re.test(f) && Date.parse(f.slice(0, 10)) >= since - 864e5).length; } catch { return 0; } };
+  rows.push({ name: "known errors from commands (proposals)", n: files(/^\d{4}-\d{2}-\d{2}-freefix-/) });
+  rows.push({ name: "notes from Claude Code's auto memory (proposals)", n: files(/^\d{4}-\d{2}-\d{2}-automem-/) });
+  return { days, covered: Math.max(0, Math.round((Date.now() - first) / 864e5)), rows };
+}
+
 function run(argv) {
   const P = L.paths(L.vaultDir(argv));
   const m = collect(P);
+  if (L.flag(argv, "--unused")) {
+    const u = usage(P);
+    const unused = u.rows.filter((r) => !r.n).map((r) => r.name), used = u.rows.filter((r) => r.n).sort((a, b) => b.n - a.n);
+    console.log(`What each background feature did in the last ${u.days} days (the access log covers ${u.covered} of them${u.covered < 14 ? "; too early to judge, look again after two weeks of use" : ""}):`);
+    for (const r of used) console.log(`- ${r.name}: ${r.n}`);
+    console.log(unused.length ? `Not used once: ${unused.join(", ")}. Each can be turned off in .hippocampus.json (docs/reference.md lists the setting), or kept if it should fire rarely.` : "Every feature did something.");
+    return;
+  }
   if (L.flag(argv, "--json")) return console.log(JSON.stringify(m, null, 1));
   console.log(`Pages: ${m.pages.total} (${Object.entries(m.pages.byStatus).map(([k, v]) => `${v} ${k}`).join(", ") || "none"}) | archived: ${m.archived}`);
   const ol = m.openLoops;
@@ -132,7 +166,9 @@ function run(argv) {
   const ls = m.longSessions;
   console.log(`Long sessions: ${ls.measured ? `${ls.cut} of the last ${ls.measured} sessions are longer than the sleep input (${ls.inputChars} chars)${ls.cut ? `; on average ${ls.avgOmittedPct}% of each is left out, holding ${ls.userTurnsOmitted} of your messages and ${ls.errorLinesOmitted} error-like lines` : ""}` : "no sessions to measure yet"}`);
   console.log(`Size: wiki ~${m.size.wikiTokensApprox} tokens, raw sources ~${m.size.rawTokensApprox} tokens${m.size.wikiToRaw !== null ? ` (wiki is ${m.size.wikiToRaw}x its sources)` : ""}`);
+  const u = usage(P), unused = u.rows.filter((r) => !r.n).map((r) => r.name);
+  if (u.covered >= 14 && unused.length) console.log(`Not used in the last ${u.days} days: ${unused.join(", ")} (hippo metrics --unused shows each count)`);
   console.log(`Always-loaded cost: cue ~${m.cueTokensApprox} tokens | index (read on demand) ~${m.indexTokensApprox} tokens | transcripts kept: ${m.transcripts.count} ${m.transcripts.oldest ? ` (oldest ${m.transcripts.oldest})` : ""}`);
 }
-module.exports = { collect, procedureUse, longSessions, run };
+module.exports = { collect, procedureUse, longSessions, usage, run };
 if (require.main === module) run(process.argv.slice(2));

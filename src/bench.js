@@ -132,7 +132,8 @@ function suggest(P) {
     const expect = [...new Set(tldr.toLowerCase().split(/[^\p{L}\p{N}_-]+/u).filter((w) => w.length > 4 && !L.tokenize(q).includes(L.tokenize(w)[0])))].slice(0, 2);
     if (!expect.length) continue;
     const seen = o.ws.reduce((s, w) => s + w[1], 0);
-    return `Suggested: your own words led to [[${o.page}]] ${seen} times and no golden question covers it. To keep search finding it, add to wiki/syntheses/golden-questions.md: - Q: ${q} | page: ${o.page} | expect: ${expect.join("; ")}`;
+    // The words live only in .search-words.json on this computer: in the page's aliases they travel with the vault.
+    return `Suggested: your own words led to [[${o.page}]] ${seen} times and no golden question covers it. To keep search finding it on any computer, add ${o.ws.map((w) => `"${w[0]}"`).join(", ")} to the aliases of [[${o.page}]], then add to wiki/syntheses/golden-questions.md: - Q: ${q} | page: ${o.page} | expect: ${expect.join("; ")}`;
   }
   return "";
 }

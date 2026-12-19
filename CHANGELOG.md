@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.41
+Ready for two weeks of real use: Spanish closing offers, nothing nagging twice, and a list of what never fires.
+- **Spanish "done" messages.** "Listo, mandé la factura a Ana", "Terminé el backup", "Pagué la factura" and "Ya está el backup" now offer once to close the matching to-do, as "ya mandé" did. A lone "listo", "hecho" or "done" says it of the part right after it, unless that part moves on ("Listo, ahora mando la factura").
+- **Suggested test questions that work on any computer.** The suggestion also says to add its words to the page's aliases, since learned words live only on this computer and the aliases travel in git.
+- **Reviewed misses are not counted again.** A missed or suggested search-test question that was in a weekly list you marked reviewed shows again as "seen before" and is not counted, until it changes.
+- **What never fires.** `hippo metrics --unused` lists what each background feature did in the last 30 days and names the ones that did nothing, so after two weeks of use you know what to turn off. `hippo metrics` names them in one line once the log covers two weeks.
+- **Learned words kept in the page.** `hippo words` lists the search words learned from your messages; `--proven` lists those seen 3 or more times for a page that does not hold them, and the weekly check offers them as that page's aliases.
+
 ## 0.10.40
 Fewer wrong guesses, and known errors that report whether they still work.
 - **No fix learned from a code change.** When Claude edits a file between a failed command and the same command working, the edit was the fix, so no command is proposed as one (a failing test fixed in the code no longer becomes "run the linter, then npm test").

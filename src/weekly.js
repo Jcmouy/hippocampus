@@ -14,7 +14,16 @@ const L = require("./lib");
 
 const BIN = path.join(__dirname, "..", "bin", "hippo.js");
 const MAX_LINES = 60;
-const IGNORE = [".weekly-report.md", ".weekly.lock", ".weekly-history.json"];
+const IGNORE = [".weekly-report.md", ".weekly.lock", ".weekly-history.json", ".weekly-seen.json"];
+// Search-test lines the user already went through in a reviewed check: shown again, but not counted, until they change.
+const seenFile = (P) => path.join(P.vault, ".weekly-seen.json");
+const seenKey = (line) => line.replace(/^(Missed|Suggested)(?: \(seen before\))?: /, "$1: ").replace(/\. (?:Add|Make|To keep) .*$/, "");
+function markSeen(P, text) {
+  let seen = [];
+  try { seen = JSON.parse(fs.readFileSync(seenFile(P), "utf8")) || []; } catch {}
+  const set = new Set(seen);
+  return text.split(/\r?\n/).map((l) => (/^(Missed|Suggested): /.test(l) && set.has(seenKey(l)) ? l.replace(/^(Missed|Suggested): /, "$1 (seen before): ") : l)).join("\n");
+}
 const historyFile = (P) => path.join(P.vault, ".weekly-history.json");
 
 /** The numbers each check keeps, to compare with the last one: search score, open to-dos, waiting proposals, spend. */
@@ -43,7 +52,8 @@ const SECTIONS = [
   { title: "Lint", cmd: ["lint", "--report"], count: (t) => (t.match(/^(ERROR|WARN) /gm) || []).length },
   { title: "Contradictions", cmd: ["conflicts"], count: (t) => +((t.match(/^(\d+) possible contradiction/m) || [])[1] || 0) },
   { title: "Closed to-dos to archive", cmd: ["loop", "archive"], count: (t) => (/would move to open-loops-archive\.md/.test(t) ? (t.match(/^- /gm) || []).length : 0) },
-  { title: "Search test", cmd: ["bench"], count: (t) => (t.match(/^(Missed|Suggested): /gm) || []).length, keep: (t) => t.split(/\r?\n/).filter((l) => /^(Search|Missed|Suggested): /.test(l)) },
+  { title: "Learned words to keep", cmd: ["words", "--proven"], count: (t) => (t.match(/^- /gm) || []).length },
+  { title: "Search test", cmd: ["bench"], count: (t) => (t.match(/^(Missed|Suggested): /gm) || []).length, keep: (t) => t.split(/\r?\n/).filter((l) => /^(Search|Missed|Suggested)(?: \(seen before\))?: /.test(l)) },
 ];
 
 /** Runs one hippo command on this vault and returns what it printed (stdout, or the first line of the error). */
@@ -79,8 +89,8 @@ function build(P) {
     const out = [], quiet = [];
     let items = 0, bench = "";
     for (const s of SECTIONS) {
-      const text = capture(P, s.cmd);
-      if (s.cmd[0] === "bench") bench = text;
+      let text = capture(P, s.cmd);
+      if (s.cmd[0] === "bench") { bench = text; text = markSeen(P, text); }
       const n = s.count(text);
       if (!n && !s.keep) { quiet.push(s.title.toLowerCase()); continue; }
       let lines = s.keep ? s.keep(text) : text.split(/\r?\n/);
@@ -158,6 +168,9 @@ function run(argv) {
     if (!r) return console.log("No weekly check yet: hippo weekly --run builds one.");
     if (r.reviewed) return console.log(`Already marked reviewed on ${r.reviewed}.`);
     fs.appendFileSync(r.file, `\nReviewed: ${L.today()}\n`);
+    // The search-test lines just reviewed are not counted again until they change.
+    const keys = r.text.split(/\r?\n/).filter((l) => /^(Missed|Suggested)(?: \(seen before\))?: /.test(l)).map(seenKey);
+    try { if (keys.length) L.writeAtomic(seenFile(P), JSON.stringify(keys.slice(0, 50))); } catch {}
     return console.log(`Weekly check from ${r.day} marked reviewed; the session start stops naming it.`);
   }
   if (cmd) { console.error("usage: hippo weekly [--run] | weekly done"); process.exit(2); }
