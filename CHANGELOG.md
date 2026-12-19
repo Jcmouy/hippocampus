@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.10.39
+Free known errors that are real fixes, and two more ways things close themselves.
+- **Known errors from commands, only when it really was a fix.** A suggestion is made only when a failed command later works, and the fix is what ran in between ("run `npm install`, then `npm run dev` again"). A plain retry, a different command that works, or only read-only commands in between (`ls`, `git status`...) make none, and a leading `cd <folder> &&` no longer counts as the command. On made-up cases, none of 7 unrelated pairs became a suggestion, where 6 did before.
+- **Their own kind.** They come as `[known-error/command]`, with their own review record: rejecting them never holds back the known errors sleep proposes, they do not count toward the trust auto-accept needs, and auto-accept never takes them. Accepting one still adds its line to `known-errors.md`.
+- **Hint opens counted right.** A hint counts as opened only when the same session reads the page within 30 minutes of it, so a page read often for other reasons no longer looks like a hint that helped.
+- **Missed questions named.** `hippo bench`, and so the weekly check, names each golden question whose page did not come first, the page that came first instead and the question's words that page lacks, so one alias or tag settles it. Each counts as a thing for you in the weekly list.
+- **Done in your own words.** When your message says something is finished ("ya mandé la factura", "I renewed the token") and matches an open loop by the same test as a commit, English and Spanish words counted alike, one line names the loop with its close command, so Claude asks you once. Questions and "not yet" never count. `"loops": { "doneWords": false }` turns it off.
+- More English and Spanish words of the same meaning: send, renew, cancel, book, report, contract, call, month and the months.
+
 ## 0.10.38
 Quieter session starts, search that guesses less, and more learned for free.
 - **Shorter session-start lines.** The weekly check and the quick review each take one short line, and a long page the weekly list already names is not named again, so the open to-dos are no longer cut on a busy day.

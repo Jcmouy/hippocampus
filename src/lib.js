@@ -61,7 +61,7 @@ const DEFAULTS = {
   sleepContext: { loops: 20, rejected: 10, deadEnds: 10 },
   procedures: { skillAfter: 5, windowDays: 30 },
   size: { maxWikiToRaw: 1.0, minWikiTokens: 20000, maxPageTokens: 3000 },
-  loops: { commitCheck: true, minCoverage: 0.6, minTerms: 2, maxHints: 2, archiveDays: 60 },
+  loops: { commitCheck: true, doneWords: true, minCoverage: 0.6, minTerms: 2, maxHints: 2, archiveDays: 60 },
   mcp: { editLoops: false },
   weekly: { auto: true, days: 7 },
   review: { nudgeDays: 7, autoAccept: false, autoMinReviews: 20, autoMinRate: 0.8, autoMaxPerRun: 3, learnFromReviews: true, minKindDecisions: 20, minKindRate: 0.3, expireDays: 30, autoMemory: true, autoMemoryMax: 5 },

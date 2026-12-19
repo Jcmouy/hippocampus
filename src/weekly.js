@@ -43,7 +43,7 @@ const SECTIONS = [
   { title: "Lint", cmd: ["lint", "--report"], count: (t) => (t.match(/^(ERROR|WARN) /gm) || []).length },
   { title: "Contradictions", cmd: ["conflicts"], count: (t) => +((t.match(/^(\d+) possible contradiction/m) || [])[1] || 0) },
   { title: "Closed to-dos to archive", cmd: ["loop", "archive"], count: (t) => (/would move to open-loops-archive\.md/.test(t) ? (t.match(/^- /gm) || []).length : 0) },
-  { title: "Search test", cmd: ["bench"], count: () => 0, keep: (t) => t.split(/\r?\n/).filter((l) => /^Search: /.test(l)) },
+  { title: "Search test", cmd: ["bench"], count: (t) => (t.match(/^Missed: /gm) || []).length, keep: (t) => t.split(/\r?\n/).filter((l) => /^(Search|Missed): /.test(l)) },
 ];
 
 /** Runs one hippo command on this vault and returns what it printed (stdout, or the first line of the error). */

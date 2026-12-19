@@ -39,7 +39,7 @@ function measure(P) {
     const body = f ? fs.readFileSync(f, "utf8") : "";
     const findOut = L.tokensEst(res.map((r) => `- [[${r.name}]] (${r.type}, ${r.status}, score ${r.score}) - ${r.tldr}\n    ${r.file}`).join("\n"));
     const pageTok = L.tokensEst(body);
-    return { q: g.q, page: g.page, rank, opened, found: has(body, g.expect), expect: g.expect.length, keywords: g.expect,
+    return { q: g.q, page: g.page, rank, opened, first: res[0] ? res[0].name : "", found: has(body, g.expect), expect: g.expect.length, keywords: g.expect,
       memory: cue + findOut + pageTok, index: index + pageTok, all: everything };
   });
   const sum = (k) => rows.reduce((a, r) => a + r[k], 0);
@@ -88,6 +88,22 @@ function live(P, m, max) {
   } finally { L.unlockSleep(P); }
 }
 
+/**
+ * One line per golden question whose page did not come first: what came first instead, and the question's words the
+ * page lacks, so one alias or tag (or a fix to the answer key, if the other page is the better answer) settles it.
+ * @returns {string[]}
+ */
+function missed(P, m) {
+  return m.rows.filter((r) => r.rank !== 1).map((r) => {
+    const f = pageFile(P, r.page);
+    if (!f) return `Missed: "${r.q.slice(0, 80)}" expects [[${r.page}]], which is not in the wiki: fix the answer key.`;
+    const have = new Set(L.tokenize(fs.readFileSync(f, "utf8")));
+    const lack = [...new Set(String(r.q).toLowerCase().split(/[^\p{L}\p{N}_-]+/u).filter((w) => { const t = L.tokenize(w)[0]; return t && t.length > 3 && !have.has(t); }))].slice(0, 3);
+    const first = r.first ? `[[${r.first}]] came first` : "no page matched";
+    return `Missed: "${r.q.slice(0, 80)}" expects [[${r.page}]], ${first}. ${lack.length ? `Add ${lack.map((w) => `"${w}"`).join(", ")} to the aliases or tags of [[${r.page}]]` : `Make [[${r.page}]]'s title or tldr use the question's words`}, or fix the answer key if the other page answers it better.`;
+  });
+}
+
 function run(argv) {
   const P = L.paths(L.vaultDir(argv));
   const m = measure(P);
@@ -99,6 +115,7 @@ function run(argv) {
   console.log(`hippo bench: ${m.questions} golden question(s), no model call${lv ? " (plus --live below)" : ""}`);
   for (const r of m.rows) console.log(`- ${r.q.slice(0, 70)}\n    expected [[${r.page}]]: ${r.rank ? `rank ${r.rank}` : "not in top 3"} | keywords in opened page ${r.found}/${r.expect} | tokens: memory ~${r.memory}, index ~${r.index}, no memory ~${r.all}`);
   console.log(`\nSearch: right page first ${m.hit1}/${m.questions}, in top 3 ${m.hit3}/${m.questions}; answer present in the opened page ${m.answered}/${m.questions}`);
+  for (const line of missed(P, m)) console.log(line);
   console.log(`Average tokens per question: memory ~${m.avg.memory} | index route ~${m.avg.index} (${pct(m.avg.memory, m.avg.index)}) | no memory ~${m.avg.all} (${pct(m.avg.memory, m.avg.all)})`);
   console.log("Estimates use ~4 characters per token. 'No memory' assumes Claude would read the whole wiki and raw/ to find the answer.");
   if (lv) {
@@ -113,5 +130,5 @@ function run(argv) {
     console.log(`Live cost: $${usd.toFixed(4)}`);
   }
 }
-module.exports = { golden, measure, run };
+module.exports = { golden, measure, missed, run };
 if (require.main === module) run(process.argv.slice(2));

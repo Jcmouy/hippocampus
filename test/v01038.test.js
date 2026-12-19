@@ -61,7 +61,7 @@ test("auto memory: index lines that point at a note are skipped, however long", 
   finally { if (old === undefined) delete process.env.CLAUDE_CONFIG_DIR; else process.env.CLAUDE_CONFIG_DIR = old; }
 });
 
-test("a failing command, then a similar one that works, becomes a known-error candidate (no model)", () => {
+test("a failing command that works after other commands becomes a known-error candidate (no model)", () => {
   const v = freshVault(), P = L.paths(v);
   const fail = (cmd, err, sid = "f1") => hook("post-tool.js", v, { session_id: sid, hook_event_name: "PostToolUseFailure", tool_name: "Bash", tool_input: { command: cmd }, error: err });
   const ok = (cmd, sid = "f1") => hook("post-tool.js", v, { session_id: sid, hook_event_name: "PostToolUse", tool_name: "Bash", tool_input: { command: cmd }, tool_response: { stdout: "done" } });
@@ -73,15 +73,15 @@ test("a failing command, then a similar one that works, becomes a known-error ca
   ok("npm install && npm run build");
   const file = fs.readdirSync(P.auto).find((f) => /freefix/.test(f));
   assert.ok(file, "candidate written");
-  const c = require("../src/candidates").all(P).find((x) => x.kind === "known-error");
-  assert.match(c.body, /^error: Error: Cannot find module 'vite' imported from .*$/m);
-  assert.match(c.body, /^fix: ran `npm install && npm run build` instead of `npm run build`$/m);
+  const c = require("../src/candidates").all(P).find((x) => x.kind === "known-error/command");
+  assert.match(c.body, /^error: Cannot find module 'vite' imported from .*$/m);
+  assert.match(c.body, /^fix: run `npm install`, then `npm run build` again$/m);
   // Accepting it files the line like any known error.
   require("../src/candidates").run(["--vault", v, "accept", c.id]);
   assert.match(fs.readFileSync(P.knownErrors, "utf8"), /Cannot find module 'vite'/);
   fail("npm run build", "Error: Cannot find module 'vite' imported from /w/app/build.js", "f2");
   ok("npm install && npm run build", "f2");
-  assert.strictEqual(require("../src/candidates").all(P).filter((x) => x.kind === "known-error").length, 1, "an error already known is not proposed again");
+  assert.strictEqual(require("../src/candidates").all(P).filter((x) => /^known-error/.test(x.kind)).length, 1, "an error already known is not proposed again");
 });
 
 test("hints learn: a page hinted again and again but never opened needs a much stronger match", () => {

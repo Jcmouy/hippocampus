@@ -69,6 +69,16 @@ const GROUPS = [
   "hook gancho",
   "repository repo repositorio",
 // Each word also as its plural is stored, since tokenize() cuts plurals unevenly ("invoices" is "invoic").
+  "send enviar envio mandar",
+  "renew renewal renovar renovacion",
+  "cancel cancelar cancelacion",
+  "book booking reservar reserva",
+  "report informe reporte",
+  "contract contrato",
+  "call llamar llamada",
+  "month mes monthly mensual",
+  "january enero", "february febrero", "march marzo", "april abril", "june junio",
+  "july julio", "august agosto", "september septiembre setiembre", "october octubre", "november noviembre", "december diciembre",
 ].map((g) => [...new Set(g.split(" ").flatMap((w) => [w, `${w}s`, `${w}es`].map((x) => L.tokenize(x)[0] || x)))]);
 
 // What may follow a Spanish verb's stem ("despleg-ar", "despleg-amos", "despleg-ue"), so "desplegable" (a dropdown) or
@@ -230,15 +240,23 @@ function learnFromRead(P, session, file) {
 }
 
 /**
- * How each page's hints went in the last 60 days: { page: { hints, opens } }. A page hinted 4 or more times and never
- * opened needs a much stronger match to be hinted again; one opened after hints needs a little less.
+ * How each page's hints went in the last 60 days: { page: { hints, opens } }. An open counts only when the page was
+ * read in the same session within 30 minutes of a hint naming it (each hint answered once), so a page read often for
+ * other reasons does not look like a hint that helped. A page hinted 4 or more times and never opened needs a much
+ * stronger match to be hinted again; one opened after hints needs a little less.
  */
 function hintStats(P) {
-  const out = {}, since = Date.now() - 60 * 864e5;
+  const out = {}, since = Date.now() - 60 * 864e5, open = {};
   for (const a of L.readJsonl(P.access)) {
-    if (!a.page || !(Date.parse(a.ts) >= since)) continue;
-    if (a.tool === "hint") (out[a.page] ||= { hints: 0, opens: 0 }).hints++;
-    else if (a.tool === "read" && out[a.page]) out[a.page].opens++; // an open after a hint (the log is in time order)
+    const t = Date.parse(a.ts);
+    if (!a.page || !(t >= since)) continue;
+    if (a.tool === "hint") {
+      (out[a.page] ||= { hints: 0, opens: 0 }).hints++;
+      (open[a.page] ||= []).push({ t, s: a.session || "" });
+    } else if (a.tool === "read" && open[a.page]) {
+      const i = open[a.page].findIndex((h) => t - h.t >= 0 && t - h.t <= WINDOW_MS && (!h.s || !a.session || h.s === a.session));
+      if (i > -1) { out[a.page].opens++; open[a.page].splice(i, 1); }
+    }
   }
   return out;
 }

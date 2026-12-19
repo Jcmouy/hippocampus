@@ -40,6 +40,16 @@ function hint(P, input) {
       h.add("dead:" + d.line + ":" + d.tried, `- Dead end from an earlier session: ${D.hint(d, input.cwd)}`, () => L.logAccess(P, "dead-end", { line: d.line, key: D.key(d) }));
     }
   }
+  // A message that says something is done and names an open loop's action: offer once to close it, as after a commit.
+  const lcfg = L.config(P).loops;
+  if (lcfg.doneWords !== false && fs.existsSync(P.loops)) {
+    const Lp = require("../src/loop");
+    for (const r of require("../src/donewords").match(P, prompt, lcfg, String(input.cwd || ""))) {
+      const key = "done:" + L.loopText(r.l); // the same key as after a commit: named once per session either way
+      const w = Lp.wordsFor(P, r.l);
+      h.add(key, `- The user's message may say this open loop is done: ${L.redact(L.loopShow(r.l)).slice(0, 160)}. If so, ask once whether to close it${w ? `; on a yes: hippo loop close ${w}` : ""}`, () => L.logAccess(P, "done-words", { keys: [L.waitKey(r.l)] }));
+    }
+  }
   if (cfg.enabled) {
     const terms = [...new Set(prompt.toLowerCase().normalize("NFD").replace(/[\u0300-\u036F]/g, "").split(/[^a-z0-9-]+/).filter((w) => w.length > 3 && !STOP.has(w)))].slice(0, 12);
     const find = require("../src/find");
@@ -48,7 +58,7 @@ function hint(P, input) {
       // Hints learn from use: a page hinted again and again but never opened needs a stronger match (src/words.js).
       const W = require("../src/words"), stats = W.hintStats(P);
       const rows = find.search(P, terms, { max: cfg.maxPages + 2, typos: false }).filter((r) => r.score >= W.hintBar(stats[r.name], cfg.minScore) && +r.matched.split("/")[0] >= cfg.minTerms).slice(0, cfg.maxPages);
-      for (const r of rows) h.add("", `- Possibly relevant page [[${r.name}]] ${r.file}: ${r.tldr.slice(0, 160)}`, () => L.logAccess(P, "hint", { page: r.name }));
+      for (const r of rows) h.add("", `- Possibly relevant page [[${r.name}]] ${r.file}: ${r.tldr.slice(0, 160)}`, () => L.logAccess(P, "hint", { page: r.name, session: String(input.session_id || "").slice(0, 12) || undefined }));
     }
     if (terms.length && cfg.episodes) {
       const eps = find.searchEpisodes(P, terms, { max: cfg.maxEpisodes }).filter((e) => {

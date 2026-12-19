@@ -21,12 +21,12 @@ function save(P, s) {
 const sessionKey = (input) => `${input.session_id || ""}|${input.agent_id || ""}`;
 
 /** Logs a read of a wiki page (by name only), so retrieval counts include pages Claude opened directly. */
-function logWikiRead(P, abs) {
+function logWikiRead(P, abs, input = {}) {
   const rel = path.relative(P.wiki, abs);
   if (!rel || rel.startsWith("..") || path.isAbsolute(rel) || !abs.endsWith(".md")) return;
   const name = path.basename(abs, ".md");
   if (/^(index|log)$/.test(name) && path.dirname(abs) === P.wiki) return;
-  L.logAccess(P, "read", { page: name });
+  L.logAccess(P, "read", { page: name, session: String(input.session_id || "").slice(0, 12) || undefined });
 }
 
 /**
@@ -42,7 +42,7 @@ function check(P, input) {
     let st;
     try { st = fs.statSync(abs); } catch { return null; }
     if (!st.isFile()) return null;
-    if (!cfg.enabled || st.size < cfg.minBytes || st.size > cfg.maxBytes) { logWikiRead(P, abs); return null; }
+    if (!cfg.enabled || st.size < cfg.minBytes || st.size > cfg.maxBytes) { logWikiRead(P, abs, input); return null; }
     const h = sha(fs.readFileSync(abs)).slice(0, 16);
     const fileKey = `${L.norm(abs)}#${ti.offset || ""}:${ti.limit || ""}:${ti.pages || ""}`;
     const sk = sessionKey(input);
@@ -63,7 +63,7 @@ function check(P, input) {
     const keys = Object.keys(e.files);
     if (keys.length > MAX_FILES) keys.sort((a, b) => e.files[a].t - e.files[b].t).slice(0, keys.length - MAX_FILES).forEach((x) => delete e.files[x]);
     save(P, s);
-    logWikiRead(P, abs);
+    logWikiRead(P, abs, input);
     return null;
   } catch { return null; }
 }

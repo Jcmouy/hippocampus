@@ -170,6 +170,6 @@ function apply(P, x, opts = {}) {
   if (x.kind === "lesson-archive") return ` [[${archiveLesson(P, x.body)}]] moved to wiki/archive/ (undo: hippo decay --restore ${field(x.body, "lesson")})`;
   return "";
 }
-const APPLIED_KINDS = ["known-error", "known-error-update", "open-loop", "dead-end", "dead-end-remove", "loop-update", "lesson-trigger", "lesson-archive"];
+const APPLIED_KINDS = ["known-error", "known-error/command", "known-error-update", "open-loop", "dead-end", "dead-end-remove", "loop-update", "lesson-trigger", "lesson-archive"];
 
 module.exports = { check, apply, applyLoop, newLoopLine, addTrigger, archiveLesson, cleanTrigger, field, APPLIED_KINDS };

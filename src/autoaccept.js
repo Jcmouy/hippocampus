@@ -14,8 +14,9 @@ const path = require("path");
 const L = require("./lib");
 
 /** The user's own decisions (auto-accepted ones left out), so the rate measures the user's judgement, not this module's. */
+const NOT_SLEEP = new Set(["lesson/imported", "lesson/auto-memory", "known-error/command"]);
 function userRecord(P) {
-  const d = L.readJsonl(P.decisions).filter((x) => !x.auto);
+  const d = L.readJsonl(P.decisions).filter((x) => !x.auto && !NOT_SLEEP.has(x.kind)); // trust is earned on what sleep proposed
   const accepted = d.filter((x) => x.decision === "accepted").length, rejected = d.filter((x) => x.decision === "rejected").length;
   const n = accepted + rejected;
   return { reviews: n, rate: n ? accepted / n : 0 };

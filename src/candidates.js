@@ -62,7 +62,7 @@ function record(P) {
   for (const d of last.values()) {
     if (d.auto || (d.decision !== "accepted" && d.decision !== "rejected")) continue;
     const kind = d.kind || kinds.get(d.id);
-    if (!kind || kind === "lesson/imported" || kind === "lesson/auto-memory") continue; // not what sleep proposed
+    if (!kind || kind === "lesson/imported" || kind === "lesson/auto-memory" || kind === "known-error/command") continue; // not what sleep proposed
     const r = (by[reviewKind(kind)] ||= { accepted: 0, rejected: 0 });
     r[d.decision === "accepted" ? "accepted" : "rejected"]++;
   }
@@ -216,13 +216,13 @@ function run(argv) {
     const trigger = L.opt(argv, "--trigger");
     if (trigger && !(want.length === 1 && picked[0].kind === "lesson-trigger")) { console.error("--trigger goes with one [lesson-trigger] id"); process.exit(2); }
     if (cmd === "accept") for (const x of picked) {
-      if (x.kind === "known-error" && !(/^error: .+$/m.test(x.body) && /^fix: .+$/m.test(x.body))) { console.error(`${x.id}: candidate has no error/fix lines (nothing recorded)`); process.exit(1); }
+      if (/^known-error(\/command)?$/.test(x.kind) && !(/^error: .+$/m.test(x.body) && /^fix: .+$/m.test(x.body))) { console.error(`${x.id}: candidate has no error/fix lines (nothing recorded)`); process.exit(1); }
       const why = A.check(P, x, { trigger });
       if (why) { console.error(`${x.id}: ${why} (nothing recorded)`); process.exit(1); }
     }
     for (const x of picked) {
       let added = "";
-      if (cmd === "accept" && x.kind === "known-error") { // a single line: accepting files it
+      if (cmd === "accept" && /^known-error(\/command)?$/.test(x.kind)) { // a single line: accepting files it
         const e = x.body.match(/^error: (.+)$/m), f = x.body.match(/^fix: (.+)$/m);
         added = require("./errors").add(P, e[1], f[1]) ? " Added to known-errors.md." : " Already in known-errors.md.";
       } else if (cmd === "accept") added = A.apply(P, x, { trigger }); // a loop update, a lesson trigger or archive: one exact edit
