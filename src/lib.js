@@ -64,7 +64,7 @@ const DEFAULTS = {
   loops: { commitCheck: true, minCoverage: 0.6, minTerms: 2, maxHints: 2, archiveDays: 60 },
   mcp: { editLoops: false },
   weekly: { auto: true, days: 7 },
-  review: { nudgeDays: 7, autoAccept: false, autoMinReviews: 20, autoMinRate: 0.8, autoMaxPerRun: 3, learnFromReviews: true, minKindDecisions: 20, minKindRate: 0.3, expireDays: 30 },
+  review: { nudgeDays: 7, autoAccept: false, autoMinReviews: 20, autoMinRate: 0.8, autoMaxPerRun: 3, learnFromReviews: true, minKindDecisions: 20, minKindRate: 0.3, expireDays: 30, autoMemory: true, autoMemoryMax: 5 },
 };
 /**
  * The language sleep writes notes in: "auto" (the language the user writes in during the session) or a language name

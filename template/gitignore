@@ -9,6 +9,7 @@
 .weekly-report.md
 .weekly.lock
 .search-words.json
+.automem-seen.json
 .hook-seen.json
 .commit-seen.json
 *.tmp

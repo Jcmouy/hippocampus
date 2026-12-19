@@ -39,7 +39,7 @@ function gate(P, cfg = L.config(P).review) {
 
 /** Why a pending candidate is not eligible, or "" when it is. */
 function ineligible(x) {
-  const lesson = /^lesson\//.test(x.kind) && x.kind !== "lesson/imported";
+  const lesson = /^lesson\//.test(x.kind) && x.kind !== "lesson/imported" && x.kind !== "lesson/auto-memory"; // written by someone else: always the user's call
   if (!lesson && x.kind !== "known-error" && x.kind !== "dead-end") return "kind";
   if (/-pack-/.test(x.file)) return "imported";
   if (x.flagged) return "suspicious";

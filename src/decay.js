@@ -17,7 +17,13 @@ const daysSince = (d) => (d ? Math.floor((Date.now() - L.dayTime(d)) / 864e5) : 
 function report(P) {
   const cfg = L.config(P).decay;
   const lastAccess = {};
-  for (const a of L.readJsonl(P.access)) if (a.page) lastAccess[a.page] = L.dayOf(a.ts);
+  // The days in the last 60 a page was found first, named in a hint or opened: a draft used that often has earned a look.
+  const usedOn = {};
+  for (const a of L.readJsonl(P.access)) {
+    if (!a.page) continue;
+    lastAccess[a.page] = L.dayOf(a.ts);
+    if (["read", "hint"].includes(a.tool) || (a.tool === "find" && !(a.rank > 0))) if (daysSince(L.dayOf(a.ts)) <= 60) (usedOn[a.page] ||= new Set()).add(L.dayOf(a.ts));
+  }
   const rows = [];
   for (const f of L.wikiPages(P)) {
     const name = path.basename(f, ".md");
@@ -27,7 +33,9 @@ function report(P) {
     const idle = known.length ? Math.min(...known) : null; // a page with no usable date is reported by lint, not guessed here
     const reasons = [];
     if (fm.valid_until && fm.valid_until < L.today()) reasons.push(`expired valid_until ${fm.valid_until}: re-verify or mark stale`);
-    if (fm.status === "draft" && upd > cfg.draftDays) reasons.push(`draft for ${upd} days: verify or discard`);
+    const used = usedOn[name] ? usedOn[name].size : 0;
+    if (fm.status === "draft" && used >= 3) reasons.push(`draft, but used on ${used} days this month and last (searches, hints, opens): check it against its sources and mark it verified, or fix it`);
+    else if (fm.status === "draft" && upd > cfg.draftDays) reasons.push(`draft for ${upd} days: verify or discard`);
     if (fm.status === "verified" && upd > cfg.verifiedDays) reasons.push(`verified but ${upd} days old: lower confidence or re-verify`);
     if (idle !== null && idle > cfg.unusedDays && fm.type !== "decision") reasons.push(`unused for ${idle} days (no update, no retrieval): archive candidate`);
     if (reasons.length) rows.push({ name, reasons });
@@ -65,6 +73,27 @@ function oldKnownErrors(P) {
  */
 /** Words that say a loop waits on someone else (English and Spanish). */
 const WAIT_WORDS = /\b(?:wait(?:ing)?\s+(?:for|on)\s+(?:the\s+|a\s+|an\s+|their\s+|his\s+|her\s+)?(?![0-9])\w|awaiting\b|pending\s+(?:review|approval|reply|answer)|esperando\s+(?:a|al|la|el|que|por|respuesta)\b|esperar\s+(?:a|al|la|el|que|por|respuesta)\b|a\s+la\s+espera\s+de)/i;
+/**
+ * The to-do list grows faster than it is worked through (more than 5 added beyond those closed or dropped in the last
+ * 30 days, as hippo metrics counts): the five oldest open loops that could move, with no due day and not waiting on
+ * anyone or on another loop, each with the words that pick it out, so the weekly review can propose close, snooze or drop.
+ */
+function growingLoops(P) {
+  const lines = fs.existsSync(P.loops) ? L.stripBom(fs.readFileSync(P.loops, "utf8")).split(/\r?\n/) : [];
+  const shut = lines.filter((l) => /^- \[x\] /i.test(l));
+  const within = (d) => { const n = L.daysUntil(d || ""); return n !== null && n <= 0 && n >= -30; };
+  const ended = (word) => shut.filter((l) => within((l.match(new RegExp(`\\s${word} (\\d{4}-\\d{2}-\\d{2})\\b`, "i")) || [])[1])).length;
+  const open = L.openLoops(P);
+  const added = open.concat(shut.map((l) => l.replace(/^- \[x\] /i, ""))).filter((l) => within(L.loopDate(l))).length;
+  const done = ended("done"), dropped = ended("dropped");
+  if (added <= done + dropped + 5) return { added, done, dropped, loops: [] };
+  const B = require("./loop"), isHeld = B.heldBy(P, open), marks = B.readyMarks(P);
+  const loops = open.filter((l) => !L.loopSnoozed(l) && !L.loopWaiting(l) && !isHeld(l) && L.daysUntil(L.loopDue(l)) === null && !L.loopNamedDay(l, 30))
+    .map((l) => ({ l, age: B.startAge(l, marks) ?? 0 })).filter((x) => x.age >= 7).sort((a, b) => b.age - a.age).slice(0, 5)
+    .map((x) => ({ ...x, words: B.wordsFor(P, x.l) }));
+  return { added, done, dropped, loops };
+}
+
 function oldLoops(P) {
   const days = L.config(P).decay.loopDays;
   const archivable = require("./loop").archive(P, {}).lines.length;
@@ -533,7 +562,9 @@ function run(argv) {
       : `names ${c.file}, which changed in ${c.repo} on ${c.date}, after this page's last update (${c.updated}): re-verify`);
   }
   const lp = oldLoops(P), gone = goneBranchLoops(P), freed = droppedFreed(P), stashed = oldStashes(P), bw = branchWork(P);
-  if (!stashed.length && !bw.unpushed.length && !bw.old.length && !rows.length && !old.length && !oldErr.length && !lp.overdue.length && !lp.old.length && !lp.named.length && !lp.dupes.length && !lp.ignored.length && !lp.skipped.length && !lp.archivable && !lp.waitHints.length && !gone.length && !freed.length) console.log("nothing to review.");
+  const oldSet = new Set([...lp.old, ...lp.overdue].map((r) => r.l)), grow = growingLoops(P);
+  grow.loops = grow.loops.filter((x) => !oldSet.has(x.l));
+  if (!grow.loops.length && !stashed.length && !bw.unpushed.length && !bw.old.length && !rows.length && !old.length && !oldErr.length && !lp.overdue.length && !lp.old.length && !lp.named.length && !lp.dupes.length && !lp.ignored.length && !lp.skipped.length && !lp.archivable && !lp.waitHints.length && !gone.length && !freed.length) console.log("nothing to review.");
   for (const r of rows) console.log(`- [[${r.name}]]\n    ${r.reasons.join("\n    ")}`);
   if (old.length) console.log(`Dead ends older than ${cfg.deadEndDays} days and not brought up in that time (check the reason still holds; delete the line in dead-ends.md if not):\n${old.map((d) => `- line ${d.line}, ${d.age} days: ${d.tried.slice(0, 100)}`).join("\n")}`);
   if (oldErr.length) console.log(`Known errors older than ${cfg.knownErrorDays} days and not brought up in that time (check the fix still works; delete the line in known-errors.md if not):\n${oldErr.map((k) => `- line ${k.line}, ${k.age} days: ${k.error.slice(0, 100)}`).join("\n")}`);
@@ -553,8 +584,9 @@ function run(argv) {
   if (bw.old.length) console.log(`Branches not merged and with no commit for ${cfg.branchDays} or more days (ask whether to finish it, keep it as a to-do or delete it; the user runs git branch -D):\n${bw.old.slice(0, 10).map((x) => `- ${x.repo} ${bname(x.branch)}: ${x.days} days${x.gone ? " (its remote branch was deleted: probably merged on GitHub)" : ""}${x.out ? " (checked out, here or in a worktree: switch away or remove the worktree before deleting it)" : ""}${withLoop(x)}`).join("\n")}${bw.old.length > 10 ? `\n- ...and ${bw.old.length - 10} more` : ""}`);
   if (bw.stale.length) console.log(`These lists compare with what git last fetched from the remote, and these repositories were not updated in ${cfg.fetchDays} or more days, so a push or merge made elsewhere is not seen (the user runs git fetch, then hippo decay again):\n${bw.stale.map((x) => `- ${x.repo}: ${x.days === null ? "never fetched" : `last updated ${x.days} days ago`}`).join("\n")}`);
   if (lp.archivable) console.log(`Closed loops closed more than ${L.config(P).loops.archiveDays} days ago: ${lp.archivable} (hippo loop archive --apply moves them to open-loops-archive.md, so open-loops.md stays short; nothing is deleted)`);
+  if (grow.loops.length) console.log(`The to-do list grows faster than it is worked through (${grow.added} added, ${grow.done} done and ${grow.dropped} dropped in the last 30 days). The oldest that could move, with no due day (propose close, snooze or drop for each):\n${grow.loops.map((x) => `- ${x.age} days: ${loopLine(x.l)}${x.words ? ` (hippo loop close|snooze|drop ${x.words})` : ""}`).join("\n")}`);
   if (lp.dupes.length) console.log(`Open loops that look like the same to-do written twice (merge them: fold one into the other, then hippo loop drop <words> for the copy):\n${lp.dupes.slice(0, 10).map((d) => `- ${Math.round(d.score * 100)}% alike:\n    ${loopLine(d.a)}\n    ${loopLine(d.b)}`).join("\n")}`);
   console.log("\nThis report changes nothing. Archiving is per page and needs the user's approval: hippo decay --apply <page>. The one exception: with lessons.autoArchive on, sleep archives lessons that no session confirmed (undo with --restore).");
 }
-module.exports = { report, oldLoops, oldStashes, recentRepos, branchWork, goneBranchLoops, droppedFreed, gitBranches, ignoredLoops, skippedLoops, loopDupes, oldDeadEnds, oldKnownErrors, changedFiles, namedFiles, staleLine, knownRepos, run, archivePage, weakLessons, autoArchiveLessons };
+module.exports = { report, growingLoops, oldLoops, oldStashes, recentRepos, branchWork, goneBranchLoops, droppedFreed, gitBranches, ignoredLoops, skippedLoops, loopDupes, oldDeadEnds, oldKnownErrors, changedFiles, namedFiles, staleLine, knownRepos, run, archivePage, weakLessons, autoArchiveLessons };
 if (require.main === module) run(process.argv.slice(2));

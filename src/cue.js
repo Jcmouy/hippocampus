@@ -223,9 +223,15 @@ function build(P, cwd, opts = {}) {
     const since = C.waitStart(P);
     const soon = exp > 0 ? pend.filter((x) => x.date && (Date.now() - since(x)) / 864e5 >= exp - 3).length : 0;
     const warn = soon ? `; ${soon} of them leave the queue unreviewed within 3 days (review.expireDays ${exp})` : "";
+    // A quick review of the best few, answered in one line, when a pause comes after a task; the rest wait for /brain inbox.
+    // Offered once a day at most, and not at all when review.nudgeDays is 0 (no nudges).
+    const today = L.today(), offered = cfg.review.nudgeDays > 0 && L.readJsonl(P.access).some((a) => a.tool === "cue-quick" && L.dayOf(a.ts) === today);
+    const q = cfg.review.nudgeDays > 0 && !offered ? C.quick(P, 3).picked.length : 0;
+    if (q && opts.log) L.logAccess(P, "cue-quick", { n: q });
+    const quickNote = q ? ` Once this session, when a task is done, offer a quick review: hippo candidates quick lists the best ${q}; show them numbered and the user answers in one line ("keep 1 and 3")` : "";
     lines.push(nudge
-      ? `Candidates awaiting the user's review: ${pend.length}, the oldest from ${age} days ago${warn}. Nothing becomes knowledge until it is reviewed: once this session, at a natural pause, offer a quick review ("/brain inbox", about 2 minutes: hippo candidates tidy groups the likely duplicates, you propose a verdict for each, the user answers once)`
-      : `Candidates awaiting the user's review: ${pend.length}${warn} (the user can say "/brain inbox")`);
+      ? `Candidates awaiting the user's review: ${pend.length}, the oldest from ${age} days ago${warn}. Nothing becomes knowledge until it is reviewed.${quickNote || ' Once this session, at a natural pause, offer a review ("/brain inbox": you propose a verdict for each, the user answers once)'}`
+      : `Candidates awaiting the user's review: ${pend.length}${warn} (the user can say "/brain inbox").${quickNote}`);
   }
   // The user's own notes in inbox.md are triaged in the same review, so they do not sit there unread. A note the user
   // chose to keep is not counted again: only notes added since the last review are.

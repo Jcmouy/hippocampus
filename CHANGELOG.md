@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.37
+Review with less noise, still your call.
+- **A quick review in one line.** `hippo candidates quick` picks the best few pending candidates (3 by default), leaving out likely rejects and anything that needs a careful look, ranked by how often you keep that kind, then those about to expire. Once a day at most, the session start asks Claude to offer them when a task is done, numbered, so you answer in one line ("keep 1 and 3"). The rest wait for `/brain inbox`.
+- **Fewer suggested to-dos.** Sleep proposes an open loop only when the session shows it was promised (said it would be done, or asked to be reminded) or has a deadline or a date, never an idea nobody committed to.
+- **Draft pages that keep helping.** A draft page found, hinted or opened on 3 or more days in the last 60 is listed by `hippo decay`, and so the weekly check, to be checked and marked verified.
+- **A list that keeps growing.** When more to-dos are added than closed (more than 5 beyond in 30 days), `hippo decay` lists the five oldest that could move, with the words to close, snooze or drop each.
+- **Claude Code's own memory joins the review.** New notes in Claude Code's auto memory become `[lesson/auto-memory]` candidates after each sleep run (5 per run at most), unless the wiki or the queue already says the same. They are never auto-accepted and stay out of the quick review. `"review": { "autoMemory": false }` turns it off.
+
 ## 0.10.36
 Search that learns from use.
 - **Your words find the page.** A search word also counts, a little less, through other forms of it ("skipped" finds "skip"), a word with the same meaning in English or Spanish from a built-in list of common software and project words ("desplegar" finds "deploy", "factura" finds "invoice", "desplegamos" too), and, when it is on no page, the closest word that is ("deplyo" finds "deploy").
