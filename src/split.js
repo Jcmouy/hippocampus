@@ -163,7 +163,8 @@ function run(argv) {
     try {
       const r = apply(P, pl);
       const nw = r.entries.filter((e) => !e.added).map((e) => e.name), add = r.entries.filter((e) => e.added).map((e) => e.name);
-      console.log(`split [[${name}]]: ~${pl.tokens} -> ~${r.after} tokens; ${[nw.length ? "new: " + nw.join(", ") : "", add.length ? "added to: " + add.join(", ") : ""].filter(Boolean).join("; ")}. Index and log updated. Run hippo lint, then show the diff before committing.`);
+      console.log(`split [[${name}]]: ~${pl.tokens} -> ~${r.after} tokens; ${[nw.length ? "new: " + nw.join(", ") : "", add.length ? "added to: " + add.join(", ") : ""].filter(Boolean).join("; ")}. Index and log updated. Show the diff before committing.`);
+      console.log(require("./after").report(P, [name, ...r.entries.map((e) => e.name)]));
     } catch (e) { console.error(e.message); process.exit(1); }
     return;
   }

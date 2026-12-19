@@ -331,7 +331,7 @@ function list(P, o = {}) {
  * their trigger (@when) are skipped unless due. quick keeps only loops marked @size:small. skip leaves out the loops
  * with all of those words ("something else"), and changes nothing in the file.
  * @param {any} P
- * @param {{context?: string, branch?: string, project?: string, quick?: boolean, skip?: string | string[]}} [o]
+ * @param {{context?: string, branch?: string, project?: string, quick?: boolean, skip?: string | string[], log?: boolean}} [o]
  */
 function next(P, o = {}) {
   let open = L.openLoops(P);
@@ -378,7 +378,7 @@ function next(P, o = {}) {
     : t === 3 ? `it has been free to move for ${age(best)} day${age(best) === 1 ? "" : "s"}, the longest of this project's ${passed.size ? "other " : ""}open loops`
     : `it has been free to move for ${age(best)} day${age(best) === 1 ? "" : "s"}, the longest of the ${passed.size ? "other " : ""}open loops`;
   const w = wordsFor(P, best.l);
-  L.logAccess(P, "loop-next", { key: L.waitKey(best.l), tier: t, ...(o.quick ? { quick: true } : {}) }); // metrics: how often it is asked, and whether its pick gets done
+  if (o.log !== false) L.logAccess(P, "loop-next", { key: L.waitKey(best.l), tier: t, ...(o.quick ? { quick: true } : {}) }); // metrics: how often it is asked, and whether its pick gets done
   return L.stripInvisible(L.redact([
     `Next: ${L.loopShow(best.l)}`,
     `Why: ${why}.`,
@@ -476,5 +476,10 @@ function run(argv) {
     : edit(P, action, words.join(" "), { day: L.opt(argv, "--day") || "", days: L.opt(argv, "--days") ?? undefined, on: L.opt(argv, "--on"), off: L.flag(argv, "--off") });
   (r.ok ? console.log : console.error)(r.message);
   if (!r.ok) process.exit(1);
+  // A close or a drop goes straight on to what to do next, without counting it as asked for (no "picked" follow-up).
+  if ((action === "close" || action === "drop") && r.after !== r.before) {
+    const n = next(P, { context: process.cwd(), branch: L.gitBranch(process.cwd()), log: false });
+    if (/^Next: /.test(n)) console.log(n);
+  }
 }
 module.exports = { edit, add, list, next, find, needed, blocker, circular, closedLines, heldBy, heldKeys, freedSince, readyMarks, startAge, archive, wordsFor, dayFor, cleanWho, waitTag, run, ACTIONS, USAGE };

@@ -11,7 +11,7 @@ const L = require("../src/lib");
 
 const ROOT = path.join(__dirname, "..");
 const node = process.execPath;
-const env = (home) => ({ ...process.env, HOME: home, USERPROFILE: home, CLAUDE_BIN: "/nonexistent/claude", CLAUDE_PLUGIN_ROOT: "", GIT_CONFIG_NOSYSTEM: "1" });
+const env = (home) => ({ ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: path.join(home, ".claude"), CLAUDE_BIN: "/nonexistent/claude", CLAUDE_PLUGIN_ROOT: "", GIT_CONFIG_NOSYSTEM: "1" });
 const hippo = (args, home) => cp.spawnSync(node, [path.join(ROOT, "bin", "hippo.js"), ...args], { encoding: "utf8", env: env(home) });
 function vault() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "hippo-0101-"));

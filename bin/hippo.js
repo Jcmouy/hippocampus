@@ -2,8 +2,8 @@
 // Hippocampus CLI. Every command accepts --vault <dir> (default: HIPPO_HOME or ~/brain).
 "use strict";
 const COMMANDS = {
-  init: "create a vault from the template",
-  install: "add hooks and the brain and brain-review skills to Claude Code",
+  init: "create a vault from the template, add the hooks (unless the plugin brings them) and check the set-up",
+  install: "add hooks and the brain and brain-review skills to Claude Code, then check the set-up",
   uninstall: "remove the hooks (your vault is not touched)",
   doctor: "check the installation",
   cue: "print the session-start cue",

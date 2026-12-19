@@ -212,7 +212,9 @@ function run(argv) {
       console.log(`${x.id}: ${cmd}ed${page ? " -> " + page : ""}.${added}`);
     }
     L.markInboxReviewed(P); // the inbox notes were in the same review: the ones still there were kept
-    if (cmd === "accept" && picked.some((x) => !A.APPLIED_KINDS.includes(x.kind))) console.log("(Recording a decision edits no page; /brain inbox drafts the page with you.)");
+    if (cmd === "accept" && picked.some((x) => !A.APPLIED_KINDS.includes(x.kind)) && !page) console.log("(Recording a decision edits no page; /brain inbox drafts the page with you.)");
+    // The page the decision points at is checked now (lint and contradictions), so a problem is fixed before committing.
+    if (cmd === "accept" && page) console.log(require("./after").report(P, [page]));
   } else if (cmd === "tidy") {
     const t = tidy(P);
     if (L.flag(argv, "--json")) return console.log(JSON.stringify({ pending: t.pending, covered: t.covered.map((x) => ({ id: x.id, kind: x.kind, why: x.why })), groups: t.groups.map((g) => ({ keep: g.keep.id, dups: g.dups.map((d) => d.id) })), single: t.single.map((x) => x.id) }, null, 1));

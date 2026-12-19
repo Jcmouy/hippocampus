@@ -11,7 +11,7 @@ const { spawnSync } = require("child_process");
 const BIN = path.join(__dirname, "..", "bin", "hippo.js");
 const vault = fs.mkdtempSync(path.join(os.tmpdir(), "hippo-01010-"));
 const run = (...args) => spawnSync(process.execPath, [BIN, ...args], { encoding: "utf8", env: { ...process.env, HOME: vault, CLAUDE_BIN: "/nonexistent/claude" } });
-spawnSync(process.execPath, [BIN, "init", vault], { encoding: "utf8", env: { ...process.env, HOME: vault } });
+spawnSync(process.execPath, [BIN, "init", vault, "--no-install"], { encoding: "utf8", env: { ...process.env, HOME: vault, USERPROFILE: vault, CLAUDE_CONFIG_DIR: path.join(vault, ".claude"), CLAUDE_BIN: "/nonexistent/claude" } });
 
 test("an option with no value stops with a clear error", () => {
   for (const args of [["decay", "--apply"], ["decay", "--restore"], ["recall", "x", "--project"], ["find", "x", "--max", "--json"], ["map", "--out"], ["errors", "add", "x", "--fix"]]) {

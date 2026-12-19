@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.34
+Commands start the next step, so less waits for another command.
+- **Accepting a page checks it.** `hippo candidates accept <id> --page <name>` checks that page at once: lint lines about it and contradictions with other pages, so a problem is fixed before you commit rather than found by the weekly lint.
+- **A split checks its pages.** `hippo split <page> --apply` checks the hub and its parts itself.
+- **Closing a to-do shows the next one.** `hippo loop close` and `drop` end with what `hippo loop next` would pick. It is not counted as picked, so no "you picked this" follow-up comes from it.
+- **Set-up in one command.** `hippo init` goes on to `hippo install` (with any of its flags you gave), unless the Claude Code plugin is enabled, the hooks are already there or you give `--no-install`, and ends with `hippo doctor`. `hippo install` also ends with `hippo doctor`. The `/brain` skill runs `init --no-install`, since the plugin brings the hooks.
+- **Imported lessons come sorted.** `hippo pack import` names the imported lessons already covered by your pages and the ones saying nearly the same thing, as `hippo candidates tidy` does.
+
 ## 0.10.33
 From a review of 0.10.32.
 - **Fix:** an old branch checked out, in the repository or in a worktree, was offered for deleting, and `git branch -D` refuses it. It is now marked as checked out, with what to do first.

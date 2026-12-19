@@ -79,7 +79,7 @@ function copySkill(claudeHome, dry) {
   return skills.map((s) => s.dest);
 }
 
-function run(argv, { uninstall = false } = {}) {
+function run(argv, { uninstall = false, doctor = true } = {}) {
   const P = L.paths(L.vaultDir(argv));
   const dry = L.flag(argv, "--dry-run");
   const file = path.join(P.claudeHome, "settings.json");
@@ -118,7 +118,8 @@ function run(argv, { uninstall = false } = {}) {
 ## Memory (Hippocampus)
 - Long-term knowledge lives in ${P.vault} (wiki, episodes, open loops). Use the /brain skill to query, ingest, recall or review.
 - A memory is a claim about the past: verify it against the current code or site before asserting it.\n`);
-  console.log("Restart Claude Code so the hooks load. Check with: hippo doctor");
+  console.log("Restart Claude Code so the hooks load.");
+  if (doctor && fs.existsSync(P.vault)) { console.log("\nChecking the set-up (hippo doctor):"); require("./doctor").run(argv); }
 }
 module.exports = { plan, removeOurs, skillFiles, run };
 if (require.main === module) run(process.argv.slice(2), { uninstall: process.argv.includes("--uninstall") });

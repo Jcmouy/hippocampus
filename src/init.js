@@ -1,5 +1,6 @@
 // Creates a new vault from the template (never overwrites existing files) and wires its git pre-commit hook.
-// Usage: hippo init [dir] [--language <name>]   (default: --vault, HIPPO_HOME or ~/brain)
+// Usage: hippo init [dir] [--language <name>] [--no-install]   (default: --vault, HIPPO_HOME or ~/brain)
+// Then it goes on by itself: hippo install (unless the plugin or an earlier install brings the hooks), then hippo doctor.
 "use strict";
 const fs = require("fs");
 const path = require("path");
@@ -52,7 +53,7 @@ function init(dir) {
 }
 
 function run(argv) {
-  const pos = L.positional(argv, ["--language"]);
+  const pos = L.positional(argv, ["--language", "--keep-transcripts"]);
   const dir = path.resolve(L.expandHome(pos[0] || L.vaultDir(argv)));
   const language = L.opt(argv, "--language");
   if (L.flag(argv, "--language") && (!language || L.noteLanguage(language) !== language.trim() && !/^auto$/i.test(language.trim()))) {
@@ -70,7 +71,15 @@ function run(argv) {
       console.log(`notes will be written in: ${L.noteLanguage(language)} (saved in .hippocampus.json)`);
     } else console.log(`.hippocampus.json already exists, so it was left alone: set "sleep": { "language": "${L.noteLanguage(language)}" } there yourself`);
   }
-  console.log(`Next: node "${path.join(__dirname, "..", "bin", "hippo.js")}" install --vault "${dir}"`);
+  // Set-up goes on by itself: the hooks (unless the plugin or an earlier install already brings them), then the check.
+  const A = require("./after"), P = L.paths(dir), v = ["--vault", dir];
+  const pass = ["--auto-memory", "--prompt-hint", "--shell-form"].filter((f) => L.flag(argv, f));
+  if (L.opt(argv, "--keep-transcripts")) pass.push("--keep-transcripts", L.opt(argv, "--keep-transcripts"));
+  const why = L.flag(argv, "--no-install") ? "--no-install" : A.pluginInstalled(P) ? "the Claude Code plugin already brings the hooks" : A.hooksInstalled(P) ? "hippo install already added the hooks" : "";
+  if (why) console.log(`\nHooks: not added (${why}).`);
+  else { console.log("\nAdding the hooks and skills (hippo install):"); require("./install").run([...v, ...pass], { doctor: false }); }
+  console.log("\nChecking the set-up (hippo doctor):");
+  require("./doctor").run(v);
 }
 module.exports = { init, run };
 if (require.main === module) run(process.argv.slice(2));

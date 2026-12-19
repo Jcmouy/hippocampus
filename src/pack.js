@@ -98,7 +98,18 @@ function run(argv) {
       const r = importPack(P, path.resolve(file));
       if (r.already) return console.log("this pack was already imported; its candidates are in the review queue");
       console.log(`${r.added} lesson(s) added to the review queue${r.dupes ? `, ${r.dupes} skipped as duplicates of your lessons` : ""}${r.flagged ? `, ${r.flagged} flagged for instruction-like text` : ""}.`);
-      if (r.added) console.log("Nothing reached your wiki. Review with: hippo candidates list (or /brain inbox)");
+      if (r.added) {
+        // Sorted before anyone reviews them: imported lessons already covered by a page, or saying the same as another.
+        const ours = (/** @type {{id: string}} */ x) => x.id.startsWith(`pack${path.basename(r.dest).match(/-pack-([0-9a-f]+)\.md$/)[1]}-`);
+        const t = require("./candidates").tidy(P);
+        const covered = t.covered.filter(ours), groups = t.groups.filter((g) => ours(g.keep) || g.dups.some(ours));
+        if (covered.length || groups.length) {
+          console.log(`Sorted for review: ${covered.length} already covered (likely rejects), ${groups.length} group(s) saying nearly the same thing.`);
+          for (const x of covered) console.log(`- ${x.id} ${x.title.slice(0, 80)}: ${x.why}`);
+          for (const g of groups) console.log(`- keep ${g.keep.id}, likely duplicates: ${g.dups.map((d) => d.id).join(", ")}`);
+        }
+        console.log("Nothing reached your wiki. Review with: hippo candidates list (or /brain inbox)");
+      }
     } catch (e) { console.error(`cannot import: ${e.message}`); process.exit(1); }
   } else { console.error("usage: hippo pack export [--out file] [--tag t] [--status verified] | pack import <file>"); process.exit(2); }
 }
