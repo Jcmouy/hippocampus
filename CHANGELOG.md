@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.45
+Two small fixes from a review of 0.10.44.
+- **The undo file stays out of git.** In a vault made before 0.10.42, `hippo batch --apply` now adds `.batch-undo.json` (and the weekly check's own files) to the vault's `.gitignore` before writing it, so `git add -A` never commits a copy of your to-dos.
+- **Other assistants know when to show the batch.** The MCP server's instructions and the block `hippo connect` prints now say to call `memory_batch` when you ask about your to-dos or the weekly check.
+
 ## 0.10.44
 Undo that does what it says, one change at a time, and the batch in other assistants.
 - **No false snooze after an undo.** A batch undone with `hippo batch --undo` no longer counts as having snoozed its to-dos, so the next batch offers a snooze again, not a drop.

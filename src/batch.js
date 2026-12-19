@@ -147,6 +147,8 @@ function apply(P, { skip = "", check = "" } = {}) {
   // Every fix left out: nothing changes, but the skip still counts toward learning which kinds the user does not want.
   if (!list.filter((x) => !no.has(x.n)).length) { L.logAccess(P, "batch", { done: 0, failed: 0, skipped: no.size, skippedKinds: list.map((x) => x.kind) }); return { done: [], failed: [], none: true, all: true }; }
   const copy = (f) => (fs.existsSync(f) ? fs.readFileSync(f, "utf8") : null);
+  // A vault made before 0.10.42 does not ignore the undo file yet: add it before writing it, so git never takes it in.
+  try { require("./weekly").ignoreFiles(P); } catch {}
   const id = require("crypto").randomBytes(4).toString("hex");
   const before = { id, day: L.today(), at: new Date().toISOString(), loops: copy(P.loops), archive: copy(P.loopsArchive) };
   L.writeAtomic(undoFile(P), JSON.stringify(before));

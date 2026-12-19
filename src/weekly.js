@@ -279,5 +279,5 @@ function run(argv) {
   console.log(`${r.text.trimEnd()}\n\n(${age ? `${age} day(s) old` : "from today"}${age >= L.config(P).weekly.days ? "; hippo weekly --run builds a fresh one" : ""})`);
 }
 
-module.exports = { build, read, due, cueLine, run, snapshot, trend, startHere, doneByItself, offers, SECTIONS };
+module.exports = { build, read, due, cueLine, run, snapshot, trend, startHere, doneByItself, offers, ignoreFiles, SECTIONS };
 if (require.main === module) run(process.argv.slice(2));
