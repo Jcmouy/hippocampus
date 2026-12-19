@@ -18,6 +18,7 @@ const COMMANDS = {
   decay: "report pages to re-verify or archive (and old or overdue open loops); --apply / --restore <page>",
   split: "split a long page into a short hub and parts: split [<page> [--keep \"A,B\"] [--own \"C\"] [--apply]]",
   weekly: "the weekly check, built in the background once a week: weekly [--run] | weekly done",
+  batch: "the routine to-do fixes of the weekly check, approved with one yes: batch | batch --apply [--check code] [--skip 2,5] | batch --undo",
   metrics: "health of the memory system; --unused lists the background features that did nothing in 30 days",
   words: "search words learned from your messages: words | words --proven (the ones worth keeping as page aliases)",
   bench: "token meter over the golden questions (free); --live asks the small model",
@@ -41,9 +42,9 @@ if (!cmd || cmd === "help" || cmd === "--help" || !Object.prototype.hasOwnProper
 // An option that takes a value but got none (at the end, or followed by another --option) stops with one line instead
 // of being ignored: "hippo decay --apply" with no page would otherwise only print the report.
 const VALUED = ["--apply", "--restore", "--project", "--repo", "--out", "--tag", "--status", "--max", "--days", "--day", "--due", "--when", "--every", "--after", "--fix", "--why", "--limit", "--on", "--waiting-on", "--needs",
-  "--note", "--page", "--trigger", "--session", "--transcript", "--cwd", "--keep-transcripts", "--extra-pattern", "--keep", "--own"];
-// In split and loop archive, --apply is a plain switch (split's page is the first argument).
-const valued = cmd === "split" || (cmd === "loop" && rest.includes("archive")) ? VALUED.filter((a) => a !== "--apply") : VALUED;
+  "--note", "--page", "--check", "--trigger", "--session", "--transcript", "--cwd", "--keep-transcripts", "--extra-pattern", "--keep", "--own"];
+// In split, batch and loop archive, --apply is a plain switch (split's page is the first argument).
+const valued = cmd === "split" || cmd === "batch" || (cmd === "loop" && rest.includes("archive")) ? VALUED.filter((a) => a !== "--apply") : VALUED;
 const missing = rest.find((a, i) => valued.includes(a) && (rest[i + 1] === undefined || /^--[a-z][\w-]*$/i.test(rest[i + 1])));
 if (missing) { console.error(`hippo ${cmd}: ${missing} needs a value (see hippo help)`); process.exit(2); }
 // Commands that read or write a vault stop with one clear line when there is none, instead of printing empty results

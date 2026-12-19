@@ -1,0 +1,168 @@
+// hippo batch: the routine to-do fixes of the weekly review, gathered into one list the user approves with one yes.
+// Only changes whose evidence is mechanical go in: a deadline the to-do's own text names (set as @due), a to-do whose
+// text says it waits on someone (marked @waiting), the second copy of a to-do written twice word for word (dropped), a
+// to-do shown at session start snoozeShows times or more and never touched (snoozed snoozeDays days), a to-do nobody
+// could move for dropDays days (dropped), and closed to-dos old enough for the archive (moved). Anything that needs
+// judgment stays in the weekly report for the user. Every change goes through hippo loop's own code (nothing is ever
+// deleted: a drop is "- [x] ... dropped DATE"), the files are copied first, and hippo batch --undo puts them back.
+// Usage: hippo batch                     -> the list (changes nothing)
+//        hippo batch --apply [--check code] [--skip 2,5] -> make every change on the list except the numbers skipped
+//                                          (--check: only if the list is still the one shown, by its code)
+//        hippo batch --undo                -> put open-loops.md and its archive back as they were before the last --apply
+"use strict";
+const fs = require("fs");
+const path = require("path");
+const L = require("./lib");
+
+const undoFile = (P) => path.join(P.vault, ".batch-undo.json");
+/** Who a to-do waits on, read from its own words ("waiting for Dana", "esperando a Dana"), or "someone". */
+function whoFrom(text) {
+  const m = String(text).match(/\b(?:wait(?:ing)?\s+(?:for|on)|awaiting|esperando(?:\s+respuesta\s+de)?|esperar(?:\s+respuesta\s+de)?|a\s+la\s+espera\s+de)\s+(the\s+|a\s+|an\s+|al\s+|la\s+|el\s+|del\s+|a\s+)?([\p{L}][\p{L}\p{N}-]{1,30})((?:'|\u2019)s\b)?/iu);
+  const w = m ? m[2] : "";
+  if (!w || L.STOPWORDS.has(w.toLowerCase()) || /^(que|por|respuesta|reply|answer|review|approval|it|them|this|that)$/i.test(w)) return "someone";
+  // "wait for the owner's review" waits on the owner: the article stays with a common noun, a name stands alone.
+  const art = m && m[1] && /^(the|al|la|el|del)\s+$/i.test(m[1]) ? m[1].trim().toLowerCase().replace(/^al$/, "el").replace(/^del$/, "el") + " " : "";
+  return require("./loop").cleanWho(art + w).who || "someone";
+}
+
+/**
+ * The list: [{ n, action, loop, words, day?, who?, why }], at most automation.batchMax (the oldest evidence first).
+ * action is due | wait | drop | snooze | archive. A to-do appears once, with the first change that fits it.
+ */
+function plan(P) {
+  const cfg = L.config(P).automation;
+  if (!fs.existsSync(P.loops)) return [];
+  const D = require("./decay"), B = require("./loop");
+  const open = L.openLoops(P), isHeld = B.heldBy(P, open), marks = B.readyMarks(P);
+  const taken = new Set(), out = /** @type {any[]} */ ([]);
+  const push = (/** @type {any} */ x) => {
+    if (taken.has(x.loop) && x.action !== "archive") return;
+    const words = x.action === "archive" ? "" : B.wordsFor(P, x.loop);
+    if (x.action !== "archive" && !words && !x.exact) return; // no words pick it out alone: the user decides
+    taken.add(x.loop);
+    out.push({ ...x, words });
+  };
+  const lp = D.oldLoops(P);
+  // 1. A deadline the to-do names in its own text, still ahead or today (a past one needs the user: done or late?).
+  for (const r of lp.named) if ((L.daysUntil(r.day) ?? -1) >= 0 && !L.loopDue(r.l)) push({ action: "due", loop: r.l, day: r.day, why: `its text names ${r.day} as the deadline` });
+  // 2. Its own text says it waits on someone.
+  for (const r of lp.waitHints) push({ action: "wait", loop: r.l, who: whoFrom(L.loopText(r.l)), why: "its text says it waits on someone" });
+  // 3. The same to-do written twice, word for word: the newer copy goes.
+  for (const d of lp.dupes.filter((d) => d.score >= 0.999)) {
+    const [keep, copy] = [d.a, d.b].sort((a, b) => String(L.loopDate(a)).localeCompare(String(L.loopDate(b))));
+    // Word for word the same, so no words pick out one copy: it is changed by its whole line (the dates differ).
+    if (!taken.has(keep) && keep !== copy) push({ action: "drop", loop: copy, exact: true, why: `the same to-do is already open: ${L.loopText(keep).slice(0, 70)}` });
+  }
+  // 4. Shown at session start again and again and never touched: snoozed, so it comes back on a set day.
+  const shows = Number(cfg.snoozeShows) || 0, days = Math.max(1, Math.min(90, Number(cfg.snoozeDays) || 14));
+  if (shows > 0) {
+    const C = require("./cue"), seen = new Map();
+    for (const a of L.readJsonl(P.access)) if (a.tool === "cue-loops" && Array.isArray(a.keys)) for (const k of a.keys) { const s = seen.get(k) || new Set(); s.add(String(a.session || a.ts)); seen.set(k, s); }
+    for (const l of open) {
+      if (L.loopSnoozed(l) || L.loopWaiting(l) || L.loopDue(l) || L.loopEvery(l) || isHeld(l)) continue;
+      const n = (seen.get(C.loopKey(l)) || new Set()).size;
+      if (n >= shows) push({ action: "snooze", loop: l, day: B.dayFor("snooze", { days: String(days) }), why: `shown at the start of ${n} sessions and never changed` });
+    }
+  }
+  // 5. Nobody could move it for dropDays days: no due day, no wait, nothing it waits for, not a repeat.
+  const dropDays = Number(cfg.dropDays) || 0;
+  if (dropDays > 0) for (const l of open) {
+    if (L.loopSnoozed(l) || L.loopWaiting(l) || L.loopDue(l) || L.loopEvery(l) || L.loopNamedDay(l, 30) || isHeld(l) || L.loopTriggers(l).length) continue;
+    const age = B.startAge(l, marks);
+    if (age !== null && age >= dropDays) push({ action: "drop", loop: l, age, why: `untouched for ${age} days` });
+  }
+  // 6. Closed to-dos old enough for the archive: one line for all of them.
+  const arch = B.archive(P, {}).lines;
+  if (arch.length) out.push({ action: "archive", loop: "", words: "", count: arch.length, why: `${arch.length} closed to-do(s) older than ${L.config(P).loops.archiveDays} days` });
+  const max = Math.max(1, Math.min(100, Number(cfg.batchMax) || 20));
+  return out.slice(0, max).map((x, i) => ({ n: i + 1, ...x }));
+}
+
+/** Drops one open loop by its whole line (an exact copy of another, which no words pick out alone). */
+function dropLine(P, loop) {
+  const raw = fs.readFileSync(P.loops, "utf8"), eol = L.eolOf(raw), lines = L.stripBom(raw).split(/\r?\n/);
+  const i = lines.findIndex((l) => l.replace(/\s+$/, "") === `- [ ] ${String(loop).replace(/\s+$/, "")}`);
+  if (i < 0) return { ok: false, message: "the line is no longer in open-loops.md" };
+  lines[i] = `- [x] ${lines[i].slice(6).replace(/\s+$/, "")} dropped ${L.today()}`;
+  L.writeAtomic(P.loops, lines.join(eol));
+  return { ok: true, message: "" };
+}
+
+/** One line per change, as the user reads it. */
+function show(x) {
+  const t = L.redact(L.stripInvisible(L.loopText(x.loop))).slice(0, 100);
+  const what = { due: `due on ${x.day}`, wait: `mark as waiting on ${x.who}`, drop: "drop", snooze: `snooze until ${x.day}`, archive: `move ${x.count} closed to-do(s) to open-loops-archive.md` }[x.action];
+  return `${x.n}. ${what}${t ? `: ${t}` : ""} (${x.why})`;
+}
+
+/** A short code for a list, so --apply --check <code> makes exactly the changes the user saw (numbers never shift). */
+const code = (list) => require("crypto").createHash("sha1").update(list.map(show).join("\n")).digest("hex").slice(0, 6);
+
+/** The numbers in --skip ("2,5" or "2 5"). */
+const skipped = (s) => new Set(String(s || "").split(/[\s,]+/).filter((x) => /^\d+$/.test(x)).map(Number));
+
+/** Makes the changes. Returns { done: [lines], failed: [lines] }. The files are copied first for --undo. */
+function apply(P, { skip = "", check = "" } = {}) {
+  const list = plan(P), no = skipped(skip), B = require("./loop");
+  if (check && check !== code(list)) return { done: [], failed: [], changed: true };
+  if (!list.filter((x) => !no.has(x.n)).length) return { done: [], failed: [], none: true };
+  const copy = (f) => (fs.existsSync(f) ? fs.readFileSync(f, "utf8") : null);
+  L.writeAtomic(undoFile(P), JSON.stringify({ day: L.today(), at: new Date().toISOString(), loops: copy(P.loops), archive: copy(P.loopsArchive) }));
+  const done = [], failed = [];
+  for (const x of list) {
+    if (no.has(x.n)) continue;
+    let r;
+    if (x.action === "archive") r = B.archive(P, { apply: true });
+    else if (x.action === "due") r = B.edit(P, "due", x.words, { day: x.day });
+    else if (x.action === "snooze") r = B.edit(P, "snooze", x.words, { day: x.day });
+    else if (x.action === "wait") r = B.edit(P, "wait", x.words, { on: x.who });
+    else if (x.exact) r = dropLine(P, x.loop);
+    else r = B.edit(P, "drop", x.words);
+    (r.ok ? done : failed).push(`${show(x)}${r.ok ? "" : `: not changed (${String(r.message).split("\n")[0]})`}`);
+  }
+  L.logAccess(P, "batch", { done: done.length, failed: failed.length, skipped: no.size });
+  return { done, failed };
+}
+
+/** Puts back the files copied by the last --apply, if nothing changed them since. */
+function undo(P) {
+  let u;
+  try { u = JSON.parse(fs.readFileSync(undoFile(P), "utf8")); } catch { return { ok: false, message: "No batch to undo." }; }
+  const put = (f, text) => { if (text === null) { try { fs.unlinkSync(f); } catch {} } else L.writeAtomic(f, text); };
+  put(P.loops, u.loops);
+  if (u.archive !== undefined) put(P.loopsArchive, u.archive);
+  try { fs.unlinkSync(undoFile(P)); } catch {}
+  L.logAccess(P, "batch-undo", {});
+  return { ok: true, message: `Put ${u.archive !== null ? "open-loops.md and open-loops-archive.md back as they were" : "open-loops.md back as it was"} before the batch of ${u.day}. Changes made to ${u.archive !== null ? "them" : "it"} since then are gone too.` };
+}
+
+/** The git command that saves the change in the vault's history, when the vault is a git repository ("" otherwise). */
+function commitCommand(P) {
+  if (!fs.existsSync(path.join(P.vault, ".git"))) return "";
+  const files = ["open-loops.md", "open-loops-archive.md"].filter((f) => fs.existsSync(path.join(P.vault, f)));
+  const q = (s) => (/[\s"]/.test(s) ? `"${s.replace(/"/g, '\\"')}"` : s);
+  return `git -C ${q(P.vault)} add ${files.join(" ")} && git -C ${q(P.vault)} commit -m "batch: weekly to-do fixes"`;
+}
+
+function run(argv) {
+  const P = L.paths(L.vaultDir(argv));
+  if (L.flag(argv, "--undo")) { const r = undo(P); (r.ok ? console.log : console.error)(r.message); if (!r.ok) process.exitCode = 1; return; }
+  if (L.flag(argv, "--apply")) {
+    const r = apply(P, { skip: L.opt(argv, "--skip") || "", check: L.opt(argv, "--check") || "" });
+    if (r.changed) { console.error("The batch changed since that list was shown (a to-do was edited or added), so nothing was changed. Show it again with hippo batch."); process.exitCode = 1; return; }
+    if (r.none) return console.log("Nothing in the batch: nothing was changed.");
+    if (r.done.length) console.log(`Changed ${r.done.length}:\n${r.done.join("\n")}`);
+    if (r.failed.length) console.log(`Left as they were (${r.failed.length}):\n${r.failed.join("\n")}`);
+    console.log("Undo all of it: hippo batch --undo");
+    const c = commitCommand(P);
+    if (c && r.done.length) console.log(`To keep it in the vault's history, the user runs:\n${c}`);
+    return;
+  }
+  const list = plan(P);
+  if (!list.length) return console.log("Nothing in the batch: no routine to-do fix is waiting.");
+  const c = code(list);
+  console.log(`${list.length} routine to-do fix(es), each from the to-do's own words or how it was used (nothing changes until the user says yes):\n${list.map(show).join("\n")}\nAll of them: hippo batch --apply --check ${c}   All but some: hippo batch --apply --check ${c} --skip 2,5   Undo after: hippo batch --undo`);
+}
+
+module.exports = { plan, apply, undo, show, code, whoFrom, commitCommand, run };
+if (require.main === module) run(process.argv.slice(2));

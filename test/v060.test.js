@@ -116,8 +116,10 @@ test("the cue asks for a review once candidates have waited a week, and says how
 function trustVault({ on = true, reviews = 20, accepted = 18 } = {}) {
   const v = freshVault();
   const P = L.paths(v);
-  if (on) fs.writeFileSync(path.join(v, ".hippocampus.json"), '{"review":{"autoAccept":true}}');
-  for (let i = 0; i < reviews; i++) L.appendJsonl(P.decisions, { id: `old-${i}`, decision: i < accepted ? "accepted" : "rejected", ts: "2026-01-01T00:00:00Z", kind: "lesson/process" });
+  if (on) fs.writeFileSync(path.join(v, ".hippocampus.json"), '{"review":{"autoAccept":true,"autoMinKindReviews":3}}');
+  // Trust is earned per kind too (0.10.42): the reviews are spread over the kinds the candidates below have.
+  const KINDS = ["lesson/mistake", "known-error", "lesson/environment", "dead-end"];
+  for (let i = 0; i < reviews; i++) L.appendJsonl(P.decisions, { id: `old-${i}`, decision: i < accepted ? "accepted" : "rejected", ts: "2026-01-01T00:00:00Z", kind: KINDS[i % KINDS.length] });
   fs.mkdirSync(P.auto, { recursive: true });
   fs.writeFileSync(path.join(P.auto, `${daysAgo(0)}-s1.md`), [
     "### s1-C1 [lesson/mistake] Run migrations before seeding\nSeeding before migrations fails on a fresh database.\nevidence: the seed step failed twice\n",
@@ -175,8 +177,8 @@ test("undo archives the page or removes the line, counts as a rejection, and onl
 test("auto-accept skips a session whose output was flagged, caps each run, and has a dry run", () => {
   const { v, P } = trustVault();
   const f = fs.readdirSync(P.auto).find((x) => x.endsWith("-s1.md"));
-  fs.writeFileSync(path.join(P.auto, "2026-01-01-flag.md"), "---\nflagged: true\n---\n### f-C1 [lesson/process] Clean lesson\nA clean lesson.\nevidence: x\n");
-  fs.writeFileSync(path.join(P.auto, f), fs.readFileSync(path.join(P.auto, f), "utf8") + Array.from({ length: 5 }, (_, i) => `\n### s1-D${i} [lesson/process] Extra lesson number ${"abcde"[i]}\nText ${i}.\nevidence: x\n`).join(""));
+  fs.writeFileSync(path.join(P.auto, "2026-01-01-flag.md"), "---\nflagged: true\n---\n### f-C1 [lesson/mistake] Clean lesson\nA clean lesson.\nevidence: x\n");
+  fs.writeFileSync(path.join(P.auto, f), fs.readFileSync(path.join(P.auto, f), "utf8") + Array.from({ length: 5 }, (_, i) => `\n### s1-D${i} [lesson/mistake] Extra lesson number ${"abcde"[i]}\nText ${i}.\nevidence: x\n`).join(""));
   const dry = hippo(["candidates", "auto", "--dry-run", "--vault", v]);
   assert.match(dry.stdout, /would accept/);
   assert.strictEqual(L.readJsonl(P.decisions).filter((d) => d.auto).length, 0);
@@ -223,8 +225,8 @@ test("sleep auto-accepts a new lesson from the session it just read when auto-ac
 
 test("auto-accept thresholds that are not sensible numbers fall back to the defaults", () => {
   const A = require("../src/autoaccept");
-  assert.deepStrictEqual(A.limits({ autoMinReviews: "x", autoMinRate: "x", autoMaxPerRun: 999 }), { minReviews: 20, minRate: 0.8, maxPerRun: 3 });
-  assert.deepStrictEqual(A.limits({ autoMinReviews: -5, autoMinRate: 0.1, autoMaxPerRun: 0 }), { minReviews: 20, minRate: 0.8, maxPerRun: 3 });
+  assert.deepStrictEqual(A.limits({ autoMinReviews: "x", autoMinRate: "x", autoMaxPerRun: 999 }), { minReviews: 20, minRate: 0.8, maxPerRun: 3, minKindReviews: 10 });
+  assert.deepStrictEqual(A.limits({ autoMinReviews: -5, autoMinRate: 0.1, autoMaxPerRun: 0 }), { minReviews: 20, minRate: 0.8, maxPerRun: 3, minKindReviews: 10 });
   const { v } = trustVault({ reviews: 0, accepted: 0 });
   fs.writeFileSync(path.join(v, ".hippocampus.json"), '{"review":{"autoAccept":true,"autoMinReviews":"x","autoMinRate":"x"}}');
   assert.strictEqual(A.gate(L.paths(v)).ok, false);

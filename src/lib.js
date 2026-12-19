@@ -48,7 +48,7 @@ function paths(vault = vaultDir()) {
 }
 
 const DEFAULTS = {
-  cue: { maxTokens: 400, loops: 5, dueDays: 7, oldLoopDays: 7, followUpDays: 7, pickedDays: 7, stashDays: 7 },
+  cue: { maxTokens: 400, loops: 5, dueDays: 7, oldLoopDays: 7, followUpDays: 7, pickedDays: 7, stashDays: 7, branchContext: true },
   sleep: { enabled: true, model: "haiku", language: "auto", runBudgetUsd: 0.15, maxUsdPerDay: 0.5, maxRunsPerDay: 12, minUserTurns: 3, inputChars: 48000, turnChars: 1800, quietMinutes: 20, reviewPages: 3, reviewChars: 1200 },
   promptHint: { enabled: true, maxTokens: 120, minScore: 1.5, minTerms: 2, maxPages: 2, episodes: true, episodeMinScore: 2, maxEpisodes: 1 },
   guard: { enabled: true, minScore: 2.5, minTerms: 2, maxLessons: 1, maxTokens: 120, planCheck: true, planMaxTokens: 250 },
@@ -63,8 +63,9 @@ const DEFAULTS = {
   size: { maxWikiToRaw: 1.0, minWikiTokens: 20000, maxPageTokens: 3000 },
   loops: { commitCheck: true, doneWords: true, minCoverage: 0.6, minTerms: 2, maxHints: 2, archiveDays: 60 },
   mcp: { editLoops: false },
-  weekly: { auto: true, days: 7 },
-  review: { nudgeDays: 7, autoAccept: false, autoMinReviews: 20, autoMinRate: 0.8, autoMaxPerRun: 3, learnFromReviews: true, minKindDecisions: 20, minKindRate: 0.3, expireDays: 30, autoMemory: true, autoMemoryMax: 5 },
+  weekly: { auto: true, days: 7, maxDecisions: 5 },
+  automation: { writes: true, batchMax: 20, dropDays: 60, snoozeShows: 5, snoozeDays: 14, sleepEvents: 10 },
+  review: { nudgeDays: 7, autoAccept: false, autoMinReviews: 20, autoMinRate: 0.8, autoMaxPerRun: 3, autoMinKindReviews: 10, learnFromReviews: true, minKindDecisions: 20, minKindRate: 0.3, expireDays: 30, autoMemory: true, autoMemoryMax: 5 },
 };
 /**
  * The language sleep writes notes in: "auto" (the language the user writes in during the session) or a language name
@@ -293,9 +294,15 @@ function appendJsonl(file, obj) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.appendFileSync(file, JSON.stringify(obj) + "\n");
 }
+/** The session a hook is showing a hint for, so what it logs carries the session (sleep reads them back per session). */
+let hookSession = "";
 function logAccess(P, tool, extra) {
   if (!fs.existsSync(P.vault)) return; // never create a vault folder just to log a search
-  try { appendJsonl(P.access, { ts: new Date().toISOString(), tool, ...extra }); } catch {}
+  try { appendJsonl(P.access, { ts: new Date().toISOString(), tool, ...(hookSession ? { session: hookSession } : {}), ...extra }); } catch {}
+}
+/** True when automatic writes are allowed (automation.writes): the one switch that stops every change made without a command. */
+function autoWrites(P) {
+  return config(P).automation.writes !== false;
 }
 /**
  * Keeps the access log short: once its oldest entry is a month past decay.accessKeepDays, entries older than that move
@@ -652,7 +659,7 @@ function hintLines(P, session, maxTokens, header) {
       if (key && !seenOnce(P, session, key)) return false;
       const l = line.length > room ? line.slice(0, room - 3) + "..." : line;
       lines.push(l); used += l.length + 1;
-      if (onShown) onShown();
+      if (onShown) { hookSession = String(session || "").slice(0, 12); try { onShown(); } finally { hookSession = ""; } }
       return true;
     },
     text() { return lines.length ? `${header}\n${lines.join("\n")}\n` : ""; },
@@ -665,5 +672,5 @@ module.exports = {
   tokenize, STOPWORDS, stripPrivate, stripBom, readStrength, writeStrength, reinforce, lessonEvent, lessonScore, markLesson,
   expandHome, vaultDir, paths, config, DEFAULTS, noteLanguage, redact, stripInvisible, suspicious, tokensEst, capTokens,
   SECRET_PATTERNS, INJECTION_RES, INVISIBLE_TEST, listTranscripts, readTranscript, outsideTool, parseFrontmatter, fmOf, walk,
-  readJsonl, appendJsonl, logAccess, trimAccess, readAccessAll, openLoops, inboxNotes, markInboxReviewed, newInboxNotes, wikiPages, loopTriggers, loopText, triggerMatches, isShellTool, SHELL_TOOLS, triggeredLoops, seenOnce, forgetSeen, hintLines, writeAtomic, loopDue, loopAfter, loopSnoozed, loopNamedDay, loopDueDay, loopBack, loopEvery, parseEvery, addEvery, loopDate, daysUntil, dueLabel, loopShow, loopWaiting, loopNeeds, loopSmall, waitKey, gitBranch, branchMatches, validDay, lockSleep, unlockSleep, hookContext, words, jaccard, overlap, today, dayOf, dayTime, norm, eolOf, slug, flag, opt, positional,
+  readJsonl, appendJsonl, logAccess, autoWrites, trimAccess, readAccessAll, openLoops, inboxNotes, markInboxReviewed, newInboxNotes, wikiPages, loopTriggers, loopText, triggerMatches, isShellTool, SHELL_TOOLS, triggeredLoops, seenOnce, forgetSeen, hintLines, writeAtomic, loopDue, loopAfter, loopSnoozed, loopNamedDay, loopDueDay, loopBack, loopEvery, parseEvery, addEvery, loopDate, daysUntil, dueLabel, loopShow, loopWaiting, loopNeeds, loopSmall, waitKey, gitBranch, branchMatches, validDay, lockSleep, unlockSleep, hookContext, words, jaccard, overlap, today, dayOf, dayTime, norm, eolOf, slug, flag, opt, positional,
 };

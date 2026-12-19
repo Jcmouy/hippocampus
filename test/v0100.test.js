@@ -68,8 +68,9 @@ test("every proposal says where it came from, and auto-accept never takes an out
   assert.strictEqual(A.ineligible(b), "");
   assert.match(hippo(["candidates", "list", "--vault", v], home).stdout, /Use the retry flag on flaky uploads \(outside origin: verify\)/);
   // Auto-accept takes the user-backed lesson; its page keeps the origin out of the lesson text.
-  fs.writeFileSync(P.config, JSON.stringify({ review: { autoAccept: true, autoMinReviews: 1 } }));
+  fs.writeFileSync(P.config, JSON.stringify({ review: { autoAccept: true, autoMinReviews: 1, autoMinKindReviews: 3 } }));
   decisions(P, "lesson/process", 5, 5);
+  decisions(P, "lesson/preference", 3, 3); // trust is earned per kind (0.10.42)
   const done = A.run(P);
   assert.deepStrictEqual(done.map((x) => x.id), [b.id]);
   const pageText = fs.readFileSync(path.join(P.wiki, "lessons", `${done[0].page}.md`), "utf8").split("\n---\n")[1];

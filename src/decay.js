@@ -516,7 +516,7 @@ function weakLessons(P) {
 /** Called by sleep: archives up to maxArchivePerRun unconfirmed lessons when lessons.autoArchive is on. */
 function autoArchiveLessons(P) {
   const cfg = L.config(P).lessons;
-  if (!cfg.autoArchive) return [];
+  if (!cfg.autoArchive || !L.autoWrites(P)) return []; // automation.writes: false stops every automatic write
   const done = [];
   for (const w of weakLessons(P).filter((x) => x.hits === 0).slice(0, cfg.maxArchivePerRun)) {
     try { archivePage(P, w.f, w.name, `Automatic: no session confirmed this lesson in ${w.idle} days (lessons.autoArchive).`); } catch { continue; } // name taken in archive: leave it
@@ -579,6 +579,15 @@ function run(argv) {
   const lp = oldLoops(P), gone = goneBranchLoops(P), freed = droppedFreed(P), stashed = oldStashes(P), bw = branchWork(P);
   const oldSet = new Set([...lp.old, ...lp.overdue].map((r) => r.l)), grow = growingLoops(P);
   grow.loops = grow.loops.filter((x) => !oldSet.has(x.l));
+  // --skip-batch (the weekly check): to-dos that hippo batch already fixes with one yes are not listed again here.
+  if (L.flag(argv, "--skip-batch")) {
+    const plan = require("./batch").plan(P), inBatch = new Set(plan.map((x) => x.loop));
+    const out = (/** @type {{l: string}} */ r) => !inBatch.has(r.l);
+    lp.named = lp.named.filter(out); lp.waitHints = lp.waitHints.filter(out); lp.old = lp.old.filter(out);
+    lp.ignored = lp.ignored.filter(out); lp.skipped = lp.skipped.filter(out); grow.loops = grow.loops.filter(out);
+    lp.dupes = lp.dupes.filter((d) => !inBatch.has(d.a) && !inBatch.has(d.b));
+    if (plan.some((x) => x.action === "archive")) lp.archivable = 0;
+  }
   if (!grow.loops.length && !stashed.length && !bw.unpushed.length && !bw.old.length && !rows.length && !old.length && !oldErr.length && !stale.length && !lp.overdue.length && !lp.old.length && !lp.named.length && !lp.dupes.length && !lp.ignored.length && !lp.skipped.length && !lp.archivable && !lp.waitHints.length && !gone.length && !freed.length) console.log("nothing to review.");
   for (const r of rows) console.log(`- [[${r.name}]]\n    ${r.reasons.join("\n    ")}`);
   if (old.length) console.log(`Dead ends older than ${cfg.deadEndDays} days and not brought up in that time (check the reason still holds; delete the line in dead-ends.md if not):\n${old.map((d) => `- line ${d.line}, ${d.age} days: ${d.tried.slice(0, 100)}`).join("\n")}`);

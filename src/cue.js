@@ -42,6 +42,28 @@ const loopKey = (/** @type {string} */ l) => require("crypto").createHash("sha1"
  * @param {string} cwd
  * @param {{log?: boolean, session?: string}} [opts]
  */
+/** Branch names that say nothing about the work. */
+const PLAIN_BRANCHES = /^(main|master|develop|dev|trunk|staging|production|prod|release|head)$/i;
+/**
+ * The newest episode (from eps, newest first) that shares 2 or more words with the branch's name, read from its title,
+ * summary and topics ("fix/cache-invalidation" and a session titled "Cache invalidation bug"), or null.
+ * @param {Array<{fm: any}>} eps
+ * @param {string} branch
+ */
+function branchSession(eps, branch) {
+  if (!branch || PLAIN_BRANCHES.test(branch)) return null;
+  const bw = new Set(L.tokenize(String(branch).split("/").pop().replace(/[-_.]+/g, " ")).filter((w) => !/^\d+$/.test(w)));
+  if (bw.size < 2) return null;
+  for (const e of eps.slice(0, 200)) {
+    const topics = Array.isArray(e.fm.topics) ? e.fm.topics.join(" ") : String(e.fm.topics || "");
+    const ew = new Set(L.tokenize(`${e.fm.title || ""} ${e.fm.summary || ""} ${topics}`));
+    let n = 0;
+    for (const w of bw) if (ew.has(w)) n++;
+    if (n >= 2) return e;
+  }
+  return null;
+}
+
 function build(P, cwd, opts = {}) {
   const cfg = L.config(P);
   const ncwd = L.norm(cwd);
@@ -205,10 +227,13 @@ function build(P, cwd, opts = {}) {
   const home = L.norm(require("os").homedir());
   const same = (p) => { const n = L.norm(p); return !!n && (n === ncwd || (n !== home && n.includes("/") && ncwd.startsWith(n + "/"))); };
   const mine = eps.find((e) => ncwd && ncwd.includes("/") && (same(e.fm.project) || (Array.isArray(e.fm.projects) ? e.fm.projects : []).some(same)));
-  const last = mine || eps[0];
+  // On a feature branch, the last session about that branch's work (2 or more of the branch name's words in its title,
+  // summary or topics) takes the place of the last session here: same line, so the cue does not grow.
+  const onBranch = cfg.cue.branchContext !== false && mine ? branchSession(eps.filter((e) => same(e.fm.project) || (Array.isArray(e.fm.projects) ? e.fm.projects : []).some(same)), L.gitBranch(cwd)) : null;
+  const last = onBranch || mine || eps[0];
   if (last) {
     const summary = L.stripInvisible(String(last.fm.summary || "")).trim().slice(0, 220);
-    lines.push(`Last ${mine ? "session here" : "session (any project)"}: ${last.fm.date} - ${L.stripInvisible(String(last.fm.title || "")).slice(0, 80)}${summary ? ": " + summary : ""}`);
+    lines.push(`Last ${onBranch && onBranch !== mine ? "session on this branch's work" : mine ? "session here" : "session (any project)"}: ${last.fm.date} - ${L.stripInvisible(String(last.fm.title || "")).slice(0, 80)}${summary ? ": " + summary : ""}`);
   }
 
   // Nothing sleep proposes becomes knowledge until the user reviews it, so a queue left too long gets a firmer nudge:
@@ -291,5 +316,5 @@ function run(argv) {
   const P = L.paths(L.vaultDir(argv));
   process.stdout.write(build(P, L.opt(argv, "--cwd", process.cwd())));
 }
-module.exports = { loopKey, build, rankLoops, run };
+module.exports = { branchSession, loopKey, build, rankLoops, run };
 if (require.main === module) run(process.argv.slice(2));

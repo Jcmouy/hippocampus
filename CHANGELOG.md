@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.10.42
+Automation that asks less: one yes for the routine fixes, a short weekly list, and trust earned per kind.
+- **One yes for the routine to-do fixes.** `hippo batch` gathers the fixes whose evidence is mechanical: a deadline the to-do's own text names (set as `@due:`), a to-do whose text says it waits on someone (marked `@waiting:`), the newer of two to-dos written word for word the same, a to-do shown at 5 session starts and never touched (snoozed 14 days), one nobody could move for 60 days (dropped), and old closed ones (archived). You see the list and answer once: `hippo batch --apply --check <code>` makes them all, `--skip 2,5` leaves some out, and `hippo batch --undo` puts the to-do files back. In a git vault it prints the commit line for you to run; it never commits. On a copy of a real vault it gathered 4 of the 18 weekly items.
+- **A short weekly list.** The weekly check opens with Start here: the batch as one thing, every urgent item (past due, a fix that stopped working, commits only on this computer, a lint error, a contradiction), then others up to `weekly.maxDecisions` (5). The rest can wait for a later week, and the session-start line counts only Start here. What the batch holds is not listed again.
+- **What ran by itself.** Each weekly check names what happened without you in the last 7 days (auto-accepted proposals, archived lessons, expired proposals, notes from auto memory, known-error fixes that worked or failed), with the command that undoes each.
+- **Offers made once.** The weekly check offers auto-accept when some kinds of proposals have earned it, and turning page hints off when they were shown 20 times or more and opened less than one time in ten. Each offer comes in one reviewed check only. Safety nets are never offered for turning off.
+- **Trust earned per kind.** Auto-accept now also needs `review.autoMinKindReviews` (10) of your own reviews of a kind, with 80% kept, so a kind you often turn down always waits for you.
+- **One switch.** `"automation": { "writes": false }` stops every automatic write: auto-accept, the archiving of unconfirmed lessons and notes from Claude Code's auto memory.
+- **Sleep sees what the memory showed.** Hooks now note the session with each known error, dead end, lesson and out-of-date page they show, and sleep gives the model up to 10 lines of it, so a known-error fix that failed again can become a corrected one when the transcript shows what worked.
+- **The last session on this branch.** On a feature branch, the session-start cue names the last session about that branch's work in place of the last session here, without growing.
+
 ## 0.10.41
 Ready for two weeks of real use: Spanish closing offers, nothing nagging twice, and a list of what never fires.
 - **Spanish "done" messages.** "Listo, mandé la factura a Ana", "Terminé el backup", "Pagué la factura" and "Ya está el backup" now offer once to close the matching to-do, as "ya mandé" did. A lone "listo", "hecho" or "done" says it of the part right after it, unless that part moves on ("Listo, ahora mando la factura").

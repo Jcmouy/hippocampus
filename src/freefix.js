@@ -45,7 +45,7 @@ function failed(P, session, cmd, text) {
   const mine = (s[session] ||= { fails: [], made: 0 });
   // A known error's fix was shown for this command, and it fails again with the same error: the fix may no longer work.
   for (const k of (mine.shown || []).filter((k) => k.base === b && k.at < Date.now() - 1000 && Date.now() - k.at < WINDOW_MS && k.sig === E.signature(err).join(" "))) {
-    if (!k.failed) L.logAccess(P, "known-error-failed", { key: k.key });
+    if (!k.failed) L.logAccess(P, "known-error-failed", { key: k.key, session: String(session).slice(0, 12) });
     k.failed = true;
   }
   const old = mine.fails.find((f) => f.base === b); // the same command failing again keeps its first steps
@@ -69,7 +69,7 @@ function worked(P, session, cmd) {
   const f = mine.fails.slice().reverse().find((x) => ps.join(" && ") === x.base || ps.slice(-parts(x.base).length).join(" && ") === x.base);
   const steps = (x) => x.filter((p) => !readOnly(p));
   // A known error shown for this command: working now confirms its fix.
-  for (const k of (mine.shown || []).filter((k) => Date.now() - k.at < WINDOW_MS && ps.join(" && ").endsWith(k.base))) L.logAccess(P, "known-error-confirmed", { key: k.key });
+  for (const k of (mine.shown || []).filter((k) => Date.now() - k.at < WINDOW_MS && ps.join(" && ").endsWith(k.base))) L.logAccess(P, "known-error-confirmed", { key: k.key, session: String(session).slice(0, 12) });
   mine.shown = (mine.shown || []).filter((k) => Date.now() - k.at < WINDOW_MS && !ps.join(" && ").endsWith(k.base));
   if (!f) {
     const add = steps(ps);

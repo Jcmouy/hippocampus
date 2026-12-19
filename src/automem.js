@@ -71,7 +71,7 @@ function newLines(P) {
  */
 function collect(P, o = {}) {
   const cfg = L.config(P).review;
-  if (cfg.autoMemory === false) return 0;
+  if (cfg.autoMemory === false || !L.autoWrites(P)) return 0; // automation.writes: false stops it too
   const n = cfg.autoMemoryMax, max = o.max ?? (Number.isInteger(n) && n >= 0 && n <= 20 ? n : 5);
   const lines = newLines(P);
   if (!lines.length) return 0;

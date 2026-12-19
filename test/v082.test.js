@@ -100,8 +100,8 @@ test("find lists matching open loops", () => {
 
 test("auto-accept takes a clean dead end and undo removes its line", () => {
   const v = freshVault(); const P = L.paths(v);
-  fs.writeFileSync(path.join(v, ".hippocampus.json"), '{"review":{"autoAccept":true}}');
-  for (let i = 0; i < 20; i++) L.appendJsonl(P.decisions, { id: `old-${i}`, decision: "accepted", ts: "2026-01-01T00:00:00Z", kind: "lesson/process" });
+  fs.writeFileSync(path.join(v, ".hippocampus.json"), '{"review":{"autoAccept":true,"autoMinKindReviews":3}}');
+  for (let i = 0; i < 20; i++) L.appendJsonl(P.decisions, { id: `old-${i}`, decision: "accepted", ts: "2026-01-01T00:00:00Z", kind: i < 17 ? "lesson/process" : "dead-end" });
   fs.mkdirSync(P.auto, { recursive: true });
   fs.writeFileSync(path.join(P.auto, `${L.today()}-s9.md`), "### s9-C1 [dead-end] Poll the status endpoint every second\ntried: Poll the status endpoint every second\nwhy: rate limited after 60 calls\nproject: api\nevidence: seen\naccepting adds this line to dead-ends.md\n");
   const A = require("../src/autoaccept");

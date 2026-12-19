@@ -24,3 +24,5 @@ Thumbs.db
 *.env
 .env*
 .weekly-seen.json
+.weekly-offers.json
+.batch-undo.json
