@@ -12,7 +12,9 @@ function procedureUse(P, pages) {
   const uses = Object.fromEntries(names.map((n) => [n, 0]));
   for (const a of L.readJsonl(P.access)) if (a.tool === "read" && a.page in uses && Date.parse(a.ts) >= since) uses[a.page]++;
   const ranked = Object.entries(uses).sort((a, b) => b[1] - a[1]);
-  return { total: names.length, windowDays: cfg.windowDays, used: ranked.filter((x) => x[1] > 0).map(([name, reads]) => ({ name, reads })), worthASkill: ranked.filter((x) => x[1] >= cfg.skillAfter).map((x) => x[0]) };
+  // Worth a skill: used procedures.skillAfter times, counting opens and sessions that asked for it, with no skill yet.
+  const A = require("./asks");
+  return { total: names.length, windowDays: cfg.windowDays, used: ranked.filter((x) => x[1] > 0).map(([name, reads]) => ({ name, reads })), worthASkill: A.skillOffers(P).make.map((x) => x.name), repeatedAsks: A.repeated(P, 2).length };
 }
 
 /** How much the sleep input limit cuts from the most recent sessions sleep would process (no model calls). */
@@ -63,7 +65,7 @@ function collect(P) {
   m.candidates = { ...st, autoAccept: require("./autoaccept").gate(P).why };
   let sleep = { processed: {} };
   try { sleep = JSON.parse(fs.readFileSync(P.sleepState, "utf8")); } catch {}
-  const costs = Object.values(sleep.processed || {}).map((p) => p.cost || 0);
+  const costs = Object.values(sleep.processed || {}).filter((p) => !p.short).map((p) => p.cost || 0); // a short session is only marked seen
   const total = costs.reduce((a, b) => a + b, 0);
   m.sleep = { sessionsConsolidated: costs.length, totalUsd: +total.toFixed(4), avgUsd: costs.length ? +(total / costs.length).toFixed(4) : 0 };
   const acc = L.readAccessAll(P); // with the archive: totals over all time
@@ -155,7 +157,7 @@ function run(argv) {
   console.log(`Retrieval: recall ${m.retrieval.recallCalls} (${m.retrieval.recallWithHits} with hits), find ${m.retrieval.findCalls}, wiki pages opened ${m.retrieval.pageReads}, prompt hints ${m.retrieval.promptHints}, stale-page notes ${m.retrieval.stalePageNotes} (code a page names changed after it)`);
   console.log(`Lessons: ${m.lessons.total} (${m.lessons.confirmed} confirmed by a session, ${m.lessons.confirmations} confirmations; ${m.lessons.brokenAgain} broken again, ${m.lessons.shownWrong} shown wrong, ${m.lessons.atZero} at score 0) | auto-archived: ${m.lessons.autoArchived}`);
   console.log(`Read guard: ${m.readGuard.stopped} re-read(s) of unchanged files stopped, ${m.readGuard.readAnyway} read anyway, ~${m.readGuard.savedTokensApprox} tokens saved`);
-  console.log(`Procedures: ${m.procedures.total}${m.procedures.used.length ? ` | opened in the last ${m.procedures.windowDays} days: ${m.procedures.used.slice(0, 5).map((x) => `${x.name} (${x.reads})`).join(", ")}` : ""}${m.procedures.worthASkill.length ? ` | used often enough to offer as a skill (with the user's yes): ${m.procedures.worthASkill.join(", ")}` : ""}`);
+  console.log(`Procedures: ${m.procedures.total}${m.procedures.used.length ? ` | opened in the last ${m.procedures.windowDays} days: ${m.procedures.used.slice(0, 5).map((x) => `${x.name} (${x.reads})`).join(", ")}` : ""}${m.procedures.worthASkill.length ? ` | used often enough to offer as a skill (with the user's yes): ${m.procedures.worthASkill.join(", ")}` : ""}${m.procedures.repeatedAsks ? ` | ${m.procedures.repeatedAsks} task(s) asked in 2 sessions or more with no procedure page yet` : ""}`);
   console.log(`Dead ends: ${m.deadEnds.total} listed, shown ${m.deadEnds.shown} time(s) before a command or at a prompt${m.deadEnds.viaMcp ? `, looked up ${m.deadEnds.viaMcp} time(s) by another assistant` : ""}`);
   console.log(`Known errors: ${m.knownErrors.total} listed, fix shown ${m.knownErrors.shown} time(s) after a failing command or in your message${m.knownErrors.viaMcp ? `, looked up ${m.knownErrors.viaMcp} time(s) by another assistant` : ""}`);
   const nx = m.nextLoop;

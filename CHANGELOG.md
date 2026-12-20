@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.47
+Procedures that grow into skills.
+- **It notes what you asked for.** Sleep writes one line per session with the task you asked for, from the call it already makes (no extra cost). A session too short for sleep gets its first message instead, without the model. They are kept in `.asks.jsonl`, git-ignored.
+- **The second time, a procedure.** When a task comes back in another session and no procedure page covers it, sleep proposes one, with the dates and episodes of the sessions that did it. Nothing is written until you accept it.
+- **The third time, a skill.** When a procedure is used 3 times in 30 days (sessions that asked for it plus opens of its page; `procedures.skillAfter`, now 3), the weekly check's Start here offers once to make it a skill. On your yes, Claude writes a short skill that only points at the page and adds `skill: <path>` to the page. A task asked in 3 sessions with no page at all is offered as a procedure the same way.
+- **It keeps up.** When a session does a procedure's step another way that works, sleep proposes the change (`[procedure-update]`, reviewed like a correction). A skill unused for 90 days (`procedures.unusedDays`) is offered for removal; the page stays.
+- **Short sessions no longer block the catch-up.** A session too short to consolidate is now marked as seen, so it stops taking one of the 3 places each session start gives to sessions that were not consolidated (for example after a window was closed).
+
 ## 0.10.46
 From the first days of real use.
 - **Old commands in a CLAUDE.md are caught.** A vault set up before the plugin had its own scripts (`node tools/wiki-find.js`, `tools/recall.js` and the rest). A CLAUDE.md that still names them sends every session to a file that is gone. `hippo doctor` now lists each such line in your global CLAUDE.md, your vault's and the project's, with the `hippo` command that replaces it (`wiki-find.js` -> `hippo find`), and the session cue says so in one line until the line changes. Hippocampus never edits a CLAUDE.md itself: changing the line is yours.

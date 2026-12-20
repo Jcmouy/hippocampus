@@ -59,7 +59,7 @@ const DEFAULTS = {
   lessons: { review: 3, boost: 0.1, autoArchive: true, archiveDays: 120, maxArchivePerRun: 3, noticeDays: 7, triggerAfter: 2 },
   readGuard: { enabled: true, minBytes: 2000, maxBytes: 10000000 },
   sleepContext: { loops: 20, rejected: 10, deadEnds: 10 },
-  procedures: { skillAfter: 5, windowDays: 30 },
+  procedures: { skillAfter: 3, windowDays: 30, unusedDays: 90 },
   size: { maxWikiToRaw: 1.0, minWikiTokens: 20000, maxPageTokens: 3000 },
   loops: { commitCheck: true, doneWords: true, minCoverage: 0.6, minTerms: 2, maxHints: 2, archiveDays: 60 },
   mcp: { editLoops: false },

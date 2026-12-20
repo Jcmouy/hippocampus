@@ -165,7 +165,7 @@ function quick(P, max = 3) {
   const exp = learnLimits(L.config(P).review).expireDays, since = waitStart(P);
   const rate = (x) => { const r = rec[reviewKind(x.kind)]; return r && r.accepted + r.rejected >= 5 ? r.accepted / (r.accepted + r.rejected) : 0.5; };
   const soon = (x) => (exp > 0 && x.date && (Date.now() - since(x)) / 864e5 >= exp - 3 ? 1 : 0);
-  const careful = (x) => x.flagged || /^origin: outside\b/m.test(x.body) || /-pack-/.test(x.file) || x.kind === "correction" || x.kind === "lesson/auto-memory" || L.suspicious(`${x.title}\n${x.body}`);
+  const careful = (x) => x.flagged || /^origin: outside\b/m.test(x.body) || /-pack-/.test(x.file) || x.kind === "correction" || x.kind === "procedure-update" || x.kind === "lesson/auto-memory" || L.suspicious(`${x.title}\n${x.body}`);
   const pool = [...t.single, ...t.groups.map((g) => g.keep)].filter((x) => !careful(x));
   const order = new Map(all(P).map((x, i) => [x.id, i]));
   const picked = pool.sort((a, b) => rate(b) - rate(a) || soon(b) - soon(a) || (order.get(b.id) || 0) - (order.get(a.id) || 0)).slice(0, max);

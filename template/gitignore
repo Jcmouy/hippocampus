@@ -26,3 +26,4 @@ Thumbs.db
 .weekly-seen.json
 .weekly-offers.json
 .batch-undo.json
+.asks.jsonl

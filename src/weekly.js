@@ -14,7 +14,7 @@ const L = require("./lib");
 
 const BIN = path.join(__dirname, "..", "bin", "hippo.js");
 const MAX_LINES = 60;
-const IGNORE = [".weekly-report.md", ".weekly.lock", ".weekly-history.json", ".weekly-seen.json", ".weekly-offers.json", ".batch-undo.json"];
+const IGNORE = [".weekly-report.md", ".weekly.lock", ".weekly-history.json", ".weekly-seen.json", ".weekly-offers.json", ".batch-undo.json", ".asks.jsonl"];
 // Search-test lines the user already went through in a reviewed check: shown again, but not counted, until they change.
 const seenFile = (P) => path.join(P.vault, ".weekly-seen.json");
 const seenKey = (line) => line.replace(/^(Missed|Suggested)(?: \(seen before\))?: /, "$1: ").replace(/\. (?:Add|Make|To keep) .*$/, "");
@@ -65,7 +65,7 @@ const URGENT = /past their due day|fix did not work|on this computer only/i;
  * once: the batch (one yes for all of it), then every urgent item, then the others in the order of the sections, up to
  * the limit. The rest stays in the report and can wait. Returns { text, now, later }.
  */
-function startHere(P, texts) {
+function startHere(P, texts, extra = []) {
   const max = Math.max(1, Math.min(20, Number(L.config(P).weekly.maxDecisions) || 5));
   const urgent = [], rest = [];
   let batch = "";
@@ -87,7 +87,7 @@ function startHere(P, texts) {
     else rest.push(`- ${s.title}: ${n} (hippo ${s.cmd.join(" ")})`);
   }
   const picked = rest.slice(0, Math.max(0, max - urgent.length));
-  const lines = [...(batch ? [batch] : []), ...urgent, ...picked];
+  const lines = [...(batch ? [batch] : []), ...extra, ...urgent, ...picked];
   const later = rest.length - picked.length;
   if (!lines.length) return { text: "", now: 0, later: 0 };
   return { text: `## Start here\n${lines.join("\n")}${later ? `\n(${later} more below can wait for a later week; nothing urgent is left out.)` : ""}`, now: lines.length, later };
@@ -148,6 +148,25 @@ function offers(P) {
   return out;
 }
 
+/**
+ * Procedures that grow into skills, offered once each in Start here: a procedure page used procedures.skillAfter times
+ * (sessions that asked for it plus opens of the page) with no skill yet, a skill unused for procedures.unusedDays, and a
+ * task asked in 3 sessions or more with no procedure page. Claude writes or removes a skill only on the user's yes.
+ */
+function skillLines(P) {
+  const done = offered(P), A = require("./asks"), cfg = L.config(P).procedures, out = [];
+  const o = A.skillOffers(P);
+  for (const x of o.make) if (!done.has(`skill:${x.name}`))
+    out.push(`- Offer [skill:${x.name}]: the procedure [[${x.name}]] was used ${x.total} times in ${cfg.windowDays} days (asked for in ${x.asked} session(s), opened ${x.opens} time(s)). On a yes, Claude makes it a skill that only points at the page, so the steps stay in one place (the brain skill says how).`);
+  for (const x of o.unused) if (!done.has(`skill-archive:${x.name}`))
+    out.push(`- Offer [skill-archive:${x.name}]: the skill made from [[${x.name}]] was not used in ${cfg.unusedDays} days. On a yes, its folder is deleted (${require("./stale").show(x.skill)}) and skill: comes off the page; the page stays.`);
+  for (const r of A.repeated(P, 3)) {
+    const key = `ask:${L.slug(r.ask)}`;
+    if (!done.has(key)) out.push(`- Offer [${key}]: "${r.ask}" was asked in ${r.sessions} sessions (${r.days.join(", ")}) and no procedure page covers it. On a yes, Claude writes the steps down with the user as a procedure page, which can become a skill later.`);
+  }
+  return out.slice(0, 3);
+}
+
 /** Runs one hippo command on this vault and returns what it printed (stdout, or the first line of the error). */
 function capture(P, args) {
   const r = cp.spawnSync(process.execPath, [BIN, ...args, "--vault", P.vault], {
@@ -200,7 +219,9 @@ function build(P) {
     try { hist = JSON.parse(fs.readFileSync(historyFile(P), "utf8")) || []; } catch {}
     const now = snapshot(P, items, bench), prev = hist.filter((h) => h.day !== now.day).slice(-1)[0];
     try { L.writeAtomic(historyFile(P), JSON.stringify([...hist.filter((h) => h.day !== now.day), now].slice(-12))); } catch {}
-    const start = startHere(P, texts);
+    let grow = [];
+    try { grow = skillLines(P); } catch {}
+    const start = startHere(P, texts, grow);
     const head = [
       `# Weekly check, ${L.today()}`,
       `Things for the user: ${start.now}`,
@@ -269,7 +290,7 @@ function run(argv) {
     const keys = r.text.split(/\r?\n/).filter((l) => /^(Missed|Suggested)(?: \(seen before\))?: /.test(l)).map(seenKey);
     try { if (keys.length) L.writeAtomic(seenFile(P), JSON.stringify(keys.slice(0, 50))); } catch {}
     // An offer in a reviewed check is made once: a yes is a settings line, a no needs no answer.
-    const made = [...r.text.matchAll(/^Offer \[([^\]]+)\]: /gm)].map((m) => m[1]);
+    const made = [...r.text.matchAll(/^(?:- )?Offer \[([^\]]+)\]: /gm)].map((m) => m[1]);
     try { if (made.length) L.writeAtomic(offersFile(P), JSON.stringify([...new Set([...offered(P), ...made])].slice(-50))); } catch {}
     return console.log(`Weekly check from ${r.day} marked reviewed; the session start stops naming it.`);
   }
@@ -279,5 +300,5 @@ function run(argv) {
   console.log(`${r.text.trimEnd()}\n\n(${age ? `${age} day(s) old` : "from today"}${age >= L.config(P).weekly.days ? "; hippo weekly --run builds a fresh one" : ""})`);
 }
 
-module.exports = { build, read, due, cueLine, run, snapshot, trend, startHere, doneByItself, offers, ignoreFiles, IGNORE, SECTIONS };
+module.exports = { build, read, due, cueLine, run, snapshot, trend, startHere, doneByItself, offers, skillLines, ignoreFiles, IGNORE, SECTIONS };
 if (require.main === module) run(process.argv.slice(2));
