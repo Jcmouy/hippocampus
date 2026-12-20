@@ -151,6 +151,8 @@ hippo connect codex          # or cursor, vscode, gemini, claude-desktop, claude
 The MCP server is **read-only**: `memory_find`, `memory_read_page`, `memory_recall`, `memory_open_loops` (pass `context`, such as a project folder or command, to see which triggered reminders apply; lists the loops in the same order as the cue, 15 at most unless `limit` says otherwise, 0 for all), `memory_next_loop` (the one loop to do now, as `hippo loop next`; `quick` for a small one, `skip` for something else), `memory_known_errors` (pass an error message to get the fix that worked before) `memory_dead_ends` (pass what you plan to try, or a project folder as `context`, to see what was already tried and dropped) and `memory_batch` (the routine to-do fixes waiting in the weekly check, as `hippo batch` lists them; only you apply them).
 
 ## Commands
+What starts each command, and how they feed each other: [command map](command-map.md).
+
 | Command | What it does |
 |---|---|
 | `hippo init [dir] [--language name] [--no-install]` | create a vault from the template (never overwrites; in a folder that already has a wiki it adds only the missing structure, not the sample pages); `--language` sets the notes language. Then it runs `hippo install` (with any of its flags you gave), unless the Claude Code plugin is enabled, the hooks are already there or you gave `--no-install`, and ends with `hippo doctor` |

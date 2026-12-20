@@ -2,7 +2,7 @@
 
 **A long-term memory for Claude Code. It learns from your sessions, keeps everything as plain Markdown files you own, and adds only a few hundred tokens to each session.**
 
-[Full reference](docs/reference.md) · [Design and research](docs/design.md) · [Roadmap](ROADMAP.md) · [Other assistants](docs/other-assistants.md)
+[Full reference](docs/reference.md) · [Design and research](docs/design.md) · [Roadmap](ROADMAP.md) · [Other assistants](docs/other-assistants.md) · [Command map](docs/command-map.md)
 
 Claude starts every session with a blank slate. With Hippocampus:
 - **It remembers.** When a session ends, a small model writes a short summary of it, and proposes lessons, to-dos and fixes to your notes. Past sessions are searchable right away.
