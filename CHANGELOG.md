@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.48
+From real use.
+- **doctor no longer mistakes your own hooks for Hippocampus.** It looked only at the file name, so a hook of your own called `session-start.js` made it warn of a duplicate manual install (and suggest `hippo uninstall`, which would have done nothing), and without the plugin it counted that hook as Hippocampus installed. It now uses the same test as `uninstall`: the hook's path points into Hippocampus.
+
 ## 0.10.47
 Procedures that grow into skills.
 - **It notes what you asked for.** Sleep writes one line per session with the task you asked for, from the call it already makes (no extra cost). A session too short for sleep gets its first message instead, without the model. They are kept in `.asks.jsonl`, git-ignored.

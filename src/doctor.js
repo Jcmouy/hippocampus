@@ -25,15 +25,19 @@ function run(argv) {
   try { settings = JSON.parse(fs.readFileSync(path.join(P.claudeHome, "settings.json"), "utf8")); } catch {}
   const hooks = JSON.stringify(settings.hooks || {});
   const plugin = Object.entries(settings.enabledPlugins || {}).some(([k, v]) => /^hippocampus@/.test(k) && v) || !!process.env.CLAUDE_PLUGIN_ROOT;
-  const manual = ["session-start.js", "session-end.js", "pre-compact.js"].some((h) => hooks.includes(h));
+  // Only hooks that point into Hippocampus count, the same test uninstall uses: a hook of the user's own that happens to
+  // be called session-start.js is not ours, so it is neither a duplicate nor proof that ours is installed.
+  const mine = require("./install").ourHooks(settings);
+  const manual = ["session-start", "session-end", "pre-compact"].some((h) => mine.includes(h));
   if (plugin) {
     console.log("ok   installed as a Claude Code plugin (hooks and the brain skill come from the plugin)");
     ok(!manual, "no duplicate manual install", "hooks were also added by hippo install: run hippo uninstall so they don't run twice");
   } else {
-    for (const h of ["session-start.js", "session-end.js", "pre-compact.js"]) ok(hooks.includes(h), `hook ${h} registered`, "install the plugin (see README) or run hippo install");
-    for (const h of ["pre-tool.js", "post-tool.js"]) ok(hooks.includes(h), `hook ${h} registered`, "added in 0.4.0: re-run hippo install to get the mistake and known-error reminders");
-    ok(hooks.includes("prompt-hint.js"), "hook prompt-hint.js registered", "re-run hippo install to get reminders, dead ends and known-error fixes at your prompt");
-    ok(hooks.includes("read-guard.js"), "hook read-guard.js registered", "added in 0.7.0: re-run hippo install to stop re-reads of unchanged files");
+    const has = (h) => mine.includes(h.replace(/\.js$/, ""));
+    for (const h of ["session-start.js", "session-end.js", "pre-compact.js"]) ok(has(h), `hook ${h} registered`, "install the plugin (see README) or run hippo install");
+    for (const h of ["pre-tool.js", "post-tool.js"]) ok(has(h), `hook ${h} registered`, "added in 0.4.0: re-run hippo install to get the mistake and known-error reminders");
+    ok(has("prompt-hint.js"), "hook prompt-hint.js registered", "re-run hippo install to get reminders, dead ends and known-error fixes at your prompt");
+    ok(has("read-guard.js"), "hook read-guard.js registered", "added in 0.7.0: re-run hippo install to stop re-reads of unchanged files");
     const m = hooks.match(/"--vault","((?:\\\\|[^"\\])+)"|--vault \\"((?:\\\\|[^"\\])+)\\"/);
     if (m) ok(path.resolve(JSON.parse(`"${m[1] || m[2]}"`)) === P.vault, `hooks point at this vault`, "re-run hippo install with the right --vault");
     // The skills are copies: after a git pull of Hippocampus they stay as they were until hippo install runs again.

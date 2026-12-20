@@ -25,6 +25,18 @@ const SCRIPTS = ["session-start", "session-end", "pre-compact", "prompt-hint", "
 const OURS_RE = new RegExp(`${MARK}[^"]*?hooks(?:\\\\|/)+(?:${SCRIPTS.join("|")})\\.js`, "i");
 const ours = (h) => { const j = JSON.stringify(h || {}); return j.includes(JSON.stringify(HOOKS).slice(1, -1)) || OURS_RE.test(j); };
 
+/** The Hippocampus scripts the settings run as hooks (by path, as uninstall finds them), e.g. ["session-start", ...]. A user's own hook with the same file name is not one. */
+function ourHooks(settings) {
+  const out = new Set();
+  for (const groups of Object.values((settings && settings.hooks) || {}))
+    for (const g of [].concat(groups || [])) for (const h of (g && g.hooks) || []) {
+      if (!ours(h)) continue;
+      const m = JSON.stringify(h).match(new RegExp(`(?:\\\\|/)(${SCRIPTS.join("|")})\\.js`, "i"));
+      if (m) out.add(m[1].toLowerCase());
+    }
+  return [...out];
+}
+
 function removeOurs(settings) {
   const hooks = settings.hooks || {};
   for (const ev of Object.keys(hooks)) {
@@ -121,5 +133,5 @@ function run(argv, { uninstall = false, doctor = true } = {}) {
   console.log("Restart Claude Code so the hooks load.");
   if (doctor && fs.existsSync(P.vault)) { console.log("\nChecking the set-up (hippo doctor):"); require("./doctor").run(argv); }
 }
-module.exports = { plan, removeOurs, skillFiles, run };
+module.exports = { plan, removeOurs, ourHooks, skillFiles, run };
 if (require.main === module) run(process.argv.slice(2), { uninstall: process.argv.includes("--uninstall") });
