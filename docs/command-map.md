@@ -1,6 +1,6 @@
 # Command map
 
-What starts each `hippo` command in Hippocampus 0.10.48, and how the commands feed each other. 15 commands run on their own at some point; 11 run only by hand. Steps that change your memory (apply, accept, archive) always wait for your yes, even when the command that proposes them runs on its own.
+What starts each `hippo` command in Hippocampus 0.10.49, and how the commands feed each other. 15 commands run on their own at some point; 11 run only by hand. Steps that change your memory (apply, accept, archive) always wait for your yes, even when the command that proposes them runs on its own.
 
 ```mermaid
 flowchart TB

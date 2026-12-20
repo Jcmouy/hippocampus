@@ -88,7 +88,7 @@ test("a hint names the project of a dead end from another project", () => {
   assert.match(other.stdout, /\(from project shop\) Fetch events/);
   const same = hook("pre-tool.js", v, { session_id: "s2", cwd: "/x/shop", tool_name: "Bash", tool_input: { command: "node get.js --eventbrite public api events" } });
   assert.match(same.stdout, /session: Fetch events/);
-  assert.match(fs.readFileSync(P.access, "utf8"), /"key":"fetch event eventbrite public api"/);
+  assert.match(fs.readFileSync(P.access, "utf8"), /"key":"fetch event eventbrit public api"/);
 });
 
 test("find lists matching open loops", () => {

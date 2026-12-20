@@ -384,7 +384,17 @@ function wikiPages(P, { archive = false } = {}) {
     .filter((f) => archive || !/[\\/]archive[\\/]/.test(f));
 }
 /** Word set for cheap similarity (dedupe). */
-const words = (s) => new Set(String(s).toLowerCase().normalize("NFD").replace(/[\u0300-\u036F]/g, "").split(/[^a-z0-9]+/).filter((w) => w.length > 3));
+/**
+ * One form for a word and its plural, in English and Spanish alike: a final "s" and then a final "e" come off, so
+ * "files" and "file" are both "fil", "clientes" and "cliente" "client", "boxes" and "box" "box", "errores" and "error" "error".
+ */
+function plural(w) {
+  let x = w;
+  if (x.length > 3 && x.endsWith("s") && !x.endsWith("ss")) x = x.slice(0, -1);
+  if (x.length > 3 && x.endsWith("e")) x = x.slice(0, -1);
+  return x;
+}
+const words = (s) => new Set(String(s).toLowerCase().normalize("NFD").replace(/[\u0300-\u036F]/g, "").split(/[^a-z0-9]+/).filter((w) => w.length > 3).map(plural));
 function jaccard(a, b) {
   const A = words(a), B = words(b);
   if (!A.size || !B.size) return 0;
@@ -396,8 +406,12 @@ function jaccard(a, b) {
 function overlap(a, b) {
   const A = words(a), B = words(b);
   if (A.size < 3 || B.size < 3) return 0;
+  // A word counts as found when the other text has it, another form of it, or a word of the same meaning in the other
+  // language ("factura" for "invoice"), so the same note written in Spanish and in English is seen as the same.
+  const W = require("./words"), forms = (w) => [w, W.stem(w), ...W.sameMeaning(w), ...W.sameMeaning(W.stem(w))];
+  const Bx = new Set([...B].flatMap(forms));
   let n = 0;
-  for (const w of A) if (B.has(w)) n++;
+  for (const w of A) if (forms(w).some((x) => Bx.has(x))) n++;
   return n / Math.min(A.size, B.size);
 }
 // ---- search tokens (used by BM25 in find.js and by sleep's page review) ----
@@ -408,7 +422,7 @@ const STOPWORDS = new Set(("the and for are but not you all any can had her was 
 function tokenize(s) {
   return String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036F]/g, "")
     .split(/[^a-z0-9]+/).filter((w) => w.length > 1 && !STOPWORDS.has(w))
-    .map((w) => (w.length > 4 && w.endsWith("es") && !w.endsWith("ses") ? w.slice(0, -2) : w.length > 3 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w));
+    .map(plural);
 }
 // ---- lesson strength (sidecar file; sleep never edits a lesson page to record it) ----
 function readStrength(P) {

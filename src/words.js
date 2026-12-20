@@ -70,6 +70,11 @@ const GROUPS = [
   "repository repo repositorio",
 // Each word also as its plural is stored, since tokenize() cuts plurals unevenly ("invoices" is "invoic").
   "send enviar envio mandar",
+  "certificate cert certificado",
+  "always siempre", "never nunca", "before antes", "after despues",
+  "push pushear subir", "pull bajar", "check chequear verificar comprobar", "use usar", "customer client cliente",
+  "commit commitear", "write escribir", "read leer", "close cerrar", "open abrir", "start empezar arrancar comenzar",
+  "finish terminar", "change cambio cambiar", "add agregar anadir", "remove quitar sacar", "save guardar",
   "renew renewal renovar renovacion",
   "cancel cancelar cancelacion",
   "book booking reservar reserva",
@@ -86,7 +91,9 @@ const GROUPS = [
 const ENDINGS = new Set(("ar er ir o a as an amos emos imos ais ado ada ados adas ido ida idos idas ando iendo e es en emo "
   + "aste iste aron ieron io ia ian aba aban abamos ara aran ue uen ues ia ias ian are aria arian ando "
   // and the same with a final "s" already cut by tokenize() ("desplegamos" is stored as "desplegamo")
-  + "amo emo imo ai abamo").split(" ").concat([""]));
+  + "amo emo imo ai abamo"
+  // and with a final "e" cut too ("desplegue" is stored as "desplegu", "desplegaste" as "desplegast")
+  + " u ast ist").split(" ").concat([""]));
 // Words that look like a verb form but are mostly something else ("publico" is usually "public").
 const NOT_A_FORM = new Set(["publico", "publica", "actual", "actuale", "prueba"]);
 /** True when a and b are the same word, or forms of one Spanish verb: a shared stem and a verb ending after it. */

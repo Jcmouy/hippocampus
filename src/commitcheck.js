@@ -37,13 +37,16 @@ function match(P, text, cfg = L.config(P).loops, cwd = "") {
   const D = require("./deadends"), here = cwd ? D.projectOf(cwd) : "";
   const C = new Set(L.tokenize(text));
   if (C.size < 2) return [];
+  // The commit and the loop may be in different languages ("send invoice to Dana" for "Mandar la factura a Dana").
+  const W = require("./words"), forms = (/** @type {string} */ w) => [w, W.stem(w), ...W.sameMeaning(w)];
+  const Cx = new Set([...C].flatMap(forms));
   const rows = [];
   for (const l of L.openLoops(P)) {
     const tag = ((l.match(/^\d{4}-\d{2}-\d{2} \(([^)]*)\)/) || [])[1] || "").toLowerCase();
     if (here && tag && !D.inProject({ project: tag }, cwd)) continue;
     const T = [...new Set(L.tokenize(head(l)))];
     if (T.length < 2) continue;
-    const shared = T.filter((w) => C.has(w)).length, cover = shared / Math.min(T.length, C.size);
+    const shared = T.filter((w) => forms(w).some((x) => Cx.has(x))).length, cover = shared / Math.min(T.length, C.size);
     if (shared >= cfg.minTerms && cover >= cfg.minCoverage) rows.push({ l, cover, shared });
   }
   return rows.sort((a, b) => b.shared - a.shared || b.cover - a.cover).slice(0, cfg.maxHints);
@@ -128,9 +131,9 @@ function headOf(dir) {
  *  (a colon or brackets: "Temp sensor readings" and "Todo app" are not), after a "feat(cart):" prefix too ("WIP
  *  checkout", "TODO: wire the form", "[temp] stub"; not "Remove the WIP banner"), "[WIP]" or "(WIP)" anywhere, "work in
  *  progress", or a fixup!/squash!/amend! commit. */
-const UNFINISHED = /^(?:fixup!|squash!|amend!)|^(?:\w+(?:\([^)]*\))?!?:\s*)?(?:wip(?:[:\s-]|$)|(?:todo|fixme|temp|tmp)(?::|$)|[[(](?:wip|todo|fixme|temp|tmp)[\])])|[[(]wip[\])]|\b(?:work in progress|half done|not done yet)\b/i;
+const UNFINISHED = /^(?:fixup!|squash!|amend!)|^(?:\w+(?:\([^)]*\))?!?:\s*)?(?:wip(?:[:\s-]|$)|(?:todo|fixme|temp|tmp)(?::|$)|[[(](?:wip|todo|fixme|temp|tmp)[\])])|[[(]wip[\])]|\b(?:work in progress|half done|not done yet|a medias|sin terminar|falta terminar|en progreso|incompleto)\b/i;
 /** Its words without the WIP markers, for comparing it with later commits and open loops. */
-const workWords = (/** @type {string} */ s) => L.tokenize(String(s).replace(/^(?:fixup!|squash!|amend!)\s*/i, "").replace(/^[[(]?(?:todo|fixme|temp|tmp)[\])]?(?=[:\s-]|$)/i, " ").replace(/\b(?:wip|work in progress|half done|not done yet)\b/gi, " "));
+const workWords = (/** @type {string} */ s) => L.tokenize(String(s).replace(/^(?:fixup!|squash!|amend!)\s*/i, "").replace(/^[[(]?(?:todo|fixme|temp|tmp)[\])]?(?=[:\s-]|$)/i, " ").replace(/\b(?:wip|work in progress|half done|not done yet|a medias|sin terminar|falta terminar|en progreso|incompleto)\b/gi, " "));
 /**
  * Commits that landed in the repository at cwd since the last session start there, made outside Claude Code (by hand,
  * in another editor, or merged on GitHub and pulled), that may finish open loops: the same word match as after a

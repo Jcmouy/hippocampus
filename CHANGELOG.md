@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.49
+The same in Spanish and English.
+- **Errors in Spanish count as errors.** A Windows set to Spanish says `no se reconoce`, `No se encuentra el archivo`, `Acceso denegado` or `no se pudo`. Those lines now count as errors the way their English versions do, so known errors and the warning before a repeated mistake work there too.
+- **A commit closes a to-do in the other language.** `send invoice to Dana` now closes the to-do `Mandar la factura a Dana`, and the other way round, through the same word groups search already uses (send/mandar/enviar, certificate/certificado, and about twenty more common verbs and nouns).
+- **The same note in either language is one note.** A lesson written in Spanish and the same lesson in English now count as a duplicate, so it is reinforced instead of saved twice.
+- **Plurals match in both languages.** `clientes` finds `cliente`, `mensajes` finds `mensaje`, `files` finds `file`, in search and everywhere words are compared.
+- **An unfinished commit is noticed in Spanish.** `a medias`, `sin terminar`, `en progreso` and `incompleto` now count like `wip`.
+
 ## 0.10.48
 From real use.
 - **doctor no longer mistakes your own hooks for Hippocampus.** It looked only at the file name, so a hook of your own called `session-start.js` made it warn of a duplicate manual install (and suggest `hippo uninstall`, which would have done nothing), and without the plugin it counted that hook as Hippocampus installed. It now uses the same test as `uninstall`: the hook's path points into Hippocampus.
