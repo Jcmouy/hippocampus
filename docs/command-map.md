@@ -1,6 +1,6 @@
 # Command map
 
-What starts each `hippo` command in Hippocampus 0.10.46, and how the commands feed each other. 15 commands run on their own at some point; 11 run only by hand. Steps that change your memory (apply, accept, archive) always wait for your yes, even when the command that proposes them runs on its own.
+What starts each `hippo` command in Hippocampus 0.10.47, and how the commands feed each other. 15 commands run on their own at some point; 11 run only by hand. Steps that change your memory (apply, accept, archive) always wait for your yes, even when the command that proposes them runs on its own.
 
 ```mermaid
 flowchart TB
@@ -67,8 +67,8 @@ flowchart TB
 | Command | Started by | What it does |
 |---|---|---|
 | `cue` | Session start | Builds the short note Claude reads first: to-dos, reminders, candidates and warnings. |
-| `sleep` | Session end; at start, any session left unprocessed | Consolidates each session: writes an episode and proposes lessons, to-dos, known errors and dead ends. |
-| `weekly` | Session start, once a week | Runs nine commands in the background and gathers what they find in one list with Start here. |
+| `sleep` | Session end; at start, any session left unprocessed | Consolidates each session: writes an episode, notes what you asked for, and proposes lessons, to-dos, known errors, dead ends and, when a task comes back, a procedure. |
+| `weekly` | Session start, once a week | Runs nine commands in the background and gathers what they find in one list with Start here, including the offer to make a much-used procedure a skill. |
 | `batch` | Weekly check | Gathers routine to-do fixes for one yes, with undo. |
 | `candidates` | Weekly check (tidy); sleep adds proposals | Queue of what was learned, to accept or reject one by one. |
 | `decay` | Weekly check | Pages to re-check or archive, old to-dos, forgotten stashes and branches. |
