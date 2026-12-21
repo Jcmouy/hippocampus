@@ -424,6 +424,10 @@ function tokenize(s) {
     .split(/[^a-z0-9]+/).filter((w) => w.length > 1 && !STOPWORDS.has(w))
     .map(plural);
 }
+/** Hook failures logged by hooks/_io.js failed(), newest last: [{ ts, hook, error, at }]. */
+function hookErrors(P, sinceMs = 0) {
+  return readJsonl(path.join(P.vault, ".hook-errors.jsonl")).filter((x) => x && x.hook && Date.parse(x.ts) > sinceMs);
+}
 // ---- lesson strength (sidecar file; sleep never edits a lesson page to record it) ----
 function readStrength(P) {
   try { const s = JSON.parse(fs.readFileSync(P.strength, "utf8")); return { lessons: s.lessons || {}, archived: s.archived || [] }; } catch { return { lessons: {}, archived: [] }; }
@@ -683,6 +687,7 @@ function hintLines(P, session, maxTokens, header) {
 const hookContext = (event, text) => JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: text } });
 
 module.exports = {
+  hookErrors,
   tokenize, STOPWORDS, stripPrivate, stripBom, readStrength, writeStrength, reinforce, lessonEvent, lessonScore, markLesson,
   expandHome, vaultDir, paths, config, DEFAULTS, noteLanguage, redact, stripInvisible, suspicious, tokensEst, capTokens,
   SECRET_PATTERNS, INJECTION_RES, INVISIBLE_TEST, listTranscripts, readTranscript, outsideTool, parseFrontmatter, fmOf, walk,

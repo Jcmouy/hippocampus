@@ -45,5 +45,5 @@ try {
   try { require("../src/repeat").renew(P); } catch {}
   // The loops it shows are logged with the session id, so hippo decay can name reminders shown again and again but never touched.
   process.stdout.write(require("../src/cue").build(P, input.cwd || process.cwd(), { log: true, session: String(input.session_id || ""), extra }));
-} catch {}
+} catch (e) { require("./_io").failed("session-start", e); }
 process.exit(0);

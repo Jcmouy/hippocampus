@@ -46,5 +46,5 @@ try {
       if (h.lines.length) process.stdout.write(L.hookContext("PreToolUse", h.text().trimEnd()));
     }
   }
-} catch {}
+} catch (e) { require("./_io").failed("read-guard", e); }
 process.exit(0);

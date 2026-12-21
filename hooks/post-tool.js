@@ -71,5 +71,5 @@ try {
     if (input.hook_event_name === "PostToolUseFailure") F.failed(P, sid, cmd, textOf([input.error, input.tool_response, input.tool_output]).join("\n").slice(-20000));
     else F.worked(P, sid, cmd);
   }
-} catch {}
+} catch (e) { require("./_io").failed("post-tool", e); }
 process.exit(0);

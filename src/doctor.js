@@ -64,6 +64,11 @@ function check(P) {
     const S = require("./stale"), old = S.scan(P, process.cwd());
     ok(!old.length, old.length ? `instruction files name ${old.length} old command(s) that no longer exist:\n${old.map((x) => `       - ${S.label(x)}`).join("\n")}` : "instruction files (CLAUDE.md) name no old commands", "change those lines to the hippo command; Hippocampus never edits a CLAUDE.md itself");
   }
+  {
+    const errs = L.hookErrors(P, Date.now() - 7 * 864e5);
+    const by = [...errs.reduce((m, x) => m.set(`${x.hook}: ${x.error}${x.at ? ` (${x.at})` : ""}`, (m.get(`${x.hook}: ${x.error}${x.at ? ` (${x.at})` : ""}`) || 0) + 1), new Map())];
+    ok(!errs.length, errs.length ? `hooks failed ${errs.length} time(s) in the last 7 days:\n${by.slice(0, 5).map(([k, n]) => `       - ${n}x ${L.redact(k).slice(0, 160)}`).join("\n")}` : "no hook failed in the last 7 days", "update Hippocampus, then re-run; if it keeps failing, report the lines above (they hold no message text) at the project's GitHub issues");
+  }
   // Check the very claude that sleep and bench will run, started the same way (no model call: --version only).
   const sl = require("./sleep");
   const bin = sl.claudeBin();

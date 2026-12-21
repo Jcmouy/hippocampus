@@ -16,5 +16,5 @@ try {
   }
   // The access log moves its oldest entries to an archive about once a month (decay.accessKeepDays).
   if (fs.existsSync(P.vault)) L.trimAccess(P);
-} catch {}
+} catch (e) { require("./_io").failed("session-end", e); }
 process.exit(0);

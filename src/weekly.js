@@ -14,7 +14,7 @@ const L = require("./lib");
 
 const BIN = path.join(__dirname, "..", "bin", "hippo.js");
 const MAX_LINES = 60;
-const IGNORE = [".weekly-report.md", ".weekly.lock", ".weekly-history.json", ".weekly-seen.json", ".weekly-offers.json", ".batch-undo.json", ".asks.jsonl", ".version-seen", ".doctor-report.txt"];
+const IGNORE = [".weekly-report.md", ".weekly.lock", ".weekly-history.json", ".weekly-seen.json", ".weekly-offers.json", ".batch-undo.json", ".asks.jsonl", ".version-seen", ".doctor-report.txt", ".hook-errors.jsonl"];
 // Search-test lines the user already went through in a reviewed check: shown again, but not counted, until they change.
 const seenFile = (P) => path.join(P.vault, ".weekly-seen.json");
 const seenKey = (line) => line.replace(/^(Missed|Suggested)(?: \(seen before\))?: /, "$1: ").replace(/\. (?:Add|Make|To keep) .*$/, "");
@@ -164,6 +164,13 @@ function skillLines(P) {
     const key = `ask:${L.slug(r.ask)}`;
     if (!done.has(key)) out.push(`- Offer [${key}]: "${r.ask}" was asked in ${r.sessions} sessions (${r.days.join(", ")}) and no procedure page covers it. On a yes, Claude writes the steps down with the user as a procedure page, which can become a skill later.`);
   }
+  // Sessions sleep gave up on after two real failures: the start note names them once, and the weekly check offers the
+  // retry, so they are not lost when that one line was missed. Once retried, the offer goes away by itself.
+  try {
+    const f = require("./sleep").backlog(P).failed;
+    const key = f.length ? `sleep-retry:${f.map((x) => x.session.slice(0, 8)).sort().join(",").slice(0, 60)}` : "";
+    if (f.length && !done.has(key)) out.unshift(`- Offer [${key}]: sleep could not learn from ${f.length === 1 ? "1 recent session" : `${f.length} recent sessions`} after two tries (last error: ${L.redact(f[f.length - 1].error).slice(0, 80)}). On a yes, run hippo sleep --catchup --retry (one model call per session, within the daily cap).`);
+  } catch {}
   return out.slice(0, 3);
 }
 

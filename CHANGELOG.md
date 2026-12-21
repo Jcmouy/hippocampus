@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.10.51
+The start note says the right thing, and failures are no longer silent.
+- **A quick question no longer hides your last session.** 0.10.50 named the newest session in a folder while sleep had not learned from it, so a one-line question asked there took the place of the real work, marked as "not learned from yet" though a session that short never is. Sessions too short for sleep are now passed over, and the newest real one (or the last episode) is named.
+- **Signed out is told as signed out.** When the claude command that sleep runs is not signed in, the start note now says to run claude and sign in with /login, instead of saying it waits for the plan's usage limit. A busy service waits 15 minutes.
+- **The real reset time.** Limit messages that give the time in words ("resets 3pm", "resets 3:30pm", "resets Mon 9am") are now read in your time zone, so the start note gives the real time and sleep does not try again every hour in between.
+- **bench --key leaves a record.** Pointing a golden question at another page now moves the page's `updated:` to today and adds a line to `log.md`, like the other commands that edit a page.
+- **A hook that fails is noticed.** A hook never breaks a session, so a failure used to leave no trace. Each one now leaves a line in `.hook-errors.jsonl` (local, git-ignored, never the hook's input): the next session start says once which hook failed and how often, and `hippo doctor` lists the failures of the last 7 days.
+- **Retry from the weekly check.** Sessions sleep gave up on are also offered for a retry in the weekly check's Start here, so they are not lost when the one line in the start note was missed. The offer goes away once they are retried.
+
 ## 0.10.50
 Sleep waits out a plan limit, and says what it could not do.
 - **A plan limit no longer loses sessions.** When your plan's usage limit was reached, each call sleep made failed, two failures made it give up on that session for good, and every failure counted toward the day's cap. Now sleep sees the limit, makes no more calls until it resets (the time claude gives, or an hour), counts nothing, and the first session start after the reset learns from the sessions that waited. The start note says so in one line while it waits. Sessions given up on for this reason under 0.10.49 or earlier are tried again.

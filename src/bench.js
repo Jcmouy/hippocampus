@@ -137,7 +137,11 @@ function setKey(P, start, page) {
   const h = hits[0], from = h.m[2];
   if (from === page) return `the question already expects [[${page}]]`;
   lines[h.i] = h.l.replace(/\| page: [a-z0-9-]+ \|/, `| page: ${page} |`);
+  // Like every other edit of a wiki page: updated: moves to today, and log.md says what changed and that it was approved.
+  const close = lines.indexOf("---", 1);
+  for (let i = 1; i < close; i++) if (/^updated:/.test(lines[i])) lines[i] = `updated: ${L.today()}`;
   L.writeAtomic(f, lines.join(eol));
+  try { fs.appendFileSync(path.join(P.wiki, "log.md"), `\n## [${L.today()}] refactor | Golden question key\n"${h.m[1].trim().slice(0, 70)}" now expects [[${page}]] (was [[${from}]]), as hippo bench suggested. Approved by the user.\n`); } catch {}
   return `"${h.m[1].trim().slice(0, 70)}" now expects [[${page}]] (was [[${from}]])`;
 }
 

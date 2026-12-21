@@ -55,19 +55,26 @@ function unlearned(P, cwd, episodeDay, current) {
   if (!cwd) return null;
   const enc = (/** @type {string} */ p) => String(p).replace(/[^A-Za-z0-9]/g, "-").toLowerCase();
   const here = enc(cwd);
-  const t = L.listTranscripts(P).find((x) => enc(x.dir) === here && x.session !== current && !(current && x.session.startsWith(current)));
-  if (!t || t.size > 5 * 1024 * 1024) return null;
-  const day = L.dayOf(new Date(t.mtime).toISOString()) || "";
-  if (!day || (episodeDay && day < episodeDay)) return null;
   let st = {};
   try { st = JSON.parse(fs.readFileSync(P.sleepState, "utf8")) || {}; } catch {}
-  const done = (st.processed || {})[t.session];
-  if (done && !done.short) return null;
-  let tr;
-  try { tr = L.readTranscript(t.file); } catch { return null; }
-  const text = L.stripInvisible(String(tr.title || "").trim()) || require("./asks").fromTranscript(tr);
-  if (!text || L.suspicious(text)) return null;
-  return { day, text: L.redact(L.stripPrivate(text)).replace(/\s+/g, " ").slice(0, 140) };
+  const min = L.config(P).sleep.minUserTurns || 3;
+  // Newest first, at most 5 read: a quick question (too short for sleep, so never an episode) is passed over and does
+  // not stand in for the last real session; one sleep already learned from ends the look, since its episode is the line.
+  const mine = L.listTranscripts(P).filter((x) => enc(x.dir) === here && x.session !== current && !(current && x.session.startsWith(current))).slice(0, 5);
+  for (const t of mine) {
+    const day = L.dayOf(new Date(t.mtime).toISOString()) || "";
+    if (!day || (episodeDay && day < episodeDay)) return null;
+    const done = (st.processed || {})[t.session];
+    if (done && !done.short) return null;
+    if (done || t.size > 5 * 1024 * 1024) continue;
+    let tr;
+    try { tr = L.readTranscript(t.file); } catch { continue; }
+    if (tr.turns.filter((x) => x.role === "U").length < min) continue;
+    const text = L.stripInvisible(String(tr.title || "").trim()) || require("./asks").fromTranscript(tr);
+    if (!text || L.suspicious(text)) continue;
+    return { day, text: L.redact(L.stripPrivate(text)).replace(/\s+/g, " ").slice(0, 140) };
+  }
+  return null;
 }
 /** Branch names that say nothing about the work. */
 const PLAIN_BRANCHES = /^(main|master|develop|dev|trunk|staging|production|prod|release|head)$/i;
@@ -294,11 +301,29 @@ function build(P, cwd, opts = {}) {
   const notes = L.newInboxNotes(P).length;
   if (notes) lines.push(`New notes in inbox.md since the last review: ${notes} (reviewed in "/brain inbox" too)`);
 
+  // A hook that failed stays silent in its session (it must not break it): the failures since the last time they were
+  // told are said once here, with the last one, and hippo doctor lists them.
+  try {
+    const toldAt = Math.max(0, ...L.readJsonl(P.access).filter((a) => a.tool === "cue-hook-errors").map((a) => Date.parse(a.ts) || 0));
+    const errs = L.hookErrors(P, toldAt);
+    if (errs.length) {
+      const last = errs[errs.length - 1], hooks = [...new Set(errs.map((x) => x.hook))];
+      lines.push(`Hippocampus hook${hooks.length > 1 ? "s" : ""} ${hooks.join(", ")} failed ${errs.length === 1 ? "once" : `${errs.length} times`} since ${L.dayOf(errs[0].ts) || errs[0].ts.slice(0, 10)} (last: ${last.hook}: ${L.redact(String(last.error)).slice(0, 100)}${last.at ? ` at ${last.at}` : ""}). Its reminders may have been missing. Tell the user once; hippo doctor lists the failures.`);
+      if (opts.log) L.logAccess(P, "cue-hook-errors", { n: errs.length });
+    }
+  } catch {}
   // Sleep that waits for the plan's usage limit, or gave up on sessions after two failed tries: said here, since it runs
   // in the background and nothing else would show it. A session it gave up on is named once.
   try {
     const bl = require("./sleep").backlog(P);
-    if (bl.pausedUntil) lines.push(`Learning from sessions is waiting for the plan's usage limit to reset (about ${new Date(bl.pausedUntil).toTimeString().slice(0, 5)}); the sessions since then are learned from at the first session start after it, at no extra step.`);
+    if (bl.pausedUntil) {
+      const d = new Date(bl.pausedUntil), when = `${d.toDateString() === new Date().toDateString() ? "" : `${d.toDateString().slice(0, 3)} `}${d.toTimeString().slice(0, 5)}`;
+      lines.push(bl.kind === "signed-out"
+        ? `Learning from sessions is paused: the claude command it runs is not signed in. Tell the user once: run claude in a terminal and sign in with /login. It tries again after ${when}, and the sessions since then are learned from then.`
+        : bl.kind === "busy"
+          ? `Learning from sessions paused because Claude's service was busy; it tries again after ${when}, at no extra step.`
+          : `Learning from sessions is waiting for the plan's usage limit to reset (about ${when}); the sessions since then are learned from at the first session start after it, at no extra step.`);
+    }
     const told = new Set(L.readJsonl(P.access).filter((a) => a.tool === "cue-sleep-failed").flatMap((a) => a.keys || []));
     const fresh = bl.failed.filter((f) => !told.has(f.session.slice(0, 12)));
     if (fresh.length) {

@@ -1,6 +1,6 @@
 # Command map
 
-What starts each `hippo` command in Hippocampus 0.10.50, and how the commands feed each other. 16 commands run on their own at some point; 10 run only by hand. Steps that change your memory (apply, accept, archive) always wait for your yes, even when the command that proposes them runs on its own.
+What starts each `hippo` command in Hippocampus 0.10.51, and how the commands feed each other. 16 commands run on their own at some point; 10 run only by hand. Steps that change your memory (apply, accept, archive) always wait for your yes, even when the command that proposes them runs on its own.
 
 ```mermaid
 flowchart TB
@@ -82,7 +82,7 @@ flowchart TB
 | `errors` | Before and after each of Claude's commands | Known errors and their fix: warns before one repeats. |
 | `deadends` | Your messages, commands and plans; the start note | Approaches already tried that did not hold. |
 | `recall` | Claude when asked (skill or MCP) | Searches past sessions by project or repo. |
-| `doctor` | End of `init` and `install`; at session start, in the background, after Hippocampus updates | Checks the installation, including old lines in a CLAUDE.md; after an update, the next start names what failed, once. |
+| `doctor` | End of `init` and `install`; at session start, in the background, after Hippocampus updates | Checks the installation, including old lines in a CLAUDE.md and hooks that failed in the last 7 days; after an update, the next start names what failed, once. |
 | `metrics` | By hand | The system's health; `--unused` lists what did nothing in 30 days. |
 | `scan` | By hand | Looks for secrets and hidden text in any folder. |
 | `pack` | By hand | Exports or imports lessons as a clean file. |

@@ -10,7 +10,7 @@ try {
   const L = require("../src/lib");
   const P = L.paths(L.vaultDir(process.argv.slice(2)));
   if (input.session_id && fs.existsSync(P.vault)) { require("../src/readguard").reset(P, String(input.session_id)); L.forgetSeen(P, String(input.session_id)); }
-} catch {}
+} catch (e) { require("./_io").failed("pre-compact", e); }
 process.stdout.write(`When summarizing, keep these verbatim or nearly so, because later work depends on them:
 - decisions taken and the reason for each;
 - corrections or preferences the user stated (their words);

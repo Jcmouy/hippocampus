@@ -34,11 +34,39 @@ const MAX_ATTEMPTS = 2; // failed model calls per session before sleep stops ret
 // A call refused because the plan's usage limit is reached, the service is busy or claude is not signed in: no fault of the
 // session's, so it does not count as a failed try, costs nothing, and sleep waits until the limit resets.
 const LIMITED = /usage limit|limit reached|limit will reset|rate.?limit|too many requests|\b429\b|overloaded|\b529\b|credit balance|out of credits|quota|not logged in|please run \/login|invalid api key|authentication/i;
-/** When a limited call may work again: the reset time claude gives ("...|1734567890"), else in an hour. */
+/** Why a call was refused: "signed-out" (claude needs a sign-in), "busy" (the service is overloaded) or "limit". */
+function limitKind(text) {
+  const t = String(text || "");
+  if (/not logged in|please run \/login|invalid api key|authentication|oauth token/i.test(t)) return "signed-out";
+  if (/overloaded|\b529\b/i.test(t)) return "busy";
+  return "limit";
+}
+const DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+/**
+ * When a refused call may work again: the reset time claude gives, as "...|1734567890" or in words ("resets 3pm",
+ * "resets 3:30pm", "resets Mon 9am", read in this computer's time zone); else in 15 minutes when the service was busy
+ * and in an hour otherwise.
+ */
 function resetAt(text, now = Date.now()) {
-  const m = String(text || "").match(/\|(\d{10})\b/);
-  const t = m ? +m[1] * 1000 : 0;
-  return t > now && t < now + 7 * 864e5 ? t : now + 60 * 60 * 1000;
+  const t = String(text || "");
+  const m = t.match(/\|(\d{10})\b/);
+  const e = m ? +m[1] * 1000 : 0;
+  if (e > now && e < now + 8 * 864e5) return e;
+  const w = t.match(/\bresets?\s+(?:at\s+)?(?:(sun|mon|tue|wed|thu|fri|sat)[a-z]*\.?,?\s+)?(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b/i);
+  if (w) {
+    let h = +w[2];
+    const min = +(w[3] || 0), ap = (w[4] || "").toLowerCase();
+    if (ap === "pm" && h < 12) h += 12;
+    if (ap === "am" && h === 12) h = 0;
+    if (h < 24 && min < 60) {
+      const d = new Date(now);
+      d.setHours(h, min, 0, 0);
+      if (w[1]) { const want = DAYS.indexOf(w[1].toLowerCase()); let add = (want - d.getDay() + 7) % 7; if (!add && d.getTime() <= now) add = 7; d.setDate(d.getDate() + add); }
+      else if (d.getTime() <= now) d.setDate(d.getDate() + 1);
+      if (d.getTime() > now && d.getTime() < now + 8 * 864e5) return d.getTime();
+    }
+  }
+  return now + (limitKind(t) === "busy" ? 15 : 60) * 60 * 1000;
 }
 /** A session sleep stopped trying after MAX_ATTEMPTS real failures (a limit never counts as one). */
 const gaveUpOn = (f, size) => !!f && f.attempts >= MAX_ATTEMPTS && !LIMITED.test(String(f.error || "")) && size <= 2 * (f.size || 1);
@@ -48,7 +76,8 @@ function backlog(P, now = Date.now()) {
   try { s = JSON.parse(fs.readFileSync(P.sleepState, "utf8")) || {}; } catch {}
   const failed = Object.entries(s.failed || {}).filter(([, f]) => gaveUpOn(f, f.size || 0) && now - Date.parse(f.at) < 14 * 864e5)
     .map(([session, f]) => ({ session, at: f.at, error: String(f.error || "").slice(0, 120) }));
-  return { failed, pausedUntil: s.pausedUntil && s.pausedUntil > now ? s.pausedUntil : 0, reason: s.pausedUntil > now ? String(s.pauseReason || "") : "" };
+  const on = s.pausedUntil && s.pausedUntil > now;
+  return { failed, pausedUntil: on ? s.pausedUntil : 0, reason: on ? String(s.pauseReason || "") : "", kind: on ? s.pauseKind || limitKind(s.pauseReason) : "" };
 }
 const WIKI_PROPOSAL_TYPES = ["synthesis", "concept", "entity", "comparison", "procedure"];
 const LESSON_KINDS = ["mistake", "preference", "environment", "process"];
@@ -777,7 +806,7 @@ function run(argv) {
     let text, cost;
     try { ({ text, cost } = runModel(P, cfg, PROMPT(tr, body, reviewed, shownL, cfg.language, shownLoops, shownRej, shownDead, require("./candidates").heldBack(P), sessionEvents(P, tr, conf.automation.sleepEvents)))); }
     catch (e) {
-      if (e.limited) { const s = state(); s.pausedUntil = e.limited; s.pauseReason = String(e.message).slice(0, 160); save(s); throw e; }
+      if (e.limited) { const s = state(); s.pausedUntil = e.limited; s.pauseReason = String(e.message).slice(0, 160); s.pauseKind = limitKind(e.message); save(s); throw e; }
       if (e.ran) charge(e.cost || 0); return fail(e);
     }
     charge(cost);
@@ -808,11 +837,11 @@ function run(argv) {
     log(`sleep: ${queue.length} session(s) to process${DRY ? " (dry run: no model call)" : ""}`);
     // While the plan's limit holds, no call is made: the sessions wait and the next catch-up after the reset takes them.
     const paused = !DRY && !FORCE && s.pausedUntil > Date.now();
-    if (paused && queue.length) log(`sleep: waiting for the plan's usage limit to reset (${new Date(s.pausedUntil).toISOString()}); ${queue.length} session(s) wait`);
+    if (paused && queue.length) log(`sleep: ${({ "signed-out": "claude is not signed in; trying again", busy: "the service was busy; trying again" })[s.pauseKind || ""] || "waiting for the plan's usage limit to reset"} (${new Date(s.pausedUntil).toISOString()}); ${queue.length} session(s) wait`);
     for (const t of paused ? [] : queue.slice(0, 3)) {
       try { log(t.session.slice(0, 8), JSON.stringify(processOne(t))); } catch (e) { log("sleep error:", t.session.slice(0, 8), e.message); if (/** @type {any} */ (e).limited) break; }
     }
-    if (!DRY && !paused && s.pausedUntil && s.pausedUntil <= Date.now()) { const s2 = state(); if (s2.pausedUntil && s2.pausedUntil <= Date.now()) { delete s2.pausedUntil; delete s2.pauseReason; save(s2); } }
+    if (!DRY && !paused && s.pausedUntil && s.pausedUntil <= Date.now()) { const s2 = state(); if (s2.pausedUntil && s2.pausedUntil <= Date.now()) { delete s2.pausedUntil; delete s2.pauseReason; delete s2.pauseKind; save(s2); } }
     // Candidates nobody reviewed for review.expireDays leave the queue (undo brings one back).
     if (!DRY) { try { const old = require("./candidates").expire(P); if (old.length) log(`expired ${old.length} unreviewed candidate(s)`); } catch (e) { log("expire error:", e.message); } }
     // Notes Claude Code's own auto memory saved since the last run join the review queue (model-free; see src/automem.js).
@@ -822,5 +851,5 @@ function run(argv) {
     if (!DRY) { try { const ok = require("./autoaccept").run(P); if (ok.length) log("auto-accepted:", ok.map((x) => x.id).join(", ")); } catch (e) { log("auto-accept error:", e.message); } }
   } finally { if (!DRY) unlock(); }
 }
-module.exports = { run, backlog, resetAt, LIMITED, sessionEvents, writeOutputs, originOf, editedPages, editedRepos, relatedDeadEnds, buildInput, inputStats, detectRepos, PROMPT, languageRule, relatedPages, relatedLessons, relatedLoops, relatedRejected, repoDocs, runModel, claudeBin, spawnClaude, winQuote, npmTarget };
+module.exports = { run, backlog, resetAt, limitKind, LIMITED, sessionEvents, writeOutputs, originOf, editedPages, editedRepos, relatedDeadEnds, buildInput, inputStats, detectRepos, PROMPT, languageRule, relatedPages, relatedLessons, relatedLoops, relatedRejected, repoDocs, runModel, claudeBin, spawnClaude, winQuote, npmTarget };
 if (require.main === module) run(process.argv.slice(2));

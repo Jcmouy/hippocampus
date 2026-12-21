@@ -80,5 +80,5 @@ try {
     const out = hint(P, readStdin());
     if (out) process.stdout.write(out);
   }
-} catch {}
+} catch (e) { require("./_io").failed("prompt-hint", e); }
 process.exit(0);

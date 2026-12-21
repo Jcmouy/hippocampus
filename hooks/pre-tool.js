@@ -114,5 +114,5 @@ try {
       process.stdout.write(L.hookContext("PreToolUse", (input.tool_name === "ExitPlanMode" ? PLAN_HEADER : HEADER) + "\n" + lines.join("\n")));
     }
   }
-} catch {}
+} catch (e) { require("./_io").failed("pre-tool", e); }
 process.exit(0);
