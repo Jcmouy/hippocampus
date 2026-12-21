@@ -42,6 +42,33 @@ const loopKey = (/** @type {string} */ l) => require("crypto").createHash("sha1"
  * @param {string} cwd
  * @param {{log?: boolean, session?: string}} [opts]
  */
+/**
+ * The newest earlier session in this folder that sleep has not consolidated and that is newer than the last episode
+ * here: { day, text } from its title or first message (private text removed), or null. Only that one transcript is read,
+ * and not when it is over 5 MB.
+ * @param {any} P
+ * @param {string} cwd
+ * @param {string} episodeDay
+ * @param {string} current
+ */
+function unlearned(P, cwd, episodeDay, current) {
+  if (!cwd) return null;
+  const enc = (/** @type {string} */ p) => String(p).replace(/[^A-Za-z0-9]/g, "-").toLowerCase();
+  const here = enc(cwd);
+  const t = L.listTranscripts(P).find((x) => enc(x.dir) === here && x.session !== current && !(current && x.session.startsWith(current)));
+  if (!t || t.size > 5 * 1024 * 1024) return null;
+  const day = L.dayOf(new Date(t.mtime).toISOString()) || "";
+  if (!day || (episodeDay && day < episodeDay)) return null;
+  let st = {};
+  try { st = JSON.parse(fs.readFileSync(P.sleepState, "utf8")) || {}; } catch {}
+  const done = (st.processed || {})[t.session];
+  if (done && !done.short) return null;
+  let tr;
+  try { tr = L.readTranscript(t.file); } catch { return null; }
+  const text = L.stripInvisible(String(tr.title || "").trim()) || require("./asks").fromTranscript(tr);
+  if (!text || L.suspicious(text)) return null;
+  return { day, text: L.redact(L.stripPrivate(text)).replace(/\s+/g, " ").slice(0, 140) };
+}
 /** Branch names that say nothing about the work. */
 const PLAIN_BRANCHES = /^(main|master|develop|dev|trunk|staging|production|prod|release|head)$/i;
 /**
@@ -231,7 +258,11 @@ function build(P, cwd, opts = {}) {
   // summary or topics) takes the place of the last session here: same line, so the cue does not grow.
   const onBranch = cfg.cue.branchContext !== false && mine ? branchSession(eps.filter((e) => same(e.fm.project) || (Array.isArray(e.fm.projects) ? e.fm.projects : []).some(same)), L.gitBranch(cwd)) : null;
   const last = onBranch || mine || eps[0];
-  if (last) {
+  // A later session here that sleep has not learned from yet (it was short, it waits for the plan's usage limit, or it
+  // failed) would leave the line on an older one: its title or first message stands in, so where you left off is right.
+  const pending = onBranch ? null : unlearned(P, cwd, mine ? String(mine.fm.date || "") : "", String(opts.session || ""));
+  if (pending) lines.push(`Last session here: ${pending.day} - ${pending.text} (not learned from yet)`);
+  else if (last) {
     const summary = L.stripInvisible(String(last.fm.summary || "")).trim().slice(0, 220);
     lines.push(`Last ${onBranch && onBranch !== mine ? "session on this branch's work" : mine ? "session here" : "session (any project)"}: ${last.fm.date} - ${L.stripInvisible(String(last.fm.title || "")).slice(0, 80)}${summary ? ": " + summary : ""}`);
   }
@@ -263,6 +294,19 @@ function build(P, cwd, opts = {}) {
   const notes = L.newInboxNotes(P).length;
   if (notes) lines.push(`New notes in inbox.md since the last review: ${notes} (reviewed in "/brain inbox" too)`);
 
+  // Sleep that waits for the plan's usage limit, or gave up on sessions after two failed tries: said here, since it runs
+  // in the background and nothing else would show it. A session it gave up on is named once.
+  try {
+    const bl = require("./sleep").backlog(P);
+    if (bl.pausedUntil) lines.push(`Learning from sessions is waiting for the plan's usage limit to reset (about ${new Date(bl.pausedUntil).toTimeString().slice(0, 5)}); the sessions since then are learned from at the first session start after it, at no extra step.`);
+    const told = new Set(L.readJsonl(P.access).filter((a) => a.tool === "cue-sleep-failed").flatMap((a) => a.keys || []));
+    const fresh = bl.failed.filter((f) => !told.has(f.session.slice(0, 12)));
+    if (fresh.length) {
+      lines.push(`Learning from ${fresh.length === 1 ? "a recent session" : `${fresh.length} recent sessions`} failed twice and stopped (last error: ${L.redact(fresh[fresh.length - 1].error).slice(0, 90)}). Tell the user once and offer to try again: hippo sleep --catchup --retry`);
+      if (opts.log) L.logAccess(P, "cue-sleep-failed", { keys: fresh.map((f) => f.session.slice(0, 12)) });
+    }
+  } catch {}
+
   const autoDone = require("./autoaccept").recent(P, cfg.lessons.noticeDays);
   if (autoDone.length) lines.push(`Auto-accepted without review (review.autoAccept): ${autoDone.slice(-3).map((d) => `${d.page || (d.deadEnd || d.kind === "dead-end" ? "a dead end" : "a known error")} (${d.id})`).join(", ")}${autoDone.length > 3 ? ` (+${autoDone.length - 3})` : ""} (tell the user once; undo: hippo candidates undo <id>)`);
 
@@ -275,6 +319,8 @@ function build(P, cwd, opts = {}) {
   // An instruction file that still names an old script sends the session to a file that is gone: say so every session
   // until the line changes. It goes first, so a tight budget cuts other lines before it (hippo doctor lists them all).
   try { const old = require("./stale").cueLine(P, cwd); if (old) lines.unshift(old); } catch {}
+  // Lines the session start brings (an update, what doctor found after it) go first too: they are said once.
+  for (const x of (opts.extra || []).slice().reverse()) if (x) lines.unshift(x);
   if (fs.existsSync(P.lintReport)) {
     const rep = fs.readFileSync(P.lintReport, "utf8");
     const m = rep.match(/(\d+) error\(s\), (\d+) warning\(s\)/);

@@ -60,7 +60,7 @@ test("a page opened after a message learns the message's words, and search then 
   assert.deepStrictEqual(names(P, "cobranza"), [], "no page has the word yet");
   W.notePrompt(P, "s1", "donde quedo la cobranza de los clientes? <private>secret plan</private>");
   const learned = W.learnFromRead(P, "s1", file);
-  assert.ok(learned.includes("cobranza") && learned.includes("client"), learned.join(","));
+  assert.ok(learned.includes("cobranza") && learned.includes("clientes"), learned.join(","));
   assert.ok(!learned.some((w) => /secret|plan/.test(w)), "private text is never learned");
   const store = JSON.parse(fs.readFileSync(path.join(v, ".search-words.json"), "utf8"));
   assert.strictEqual(store.billing.cobranza, 1);

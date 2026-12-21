@@ -8,7 +8,7 @@
 // --live also asks the small model each question twice (with the opened page, and with nothing) and checks the expected
 // keywords in both answers. It spends real usage, so it is opt-in, capped by sleep's per-run and per-day budgets,
 // and asks at most --max questions (default 3).
-// Usage: hippo bench [--json] [--live [--max N]]
+// Usage: hippo bench [--json] [--live [--max N]] | --key "<question start>" <page>
 "use strict";
 const fs = require("fs");
 const path = require("path");
@@ -105,11 +105,40 @@ function missed(P, m) {
   return rows.map((r) => {
     const f = pageFile(P, r.page);
     if (!f) return `Missed: "${r.q.slice(0, 80)}" expects [[${r.page}]], which is not in the wiki: fix the answer key.`;
-    const have = new Set(L.tokenize(fs.readFileSync(f, "utf8")));
+    const text = fs.readFileSync(f, "utf8"), have = new Set(L.tokenize(text));
+    // The page that came first holds every expected word and the expected page does not: the key is likely out of date
+    // (the answer moved, or a split put it on another page). One command, on the user's yes, points the key there.
+    const ff = r.first && r.first !== r.page ? pageFile(P, r.first) : "";
+    const kws = r.keywords || [];
+    if (ff && kws.length && has(fs.readFileSync(ff, "utf8"), kws) === kws.length && has(text, kws) < kws.length)
+      return `Missed: "${r.q.slice(0, 80)}" expects [[${r.page}]], but [[${r.first}]] came first and holds the expected answer (${kws.map((k) => `"${k}"`).join(", ")}), which [[${r.page}]] does not. The answer key is likely out of date: on the user's yes, hippo bench --key "${keyStart(r.q)}" ${r.first}`;
     const lack = [...new Set(String(r.q).toLowerCase().split(/[^\p{L}\p{N}_-]+/u).filter((w) => { const t = L.tokenize(w)[0]; return t && t.length > 3 && !have.has(t) && !GENERIC.has(t) && (df.get(t) || 0) <= rare; }))].slice(0, 3);
     const first = r.first ? `[[${r.first}]] came first` : "no page matched";
     return `Missed: "${r.q.slice(0, 80)}" expects [[${r.page}]], ${first}. ${lack.length ? `Add ${lack.map((w) => `"${w}"`).join(", ")} to the aliases or tags of [[${r.page}]]` : `Make [[${r.page}]]'s title or tldr say what the question asks, in its words`}, or fix the answer key if the other page answers it better.`;
   });
+}
+
+/** The start of a question, enough to pick out its line in the answer key. */
+const keyStart = (q) => String(q).replace(/"/g, "").slice(0, 40).trim();
+/**
+ * Points a golden question at another page: the line whose question starts with `start` gets `page: <page>`. The page
+ * must exist. Returns what changed, or throws with the reason. Only the page field changes; nothing else in the file.
+ */
+function setKey(P, start, page) {
+  const f = path.join(P.wiki, "syntheses", "golden-questions.md");
+  if (!fs.existsSync(f)) throw new Error("no wiki/syntheses/golden-questions.md");
+  if (!/^[a-z0-9-]+$/.test(String(page || "")) || !pageFile(P, page)) throw new Error(`no wiki page called ${page}`);
+  const want = String(start || "").replace(/"/g, "").trim().toLowerCase();
+  if (want.length < 8) throw new Error("give the first words of the question (8 letters or more)");
+  const raw = fs.readFileSync(f, "utf8"), eol = raw.includes("\r\n") ? "\r\n" : "\n", lines = raw.split(/\r?\n/);
+  const hits = lines.map((l, i) => ({ l, i, m: l.match(GOLDEN_RE) })).filter((x) => x.m && x.m[1].trim().replace(/"/g, "").toLowerCase().startsWith(want));
+  if (!hits.length) throw new Error(`no golden question starts with "${start}"`);
+  if (hits.length > 1) throw new Error(`${hits.length} golden questions start with "${start}": give more of the question`);
+  const h = hits[0], from = h.m[2];
+  if (from === page) return `the question already expects [[${page}]]`;
+  lines[h.i] = h.l.replace(/\| page: [a-z0-9-]+ \|/, `| page: ${page} |`);
+  L.writeAtomic(f, lines.join(eol));
+  return `"${h.m[1].trim().slice(0, 70)}" now expects [[${page}]] (was [[${from}]])`;
 }
 
 /**
@@ -140,6 +169,11 @@ function suggest(P) {
 
 function run(argv) {
   const P = L.paths(L.vaultDir(argv));
+  if (L.flag(argv, "--key")) {
+    const i = argv.indexOf("--key"), start = argv[i + 1], page = argv[i + 2];
+    try { console.log(setKey(P, start, page)); } catch (e) { console.error(`hippo bench --key: ${/** @type {Error} */ (e).message}`); process.exitCode = 1; }
+    return;
+  }
   const m = measure(P);
   if (!m.questions) { console.log("No golden questions yet. Add lines like this to wiki/syntheses/golden-questions.md:\n- Q: <question> | page: <page-name> | expect: <keyword>; <keyword>"); const s = suggest(P); if (s) console.log(s); return; }
   let lv = null;
@@ -166,5 +200,5 @@ function run(argv) {
     console.log(`Live cost: $${usd.toFixed(4)}`);
   }
 }
-module.exports = { golden, measure, missed, suggest, run };
+module.exports = { golden, measure, missed, suggest, setKey, run };
 if (require.main === module) run(process.argv.slice(2));

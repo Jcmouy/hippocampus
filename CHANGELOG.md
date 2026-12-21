@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.10.50
+Sleep waits out a plan limit, and says what it could not do.
+- **A plan limit no longer loses sessions.** When your plan's usage limit was reached, each call sleep made failed, two failures made it give up on that session for good, and every failure counted toward the day's cap. Now sleep sees the limit, makes no more calls until it resets (the time claude gives, or an hour), counts nothing, and the first session start after the reset learns from the sessions that waited. The start note says so in one line while it waits. Sessions given up on for this reason under 0.10.49 or earlier are tried again.
+- **Sessions sleep gave up on are told.** A session that failed twice for another reason is named once in the start note, with the error, and `hippo metrics` counts them. `hippo sleep --catchup --retry` tries them again.
+- **Learned search words keep their spelling.** A word learned from your messages is kept as you wrote it ("files", not "fil"), so one offered for a page's aliases reads as a word, and the forms kept by 0.10.49 or earlier ("file", "fil") count together with it. A dead end shown under an older version still counts as in use.
+- **Told after an update.** The first session after Hippocampus updates says once which version came in, with the headline of each new version, and runs `hippo doctor` in the background; the next session start names what it found to fix, once, and says nothing when all is well.
+- **Where you left off, even before sleep learns.** "Last session here" used to wait for sleep's episode, so after a short session, a limit or a failure it named an older one. It now names the newer session by its title or first message, marked as not learned from yet.
+- **A search test whose answer moved gets a one-step fix.** When the page that came first holds the expected answer and the expected page does not (the answer moved, or a split put it elsewhere), the search test says the answer key is likely out of date and gives the command that fixes it on your yes: `hippo bench --key "<question start>" <page>`.
+
 ## 0.10.49
 The same in Spanish and English.
 - **Errors in Spanish count as errors.** A Windows set to Spanish says `no se reconoce`, `No se encuentra el archivo`, `Acceso denegado` or `no se pudo`. Those lines now count as errors the way their English versions do, so known errors and the warning before a repeated mistake work there too.

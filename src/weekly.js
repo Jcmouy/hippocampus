@@ -14,7 +14,7 @@ const L = require("./lib");
 
 const BIN = path.join(__dirname, "..", "bin", "hippo.js");
 const MAX_LINES = 60;
-const IGNORE = [".weekly-report.md", ".weekly.lock", ".weekly-history.json", ".weekly-seen.json", ".weekly-offers.json", ".batch-undo.json", ".asks.jsonl"];
+const IGNORE = [".weekly-report.md", ".weekly.lock", ".weekly-history.json", ".weekly-seen.json", ".weekly-offers.json", ".batch-undo.json", ".asks.jsonl", ".version-seen", ".doctor-report.txt"];
 // Search-test lines the user already went through in a reviewed check: shown again, but not counted, until they change.
 const seenFile = (P) => path.join(P.vault, ".weekly-seen.json");
 const seenKey = (line) => line.replace(/^(Missed|Suggested)(?: \(seen before\))?: /, "$1: ").replace(/\. (?:Add|Make|To keep) .*$/, "");

@@ -21,7 +21,7 @@
 //  - candidates unreviewed for review.expireDays expire (out of the queue, not refused; undo brings one back);
 //  - <private>...</private> text is removed when the transcript is read, so it never reaches the model or any file;
 //  - promotion into the wiki or any rule file always needs the user (see candidates.js).
-// Usage: hippo sleep --session <id> [--transcript <file>] | --catchup  [--dry-run] [--force] [--verbose]
+// Usage: hippo sleep --session <id> [--transcript <file>] | --catchup [--retry]  [--dry-run] [--force] [--verbose]
 "use strict";
 const fs = require("fs");
 const path = require("path");
@@ -31,6 +31,25 @@ const L = require("./lib");
 
 const MAX_WIKI_PROPOSALS = 2;
 const MAX_ATTEMPTS = 2; // failed model calls per session before sleep stops retrying it
+// A call refused because the plan's usage limit is reached, the service is busy or claude is not signed in: no fault of the
+// session's, so it does not count as a failed try, costs nothing, and sleep waits until the limit resets.
+const LIMITED = /usage limit|limit reached|limit will reset|rate.?limit|too many requests|\b429\b|overloaded|\b529\b|credit balance|out of credits|quota|not logged in|please run \/login|invalid api key|authentication/i;
+/** When a limited call may work again: the reset time claude gives ("...|1734567890"), else in an hour. */
+function resetAt(text, now = Date.now()) {
+  const m = String(text || "").match(/\|(\d{10})\b/);
+  const t = m ? +m[1] * 1000 : 0;
+  return t > now && t < now + 7 * 864e5 ? t : now + 60 * 60 * 1000;
+}
+/** A session sleep stopped trying after MAX_ATTEMPTS real failures (a limit never counts as one). */
+const gaveUpOn = (f, size) => !!f && f.attempts >= MAX_ATTEMPTS && !LIMITED.test(String(f.error || "")) && size <= 2 * (f.size || 1);
+/** The sessions sleep stopped trying in the last 14 days, and whether it waits for a plan limit: for the cue and metrics. */
+function backlog(P, now = Date.now()) {
+  let s = {};
+  try { s = JSON.parse(fs.readFileSync(P.sleepState, "utf8")) || {}; } catch {}
+  const failed = Object.entries(s.failed || {}).filter(([, f]) => gaveUpOn(f, f.size || 0) && now - Date.parse(f.at) < 14 * 864e5)
+    .map(([session, f]) => ({ session, at: f.at, error: String(f.error || "").slice(0, 120) }));
+  return { failed, pausedUntil: s.pausedUntil && s.pausedUntil > now ? s.pausedUntil : 0, reason: s.pausedUntil > now ? String(s.pauseReason || "") : "" };
+}
 const WIKI_PROPOSAL_TYPES = ["synthesis", "concept", "entity", "comparison", "procedure"];
 const LESSON_KINDS = ["mistake", "preference", "environment", "process"];
 
@@ -333,7 +352,14 @@ function runModel(P, cfg, prompt) {
   try { out = JSON.parse(r.stdout); } catch {}
   const reported = out && Number.isFinite(+out.total_cost_usd) ? +out.total_cost_usd : null;
   const neverStarted = r.error && /** @type {NodeJS.ErrnoException} */ (r.error).code === "ENOENT";
-  if (r.error || r.status !== 0 || !out) {
+  const said = `${(out && out.result) || ""} ${r.stderr || ""} ${out ? "" : r.stdout || ""}`;
+  if (!neverStarted && (r.error || r.status !== 0 || !out || (out && out.is_error)) && LIMITED.test(said)) {
+    /** @type {Error & {cost?: number, ran?: boolean, limited?: number}} */
+    const e = new Error("claude limited: " + said.trim().replace(/\s+/g, " ").slice(0, 200));
+    e.cost = 0; e.ran = false; e.limited = resetAt(said);
+    throw e;
+  }
+  if (r.error || r.status !== 0 || !out || out.is_error) {
     /** @type {Error & {cost?: number, ran?: boolean}} */
     const e = new Error("claude failed: " + (r.error ? r.error.message : (r.stderr || r.stdout || "no output").slice(0, 300)));
     e.cost = neverStarted ? 0 : (reported ?? (+cfg.runBudgetUsd || 0));
@@ -695,6 +721,7 @@ function run(argv) {
   const conf = L.config(P), cfg = conf.sleep;
   const DRY = L.flag(argv, "--dry-run") || process.env.HIPPO_SLEEP_DRYRUN === "1";
   const FORCE = L.flag(argv, "--force");
+  const RETRY = L.flag(argv, "--retry"); // with --catchup: try again the sessions sleep gave up on
   const log = (...a) => { if (process.stdout.isTTY || L.flag(argv, "--verbose") || DRY) console.log(...a); };
   if (conf.error && !DRY) return log(`sleep: .hippocampus.json does not parse (${conf.error}); not running until it is fixed`);
   if (!cfg.enabled && !DRY) return log("sleep: disabled in .hippocampus.json");
@@ -712,7 +739,7 @@ function run(argv) {
       // Expired or restored candidates were never reviewed, so they do not stop a grown session from being consolidated again.
       if (L.readJsonl(P.decisions).some((d) => String(d.id).startsWith(tr.session.slice(0, 8) + "-") && d.decision !== "expired" && d.decision !== "restored")) return { skipped: "candidates already reviewed" };
     }
-    if (failed && !FORCE && failed.attempts >= MAX_ATTEMPTS && t.size <= 2 * (failed.size || 1)) return { skipped: `gave up after ${failed.attempts} failed tries (retry with --force)` };
+    if (!FORCE && gaveUpOn(failed, t.size)) return { skipped: `gave up after ${failed.attempts} failed tries (retry with --force)` };
     const userTurns = tr.turns.filter((x) => x.role === "U").length;
     if (userTurns < cfg.minUserTurns) {
       // Too short to consolidate, but its ask still counts toward a task asked again and again (model-free).
@@ -749,7 +776,10 @@ function run(argv) {
     };
     let text, cost;
     try { ({ text, cost } = runModel(P, cfg, PROMPT(tr, body, reviewed, shownL, cfg.language, shownLoops, shownRej, shownDead, require("./candidates").heldBack(P), sessionEvents(P, tr, conf.automation.sleepEvents)))); }
-    catch (e) { if (e.ran) charge(e.cost || 0); return fail(e); }
+    catch (e) {
+      if (e.limited) { const s = state(); s.pausedUntil = e.limited; s.pauseReason = String(e.message).slice(0, 160); save(s); throw e; }
+      if (e.ran) charge(e.cost || 0); return fail(e);
+    }
     charge(cost);
     let res;
     try { res = writeOutputs(P, tr, parseJson(text), reviewed, shownL, shownLoops, shownDead); } catch (e) { return fail(e); }
@@ -771,13 +801,18 @@ function run(argv) {
     else if (sid) queue = all.filter((t) => t.session === sid);
     else if (L.flag(argv, "--catchup")) {
       const quiet = cfg.quietMinutes * 60 * 1000;
-      const gaveUp = (t) => { const f = (s.failed || {})[t.session]; return f && f.attempts >= MAX_ATTEMPTS && t.size <= 2 * (f.size || 1); };
+      if (RETRY && s.failed) { for (const [k, f] of Object.entries(s.failed)) if (gaveUpOn(f, f.size || 0)) delete s.failed[k]; save(s); }
+      const gaveUp = (t) => gaveUpOn((s.failed || {})[t.session], t.size);
       queue = all.filter((t) => Date.now() - t.mtime > quiet && Date.now() - t.mtime < 14 * 864e5 && (FORCE || ((!s.processed[t.session] || t.size > 2 * (s.processed[t.session].size || 1)) && !gaveUp(t))));
-    } else { console.error("usage: hippo sleep --session <id> [--transcript f] | --catchup [--dry-run] [--force]"); process.exitCode = 2; return; }
+    } else { console.error("usage: hippo sleep --session <id> [--transcript f] | --catchup [--retry] [--dry-run] [--force]"); process.exitCode = 2; return; }
     log(`sleep: ${queue.length} session(s) to process${DRY ? " (dry run: no model call)" : ""}`);
-    for (const t of queue.slice(0, 3)) {
-      try { log(t.session.slice(0, 8), JSON.stringify(processOne(t))); } catch (e) { log("sleep error:", t.session.slice(0, 8), e.message); }
+    // While the plan's limit holds, no call is made: the sessions wait and the next catch-up after the reset takes them.
+    const paused = !DRY && !FORCE && s.pausedUntil > Date.now();
+    if (paused && queue.length) log(`sleep: waiting for the plan's usage limit to reset (${new Date(s.pausedUntil).toISOString()}); ${queue.length} session(s) wait`);
+    for (const t of paused ? [] : queue.slice(0, 3)) {
+      try { log(t.session.slice(0, 8), JSON.stringify(processOne(t))); } catch (e) { log("sleep error:", t.session.slice(0, 8), e.message); if (/** @type {any} */ (e).limited) break; }
     }
+    if (!DRY && !paused && s.pausedUntil && s.pausedUntil <= Date.now()) { const s2 = state(); if (s2.pausedUntil && s2.pausedUntil <= Date.now()) { delete s2.pausedUntil; delete s2.pauseReason; save(s2); } }
     // Candidates nobody reviewed for review.expireDays leave the queue (undo brings one back).
     if (!DRY) { try { const old = require("./candidates").expire(P); if (old.length) log(`expired ${old.length} unreviewed candidate(s)`); } catch (e) { log("expire error:", e.message); } }
     // Notes Claude Code's own auto memory saved since the last run join the review queue (model-free; see src/automem.js).
@@ -787,5 +822,5 @@ function run(argv) {
     if (!DRY) { try { const ok = require("./autoaccept").run(P); if (ok.length) log("auto-accepted:", ok.map((x) => x.id).join(", ")); } catch (e) { log("auto-accept error:", e.message); } }
   } finally { if (!DRY) unlock(); }
 }
-module.exports = { run, sessionEvents, writeOutputs, originOf, editedPages, editedRepos, relatedDeadEnds, buildInput, inputStats, detectRepos, PROMPT, languageRule, relatedPages, relatedLessons, relatedLoops, relatedRejected, repoDocs, runModel, claudeBin, spawnClaude, winQuote, npmTarget };
+module.exports = { run, backlog, resetAt, LIMITED, sessionEvents, writeOutputs, originOf, editedPages, editedRepos, relatedDeadEnds, buildInput, inputStats, detectRepos, PROMPT, languageRule, relatedPages, relatedLessons, relatedLoops, relatedRejected, repoDocs, runModel, claudeBin, spawnClaude, winQuote, npmTarget };
 if (require.main === module) run(process.argv.slice(2));

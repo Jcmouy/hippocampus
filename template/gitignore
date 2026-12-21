@@ -27,3 +27,5 @@ Thumbs.db
 .weekly-offers.json
 .batch-undo.json
 .asks.jsonl
+.version-seen
+.doctor-report.txt

@@ -190,7 +190,14 @@ function learned(P) {
 /** The words of a message worth learning: no private text, nothing secret-looking, no numbers, three letters or more. */
 function promptWords(prompt) {
   const text = L.redact(L.stripPrivate(String(prompt || ""))).replace(/\[[^\]\s]{2,30}\]/g, " "); // "[private]", "[API-KEY]" and the like are not words
-  return [...new Set(L.tokenize(text).filter((w) => w.length >= 3 && !/^\d+$/.test(w) && !/redacted/.test(w)))].slice(0, MAX_FROM_PROMPT);
+  // Kept as written (lowercase, no accents), one per search form: "files" and "file" are one word, and a word offered for a
+  // page's aliases reads as a word ("files", not "fil").
+  const out = new Map();
+  for (const raw of text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036F]/g, "").split(/[^a-z0-9]+/)) {
+    const [t] = L.tokenize(raw);
+    if (t && t.length >= 3 && !/^\d+$/.test(t) && !/redacted/.test(raw) && !out.has(t)) out.set(t, raw);
+  }
+  return [...out.values()].slice(0, MAX_FROM_PROMPT);
 }
 /** Remembers a message's words for its session, for the page Claude may open next. */
 function notePrompt(P, session, prompt) {
@@ -220,13 +227,16 @@ function learnFromRead(P, session, file) {
   try { text = fs.readFileSync(file, "utf8"); } catch { return []; }
   // Words already on the page find it anyway: only the ones it lacks are worth learning.
   const own = new Set(L.tokenize(`${name.replace(/-/g, " ")} ${text}`));
-  const words = last.words.filter((w) => !own.has(w));
+  const tok = (/** @type {string} */ w) => L.tokenize(w)[0] || w;
+  const words = last.words.filter((w) => !own.has(tok(w)));
   if (!words.length) return [];
   const all = learned(P);
   const page = (all[name] ||= {});
   // The object keeps the order words were last seen in (a word seen again moves to the end), so when the page is full
   // the words seen once and longest ago make room, and a new word is always kept.
-  for (const w of words) { const n = (page[w] || 0) + 1; delete page[w]; page[w] = n; }
+  // A word already kept in another form (an older version kept "fil" or "file" for "files") is the same word: its count
+  // carries over to the form just seen.
+  for (const w of words) { let n = 1; for (const k of Object.keys(page)) if (tok(k) === tok(w)) { n += page[k]; delete page[k]; } page[w] = n; }
   const order = Object.entries(page).map(([w, n], i) => ({ w, n, i }));
   const keep = order.slice().sort((a, b) => b.n - a.n || b.i - a.i).slice(0, MAX_PER_PAGE);
   const fresh = new Set(words);
@@ -286,7 +296,10 @@ function proven(P, min = 3) {
     const f = L.wikiPages(P).find((x) => path.basename(x, ".md") === page);
     if (!f) continue;
     const have = new Set(L.tokenize(fs.readFileSync(f, "utf8")));
-    const keep = Object.entries(ws).filter(([w, n]) => n >= min && !have.has(L.tokenize(w)[0] || w)).sort((a, b) => b[1] - a[1]).slice(0, 5);
+    // Forms of one word kept apart by an older version ("file" and "fil") count together, under the longest form.
+    const merged = new Map();
+    for (const [w, n] of Object.entries(ws)) { const t = L.tokenize(w)[0] || w, m = merged.get(t); merged.set(t, m ? [m[0].length >= w.length ? m[0] : w, m[1] + n] : [w, n]); }
+    const keep = [...merged.entries()].filter(([t, [, n]]) => n >= min && !have.has(t)).map(([, wn]) => wn).sort((a, b) => b[1] - a[1]).slice(0, 5);
     if (keep.length) out.push({ page, words: keep });
   }
   return out.sort((a, b) => b.words[0][1] - a.words[0][1]);

@@ -53,7 +53,9 @@ function oldDeadEnds(P) {
   if (!(days > 0)) return [];
   // One that a hook or another assistant brought up within that time is still in use: it is left out.
   const D = require("./deadends");
-  const used = new Set(L.readJsonl(P.access).filter((a) => a.tool === "dead-end" && a.key && daysSince(a.ts) <= days).map((a) => a.key));
+  // A key logged by an older version keeps that version's word forms ("file" where 0.10.49 has "fil"): read again, it matches.
+  const now = (/** @type {string} */ k) => String(k).split(" ").map((w) => L.tokenize(w)[0] || w).join(" ");
+  const used = new Set(L.readJsonl(P.access).filter((a) => a.tool === "dead-end" && a.key && daysSince(a.ts) <= days).flatMap((a) => [a.key, now(a.key)]));
   return D.read(P).map((d) => ({ ...d, age: daysSince(d.date) })).filter((d) => Number.isFinite(d.age) && d.age > days && !used.has(D.key(d)));
 }
 

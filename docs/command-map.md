@@ -1,6 +1,6 @@
 # Command map
 
-What starts each `hippo` command in Hippocampus 0.10.49, and how the commands feed each other. 15 commands run on their own at some point; 11 run only by hand. Steps that change your memory (apply, accept, archive) always wait for your yes, even when the command that proposes them runs on its own.
+What starts each `hippo` command in Hippocampus 0.10.50, and how the commands feed each other. 16 commands run on their own at some point; 10 run only by hand. Steps that change your memory (apply, accept, archive) always wait for your yes, even when the command that proposes them runs on its own.
 
 ```mermaid
 flowchart TB
@@ -8,6 +8,7 @@ flowchart TB
     cue
     catchup["sleep --catchup"]
     weekly["weekly (once a week)"]
+    doctor["doctor (after an update)"]
   end
   subgraph WEEK["Inside the weekly check (run by weekly in the background)"]
     batch
@@ -42,7 +43,6 @@ flowchart TB
   end
   subgraph HAND["By hand only (you, Claude when asked, or another assistant)"]
     recall
-    doctor
     metrics
     scan
     pack
@@ -77,12 +77,12 @@ flowchart TB
 | `conflicts` | Weekly check; when a candidate is accepted | Finds pages that give different values for the same fact. |
 | `loop` | Your messages and commands (reminders), a commit, and `archive` in the weekly check | Your to-dos and reminders. |
 | `words` | Your messages and reads; `--proven` in the weekly check | Search words learned from your messages. |
-| `bench` | Weekly check | Measures, for free, what the test questions cost in tokens (`--live` costs money and stays manual). |
+| `bench` | Weekly check | Measures, for free, what the test questions cost in tokens (`--live` costs money and stays manual); `--key` points a question at another page, on your yes. |
 | `find` | Your messages and commands (hints); Claude when asked | Searches the wiki and past sessions, in English or Spanish. |
 | `errors` | Before and after each of Claude's commands | Known errors and their fix: warns before one repeats. |
 | `deadends` | Your messages, commands and plans; the start note | Approaches already tried that did not hold. |
 | `recall` | Claude when asked (skill or MCP) | Searches past sessions by project or repo. |
-| `doctor` | End of `init` and `install` | Checks the installation, including old lines in a CLAUDE.md. |
+| `doctor` | End of `init` and `install`; at session start, in the background, after Hippocampus updates | Checks the installation, including old lines in a CLAUDE.md; after an update, the next start names what failed, once. |
 | `metrics` | By hand | The system's health; `--unused` lists what did nothing in 30 days. |
 | `scan` | By hand | Looks for secrets and hidden text in any folder. |
 | `pack` | By hand | Exports or imports lessons as a clean file. |

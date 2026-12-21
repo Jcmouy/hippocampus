@@ -68,6 +68,7 @@ function collect(P) {
   const costs = Object.values(sleep.processed || {}).filter((p) => !p.short).map((p) => p.cost || 0); // a short session is only marked seen
   const total = costs.reduce((a, b) => a + b, 0);
   m.sleep = { sessionsConsolidated: costs.length, totalUsd: +total.toFixed(4), avgUsd: costs.length ? +(total / costs.length).toFixed(4) : 0 };
+  { const bl = require("./sleep").backlog(P); m.sleep.gaveUp = bl.failed.length; m.sleep.waitingForLimitUntil = bl.pausedUntil ? new Date(bl.pausedUntil).toISOString() : ""; }
   const acc = L.readAccessAll(P); // with the archive: totals over all time
   m.retrieval = { recallCalls: acc.filter((a) => a.tool === "recall").length, recallWithHits: acc.filter((a) => a.tool === "recall" && a.hits > 0).length, findCalls: acc.filter((a) => a.tool === "find" && !(a.rank > 0)).length, pageReads: acc.filter((a) => a.tool === "read").length, promptHints: acc.filter((a) => a.tool === "hint").length, stalePageNotes: acc.filter((a) => a.tool === "stale-page").length };
   m.cueTokensApprox = L.tokensEst(require("./cue").build(P, P.vault));
@@ -153,7 +154,7 @@ function run(argv) {
   console.log(`Candidates: ${m.candidates.pending} pending, ${m.candidates.accepted} accepted, ${m.candidates.rejected} rejected${m.candidates.autoAccepted ? `, ${m.candidates.autoAccepted} auto-accepted` : ""}, acceptance ${m.candidates.acceptanceRate ?? "n/a"}; auto-accept ${m.candidates.autoAccept}`);
   const kinds = Object.entries(m.candidates.byKind || {});
   if (kinds.length || m.candidates.expired) console.log(`  by kind: ${kinds.map(([k, v]) => `${k} ${Math.round(v.rate * 100)}% of ${v.accepted + v.rejected}`).join(", ") || "none yet"}${m.candidates.heldBack.length ? ` | held back (you keep few, so sleep proposes at most 1 per session, backed by your words): ${m.candidates.heldBack.join(", ")}` : ""}${m.candidates.expired ? ` | expired unreviewed: ${m.candidates.expired}` : ""}`);
-  console.log(`Sleep: ${m.sleep.sessionsConsolidated} sessions consolidated, $${m.sleep.totalUsd} total ($${m.sleep.avgUsd} avg)`);
+  console.log(`Sleep: ${m.sleep.sessionsConsolidated} sessions consolidated, $${m.sleep.totalUsd} total ($${m.sleep.avgUsd} avg)${m.sleep.gaveUp ? ` | gave up on ${m.sleep.gaveUp} in the last 14 days after two failed tries (hippo sleep --catchup --retry)` : ""}${m.sleep.waitingForLimitUntil ? ` | waiting for the plan's usage limit to reset (${m.sleep.waitingForLimitUntil})` : ""}`);
   console.log(`Retrieval: recall ${m.retrieval.recallCalls} (${m.retrieval.recallWithHits} with hits), find ${m.retrieval.findCalls}, wiki pages opened ${m.retrieval.pageReads}, prompt hints ${m.retrieval.promptHints}, stale-page notes ${m.retrieval.stalePageNotes} (code a page names changed after it)`);
   console.log(`Lessons: ${m.lessons.total} (${m.lessons.confirmed} confirmed by a session, ${m.lessons.confirmations} confirmations; ${m.lessons.brokenAgain} broken again, ${m.lessons.shownWrong} shown wrong, ${m.lessons.atZero} at score 0) | auto-archived: ${m.lessons.autoArchived}`);
   console.log(`Read guard: ${m.readGuard.stopped} re-read(s) of unchanged files stopped, ${m.readGuard.readAnyway} read anyway, ~${m.readGuard.savedTokensApprox} tokens saved`);

@@ -6,6 +6,18 @@ const L = require("./lib");
 
 function run(argv) {
   const P = L.paths(L.vaultDir(argv));
+  // --report (started in the background after an update): the same check, written to a file the next session start reads.
+  if (L.flag(argv, "--report")) {
+    const out = [], log = console.log;
+    console.log = (...a) => { out.push(a.join(" ")); };
+    try { check(P); } catch (e) { out.push(`FIX  doctor could not finish: ${String(/** @type {Error} */ (e).message).slice(0, 120)}`); } finally { console.log = log; }
+    try { fs.writeFileSync(require("./update").reportFile(P), out.join("\n") + "\n"); } catch {}
+    return;
+  }
+  check(P);
+}
+/** @param {ReturnType<typeof L.paths>} P */
+function check(P) {
   const ok = (b, m, fix) => (console.log(`${b ? "ok  " : "FIX "} ${m}${!b && fix ? `\n       -> ${fix}` : ""}`), b);
   const major = +process.versions.node.split(".")[0];
   ok(major >= 22, `node ${process.versions.node} (needs 22+)`, "install Node.js 22 or newer (Node 18 and 20 are past end of life)");
