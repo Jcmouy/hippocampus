@@ -57,7 +57,8 @@ function unlearned(P, cwd, episodeDay, current) {
   const here = enc(cwd);
   let st = {};
   try { st = JSON.parse(fs.readFileSync(P.sleepState, "utf8")) || {}; } catch {}
-  const min = L.config(P).sleep.minUserTurns || 3;
+  const scfg = L.config(P).sleep;
+  let budget = 8 * 1024 * 1024; // the transcripts read here, together: the session start stays fast
   // Newest first, at most 5 read: a quick question (too short for sleep, so never an episode) is passed over and does
   // not stand in for the last real session; one sleep already learned from ends the look, since its episode is the line.
   const mine = L.listTranscripts(P).filter((x) => enc(x.dir) === here && x.session !== current && !(current && x.session.startsWith(current))).slice(0, 5);
@@ -67,9 +68,10 @@ function unlearned(P, cwd, episodeDay, current) {
     const done = (st.processed || {})[t.session];
     if (done && !done.short) return null;
     if (done || t.size > 5 * 1024 * 1024) continue;
+    if ((budget -= t.size) < 0) return null;
     let tr;
     try { tr = L.readTranscript(t.file); } catch { continue; }
-    if (tr.turns.filter((x) => x.role === "U").length < min) continue;
+    if (!L.worthSleep(tr, scfg)) continue;
     const text = L.stripInvisible(String(tr.title || "").trim()) || require("./asks").fromTranscript(tr);
     if (!text || L.suspicious(text)) continue;
     return { day, text: L.redact(L.stripPrivate(text)).replace(/\s+/g, " ").slice(0, 140) };

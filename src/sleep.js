@@ -763,20 +763,20 @@ function run(argv) {
     const tr = L.readTranscript(t.file);
     const prev = state().processed[tr.session];
     const failed = (state().failed || {})[tr.session];
-    if (prev && !FORCE) {
+    if (prev && !FORCE && !(prev.short && !prev.work)) {
       if (t.size <= 2 * (prev.size || 1)) return { skipped: "already consolidated" };
       // Expired or restored candidates were never reviewed, so they do not stop a grown session from being consolidated again.
       if (L.readJsonl(P.decisions).some((d) => String(d.id).startsWith(tr.session.slice(0, 8) + "-") && d.decision !== "expired" && d.decision !== "restored")) return { skipped: "candidates already reviewed" };
     }
     if (!FORCE && gaveUpOn(failed, t.size)) return { skipped: `gave up after ${failed.attempts} failed tries (retry with --force)` };
     const userTurns = tr.turns.filter((x) => x.role === "U").length;
-    if (userTurns < cfg.minUserTurns) {
+    if (!L.worthSleep(tr, cfg)) {
       // Too short to consolidate, but its ask still counts toward a task asked again and again (model-free).
       const A = require("./asks");
       if (!DRY && userTurns && !A.has(P, tr.session)) { const a = A.fromTranscript(tr); if (a) A.record(P, { session: tr.session, day: L.dayOf(tr.start || Date.now()) || L.today(), project: require("./deadends").projectOf(tr.cwd), ask: a, how: "short" }); }
       // Marked as seen, so it no longer takes one of the 3 places of each catch-up (it is read again if it grows).
-      if (!DRY) { const s = state(); s.processed[tr.session] = { mtime: t.mtime, size: t.size, at: new Date().toISOString(), short: true }; save(s); }
-      return { skipped: `only ${userTurns} user turns` };
+      if (!DRY) { const s = state(); s.processed[tr.session] = { mtime: t.mtime, size: t.size, at: new Date().toISOString(), short: true, work: true }; save(s); }
+      return { skipped: `only ${userTurns} user turns and little work` };
     }
     const body = buildInput(tr, cfg);
     const ctx = conf.sleepContext;
@@ -832,7 +832,9 @@ function run(argv) {
       const quiet = cfg.quietMinutes * 60 * 1000;
       if (RETRY && s.failed) { for (const [k, f] of Object.entries(s.failed)) if (gaveUpOn(f, f.size || 0)) delete s.failed[k]; save(s); }
       const gaveUp = (t) => gaveUpOn((s.failed || {})[t.session], t.size);
-      queue = all.filter((t) => Date.now() - t.mtime > quiet && Date.now() - t.mtime < 14 * 864e5 && (FORCE || ((!s.processed[t.session] || t.size > 2 * (s.processed[t.session].size || 1)) && !gaveUp(t))));
+      // A session marked too short before 0.10.52 is looked at once more: one request with a lot of work now counts.
+      const again = (t) => { const p = s.processed[t.session]; return !!p && p.short && !p.work; };
+      queue = all.filter((t) => Date.now() - t.mtime > quiet && Date.now() - t.mtime < 14 * 864e5 && (FORCE || ((!s.processed[t.session] || again(t) || t.size > 2 * (s.processed[t.session].size || 1)) && !gaveUp(t))));
     } else { console.error("usage: hippo sleep --session <id> [--transcript f] | --catchup [--retry] [--dry-run] [--force]"); process.exitCode = 2; return; }
     log(`sleep: ${queue.length} session(s) to process${DRY ? " (dry run: no model call)" : ""}`);
     // While the plan's limit holds, no call is made: the sessions wait and the next catch-up after the reset takes them.

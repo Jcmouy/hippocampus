@@ -49,7 +49,7 @@ function paths(vault = vaultDir()) {
 
 const DEFAULTS = {
   cue: { maxTokens: 400, loops: 5, dueDays: 7, oldLoopDays: 7, followUpDays: 7, pickedDays: 7, stashDays: 7, branchContext: true },
-  sleep: { enabled: true, model: "haiku", language: "auto", runBudgetUsd: 0.15, maxUsdPerDay: 0.5, maxRunsPerDay: 12, minUserTurns: 3, inputChars: 48000, turnChars: 1800, quietMinutes: 20, reviewPages: 3, reviewChars: 1200 },
+  sleep: { enabled: true, model: "haiku", language: "auto", runBudgetUsd: 0.15, maxUsdPerDay: 0.5, maxRunsPerDay: 12, minUserTurns: 3, minWorkTurns: 8, inputChars: 48000, turnChars: 1800, quietMinutes: 20, reviewPages: 3, reviewChars: 1200 },
   promptHint: { enabled: true, maxTokens: 120, minScore: 1.5, minTerms: 2, maxPages: 2, episodes: true, episodeMinScore: 2, maxEpisodes: 1 },
   guard: { enabled: true, minScore: 2.5, minTerms: 2, maxLessons: 1, maxTokens: 120, planCheck: true, planMaxTokens: 250 },
   knownErrors: { enabled: true, minCoverage: 0.8, maxTokens: 150, fromCommands: true },
@@ -424,6 +424,18 @@ function tokenize(s) {
     .split(/[^a-z0-9]+/).filter((w) => w.length > 1 && !STOPWORDS.has(w))
     .map(plural);
 }
+/**
+ * Whether a session holds enough to learn from: sleep.minUserTurns messages of the user's, or work Claude did on its own
+ * after fewer (it edited a file, or answered sleep.minWorkTurns times or more), since one request ("build the export
+ * with tests") can carry an hour of work. A quick question has neither.
+ * @param {{turns: Array<{role: string}>, edited?: string[]}} tr
+ */
+function worthSleep(tr, cfg) {
+  const u = tr.turns.filter((x) => x.role === "U").length;
+  if (u >= (cfg.minUserTurns || 3)) return true;
+  if (!u) return false;
+  return (tr.edited || []).length > 0 || tr.turns.filter((x) => x.role === "A").length >= (cfg.minWorkTurns || 8);
+}
 /** Hook failures logged by hooks/_io.js failed(), newest last: [{ ts, hook, error, at }]. */
 function hookErrors(P, sinceMs = 0) {
   return readJsonl(path.join(P.vault, ".hook-errors.jsonl")).filter((x) => x && x.hook && Date.parse(x.ts) > sinceMs);
@@ -687,7 +699,7 @@ function hintLines(P, session, maxTokens, header) {
 const hookContext = (event, text) => JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: text } });
 
 module.exports = {
-  hookErrors,
+  hookErrors, worthSleep,
   tokenize, STOPWORDS, stripPrivate, stripBom, readStrength, writeStrength, reinforce, lessonEvent, lessonScore, markLesson,
   expandHome, vaultDir, paths, config, DEFAULTS, noteLanguage, redact, stripInvisible, suspicious, tokensEst, capTokens,
   SECRET_PATTERNS, INJECTION_RES, INVISIBLE_TEST, listTranscripts, readTranscript, outsideTool, parseFrontmatter, fmOf, walk,

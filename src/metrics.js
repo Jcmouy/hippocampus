@@ -26,7 +26,7 @@ function longSessions(P, transcripts, n = 20) {
   for (const t of [...transcripts].sort((a, b) => b.mtime - a.mtime)) {
     if (rows.length >= n) break;
     const tr = L.readTranscript(t.file);
-    if (tr.turns.filter((x) => x.role === "U").length < cfg.minUserTurns) continue;
+    if (!L.worthSleep(tr, cfg)) continue;
     rows.push(S.inputStats(tr, cfg));
   }
   const cut = rows.filter((r) => r.omitted > 0);

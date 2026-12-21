@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.52
+One request with a lot of work is learned from.
+- **Sessions with one request are consolidated.** Sleep only learned from sessions with 3 or more of your messages, so a session where you gave one request ("build the export with tests") and Claude worked on its own for an hour, editing files, was skipped: no episode, no lessons, no to-dos. A session now counts when it has 3 of your messages, or fewer with work by Claude: it edited a file, or answered 8 times or more (`sleep.minWorkTurns`). A quick question still only has its ask noted. Sessions of the last 14 days that an older version set aside as too short are looked at once more.
+- **The start note reads a bounded amount.** To find the last session in a folder it reads at most 8 MB of transcripts in all, so a few quick questions with huge tool output never slow the session start.
+
 ## 0.10.51
 The start note says the right thing, and failures are no longer silent.
 - **A quick question no longer hides your last session.** 0.10.50 named the newest session in a folder while sleep had not learned from it, so a one-line question asked there took the place of the real work, marked as "not learned from yet" though a session that short never is. Sessions too short for sleep are now passed over, and the newest real one (or the last episode) is named.
