@@ -1,5 +1,5 @@
 // Creates a new vault from the template (never overwrites existing files) and wires its git pre-commit hook.
-// Usage: hippo init [dir] [--language <name>] [--name <what to call you>] [--no-install]   (default: --vault, HIPPO_HOME or ~/brain)
+// Usage: hippo init [dir] [--language <name>] [--name <what to call you>] [--about <one line on your work>] [--no-learning] [--no-install]   (default: --vault, HIPPO_HOME or ~/brain)
 // Then it goes on by itself: hippo install (unless the plugin or an earlier install brings the hooks), then hippo doctor.
 "use strict";
 const fs = require("fs");
@@ -81,7 +81,7 @@ function init(dir, language = "") {
 }
 
 function run(argv) {
-  const pos = L.positional(argv, ["--language", "--name", "--keep-transcripts"]);
+  const pos = L.positional(argv, ["--language", "--name", "--about", "--keep-transcripts"]);
   const dir = path.resolve(L.expandHome(pos[0] || L.vaultDir(argv)));
   // "espanol" (with the tilde too), "es" and the like are saved as "Spanish", the name sleep and the vault's rules use.
   const given = L.opt(argv, "--language"), language = given && localeKey(given) ? localeKey(given) : given;
@@ -93,19 +93,24 @@ function run(argv) {
   console.log(`vault: ${dir}\n${created.length} file(s) created (existing files were left alone).`
     + (skipped.length ? `\nthis folder already has a wiki, so the template's ${skipped.length} sample page(s) were not added` : "")
     + (gitNote ? "\n" + gitNote : ""));
-  // The notes language and the name to be called go in a new .hippocampus.json; one that is already there is never
+  // The notes language, the name to be called, the line about their work and learning off go in a new .hippocampus.json; one that is already there is never
   // changed, so a choice made earlier stays, and the line to add is shown instead.
   const name = L.userName(L.opt(argv, "--name")), want = {};
   if (L.flag(argv, "--name") && !name) console.log(`--name was left out: it takes a name of letters, 40 characters at most (got "${L.opt(argv, "--name")}")`);
   if (language) want.sleep = { language: L.noteLanguage(language) };
-  if (name) want.user = { name };
+  const about = L.userAbout(L.opt(argv, "--about"));
+  if (L.flag(argv, "--about") && !about) console.log(`--about was left out: it takes one line of words, 120 characters at most, with no links or instructions`);
+  if (name || about) want.user = { ...(name ? { name } : {}), ...(about ? { about } : {}) };
+  if (L.flag(argv, "--no-learning")) want.sleep = { ...(want.sleep || {}), enabled: false };
   if (Object.keys(want).length) {
     const file = path.join(dir, ".hippocampus.json");
     if (!fs.existsSync(file)) {
       fs.writeFileSync(file, JSON.stringify(want, null, 2) + "\n");
-      if (want.sleep) console.log(`notes will be written in: ${want.sleep.language} (saved in .hippocampus.json)`);
-      if (want.user) console.log(`Claude will call you: ${name} (saved in .hippocampus.json)`);
-    } else console.log(`.hippocampus.json already exists, so it was left alone: set ${Object.entries(want).map(([k, v]) => `"${k}": ${JSON.stringify(v).replace(/:/g, ": ")}`).join(" and ")} there yourself`);
+      if (want.sleep && want.sleep.language) console.log(`notes will be written in: ${want.sleep.language} (saved in .hippocampus.json)`);
+      if (name) console.log(`Claude will call you: ${name} (saved in .hippocampus.json)`);
+      if (about) console.log(`your work, as Claude will see it: ${about} (saved in .hippocampus.json)`);
+      if (want.sleep && want.sleep.enabled === false) console.log(`learning from sessions: off (saved in .hippocampus.json; "sleep": { "enabled": true } turns it on)`);
+    } else console.log(`.hippocampus.json already exists, so it was left alone: set ${Object.entries(want).map(([k, v]) => `"${k}": ${JSON.stringify(v).replace(/":/g, "\": ")}`).join(" and ")} there yourself`);
   }
   // Set-up goes on by itself: the hooks (unless the plugin or an earlier install already brings them), then the check.
   const A = require("./after"), P = L.paths(dir), v = ["--vault", dir];

@@ -90,16 +90,53 @@ function Obsidian-Path {
   if (Test-Path $exe) { return $exe }
   return $null
 }
-# Adds a setting to the vault's .hippocampus.json only when it is not there yet, so a choice made earlier stays.
-function Add-Setting([string]$file, [string]$section, [string]$key, [string]$value) {
-  $o = $null
-  if (Test-Path $file) { try { $o = [IO.File]::ReadAllText($file).TrimStart([char]0xFEFF) | ConvertFrom-Json } catch { return 'unreadable' } } else { $o = New-Object PSObject }
-  $sec = $o.$section
-  if ($null -eq $sec) { $sec = New-Object PSObject; $o | Add-Member -NotePropertyName $section -NotePropertyValue $sec }
-  if ($sec.PSObject.Properties[$key] -and "$($sec.$key)" -ne '') { if ("$($sec.$key)" -eq $value) { return 'same' }; return 'kept' }
-  $sec | Add-Member -NotePropertyName $key -NotePropertyValue $value -Force
-  [IO.File]::WriteAllText($file, ($o | ConvertTo-Json -Depth 10) + "`n", (New-Object Text.UTF8Encoding $false))
-  return 'added'
+# Settings files are merged by node, which keeps their layout and every value it does not add. A setting is only
+# added when the file does not have it yet, so a choice made earlier stays; a file that already existed is first
+# copied to <file>.bak-hippocampus. Mode "obsidian" adds the vault to Obsidian's list of vaults, open on first launch.
+$MergeJs = @'
+const fs = require("fs"), path = require("path"), crypto = require("crypto");
+const [mode, file] = process.argv.slice(2);
+const patch = JSON.parse(fs.readFileSync(0, "utf8").replace(/^\uFEFF/, "") || "{}");
+let cur = {};
+if (fs.existsSync(file)) {
+  try { cur = JSON.parse(fs.readFileSync(file, "utf8").replace(/^\uFEFF/, "")); } catch { console.log("unreadable"); process.exit(0); }
+  if (!cur || typeof cur !== "object" || Array.isArray(cur)) { console.log("unreadable"); process.exit(0); }
+}
+const out = [];
+if (mode === "obsidian") {
+  const vaults = cur.vaults && typeof cur.vaults === "object" ? cur.vaults : (cur.vaults = {});
+  const same = (a) => path.resolve(String(a)).toLowerCase() === path.resolve(patch.path).toLowerCase();
+  if (Object.values(vaults).some((v) => v && same(v.path))) out.push("same:vault");
+  else {
+    for (const v of Object.values(vaults)) if (v && typeof v === "object") delete v.open;
+    vaults[crypto.randomBytes(8).toString("hex")] = { path: patch.path, ts: Date.now(), open: true };
+    out.push("added:vault");
+  }
+} else {
+  const walk = (dst, src, pre) => {
+    for (const [k, v] of Object.entries(src)) {
+      if (v && typeof v === "object" && !Array.isArray(v)) {
+        if (!dst[k] || typeof dst[k] !== "object" || Array.isArray(dst[k])) { if (dst[k] !== undefined) { out.push("kept:" + pre + k); continue; } dst[k] = {}; }
+        walk(dst[k], v, pre + k + ".");
+      } else if (dst[k] === undefined || dst[k] === "") { dst[k] = v; out.push("added:" + pre + k); }
+      else out.push((JSON.stringify(dst[k]) === JSON.stringify(v) ? "same:" : "kept:") + pre + k);
+    }
+  };
+  walk(cur, patch, "");
+}
+if (out.some((x) => x.startsWith("added:"))) {
+  if (fs.existsSync(file)) fs.copyFileSync(file, file + ".bak-hippocampus");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(cur, null, 2) + "\n");
+}
+console.log(out.join("\n"));
+'@
+function Merge-Json([string]$mode, [string]$file, $patch) {
+  $js = Join-Path ([IO.Path]::GetTempPath()) 'hippocampus-merge.js'
+  [IO.File]::WriteAllText($js, $MergeJs, (New-Object Text.UTF8Encoding $false))
+  $res = (($patch | ConvertTo-Json -Depth 10 -Compress) | & node $js $mode $file 2>&1 | ForEach-Object { "$_" })
+  Remove-Item $js -ErrorAction SilentlyContinue
+  return @($res)
 }
 
 # Text to and from claude and node is UTF-8, so a folder or a name with accents comes through whole.
@@ -136,6 +173,13 @@ try {
     if (Good-Name $n) { $name = $n } else { Warn "Use solo letras (con espacios, puntos o guiones), hasta cinco palabras." "Use letters only (with spaces, dots or hyphens), up to five words." }
   }
 
+  $about = ''
+  for ($i = 0; $i -lt 3 -and -not $about; $i++) {
+    $a = Ask (T "En una l\u00ednea, \u00bfa qu\u00e9 se dedica? (por ejemplo: estudio jur\u00eddico de derecho laboral; Enter para omitir)" "In one line, what is your work? (for example: labor law firm; Enter to skip)")
+    if (-not $a) { break }
+    if ($a.Length -le 120 -and $a -match "^[\p{L}\p{N}][\p{L}\p{M}\p{N} .,;:'()&/+-]*$" -and $a -notmatch '(?i)https?:|www\.') { $about = $a } else { Warn "Use una sola l\u00ednea de palabras, hasta 120 letras, sin enlaces." "Use one line of words, up to 120 characters, with no links." }
+  }
+
   $default = Join-Path $HOME 'brain'
   $vault = ''
   while (-not $vault) {
@@ -149,6 +193,25 @@ try {
       continue
     }
     $vault = $v
+  }
+
+  Say "   Al cerrar cada sesi\u00f3n, Claude la resume con su cuenta y guarda en las notas lo aprendido (decisiones, lecciones, pendientes)." "   When a session ends, Claude summarizes it with your account and keeps what it learned in the notes (decisions, lessons, to-dos)."
+  $learn = YesNo "\u00bfQuiere que Claude aprenda de cada sesi\u00f3n?" "Should Claude learn from each session?" $true
+
+  $reply = $false
+  if ($notes -ne 'English') { $reply = YesNo "\u00bfClaude responde siempre en espa\u00f1ol?" "Should Claude always answer in $($notes)?" $true }
+
+  $icon = $false
+  $work = ''
+  if ($IsWin) {
+    $icon = YesNo "\u00bfCrear un \u00edcono Claude en el escritorio, para abrirlo sin escribir comandos?" "Create a Claude icon on the desktop, to open it without typing commands?" $true
+    if ($icon) {
+      $docs = [Environment]::GetFolderPath('MyDocuments')
+      if (-not $docs) { $docs = $HOME }
+      $w = Ask (T "Carpeta en la que trabaja Claude al abrirlo desde el \u00edcono" "Folder Claude works in when opened from the icon") $docs
+      $w = [Environment]::ExpandEnvironmentVariables($w)
+      try { $work = [IO.Path]::GetFullPath($w) } catch { $work = $docs }
+    }
   }
 
   $wantObsidian = $false
@@ -169,7 +232,12 @@ try {
   if ($script:es) { $shownLang = U 'espa\u00f1ol' }
   Say "   - Notas en: $shownLang" "   - Notes in: $notes"
   if ($name) { Say "   - Claude le llamar\u00e1: $name" "   - Claude will call you: $name" }
-  if ($wantObsidian) { Say "   - Instalar Obsidian" "   - Install Obsidian" }
+  if ($about) { Say "   - Su trabajo, para Claude: $about" "   - Your work, for Claude: $about" }
+  if ($learn) { Say "   - Claude aprende de cada sesi\u00f3n" "   - Claude learns from each session" } else { Say "   - Claude no aprende de las sesiones (se puede activar despu\u00e9s)" "   - Claude does not learn from sessions (it can be turned on later)" }
+  if ($reply) { Say "   - Claude responde siempre en espa\u00f1ol" "   - Claude always answers in $notes" }
+  if ($icon) { Say "   - \u00cdcono Claude en el escritorio, que abre Claude en $work" "   - Claude icon on the desktop, opening Claude in $work" }
+  if ($wantObsidian) { Say "   - Instalar Obsidian y dejar la memoria abierta en \u00e9l" "   - Install Obsidian and have it open the memory" }
+  elseif (Obsidian-Path) { Say "   - Dejar la memoria abierta en Obsidian" "   - Have Obsidian open the memory" }
   if (-not (YesNo "\u00bfSeguimos?" "Go ahead?" $true)) { Say "Listo, no se cambi\u00f3 nada." "OK, nothing was changed."; return }
 
   # ---- 3. Node.js and Git ----
@@ -233,30 +301,77 @@ try {
   $hippo = Join-Path (Join-Path $info.installPath 'bin') 'hippo.js'
   $initArgs = @($hippo, 'init', $vault, '--language', $notes, '--no-install')
   if ($name) { $initArgs += @('--name', $name) }
+  if ($about) { $initArgs += @('--about', $about) }
+  if (-not $learn) { $initArgs += '--no-learning' }
   $initOut = (& node @initArgs 2>&1 | ForEach-Object { "$_" }) -join "`n"
   if ($LASTEXITCODE -ne 0) { Warn "No se pudo crear la memoria:" "The memory could not be created:"; Write-Host $initOut; return }
-  $settings = Join-Path $vault '.hippocampus.json'
-  $r1 = Add-Setting $settings 'sleep' 'language' $notes
-  $r2 = 'none'
-  if ($name) { $r2 = Add-Setting $settings 'user' 'name' $name }
-  if ($r1 -eq 'kept' -or $r2 -eq 'kept') { Warn "La memoria ya ten\u00eda una opci\u00f3n guardada y la dej\u00e9 como estaba (en $settings)." "The memory already had a saved choice, so I left it as it was (in $settings)." }
-  if ($r1 -eq 'unreadable') { Warn "No pude leer $settings, as\u00ed que no lo cambi\u00e9." "I could not read $settings, so I did not change it." }
+  # A vault that already had a settings file: the choices it does not have yet are added; the ones it has stay.
+  $patch = @{ sleep = @{ language = $notes } }
+  $patch.sleep.enabled = [bool]$learn
+  $userPart = @{}
+  if ($name) { $userPart.name = $name }
+  if ($about) { $userPart.about = $about }
+  if ($userPart.Count) { $patch.user = $userPart }
+  $res = Merge-Json 'merge' (Join-Path $vault '.hippocampus.json') $patch
+  if ($res -contains 'unreadable') { Warn "No pude leer .hippocampus.json de la memoria, as\u00ed que no lo cambi\u00e9." "I could not read the memory's .hippocampus.json, so I did not change it." }
+  else {
+    $words = @{ 'sleep.enabled' = (T 'aprender de las sesiones' 'learning from sessions'); 'sleep.language' = (T 'idioma de las notas' 'notes language'); 'user.name' = (T 'nombre' 'name'); 'user.about' = (T 'su trabajo' 'your work') }
+    $kept = @($res | Where-Object { $_ -like 'kept:*' } | ForEach-Object { $k = $_.Substring(5); if ($words.ContainsKey($k)) { $words[$k] } else { $k } })
+    if ($kept.Count) { Warn "La memoria ya ten\u00eda estas opciones y las dej\u00e9 como estaban: $($kept -join ', ') (se cambian en .hippocampus.json)" "The memory already had these choices, so I left them as they were: $($kept -join ', ') (change them in .hippocampus.json)" }
+  }
   $fixes = @($initOut -split "`n" | Where-Object { $_ -match '^FIX ' }).Count
   Good "Memoria creada en $vault" "Memory created in $vault"
   if ($fixes) { Warn "La revisi\u00f3n encontr\u00f3 $fixes punto(s) a mirar:" "The check found $fixes thing(s) to look at:"; Write-Host $initOut -ForegroundColor DarkGray }
 
-  # ---- 7. Obsidian ----
+  # ---- 7. Claude's reply language and the desktop icon ----
+  if ($reply) {
+    $cfgDir = $env:CLAUDE_CONFIG_DIR
+    if (-not $cfgDir) { $cfgDir = Join-Path $HOME '.claude' }
+    $res = Merge-Json 'merge' (Join-Path $cfgDir 'settings.json') @{ language = $notes.ToLower() }
+    if ($res -contains 'added:language') { Good "Claude responder\u00e1 en espa\u00f1ol (ajuste language de Claude Code)" "Claude will answer in $notes (Claude Code's language setting)" }
+    elseif ($res -contains 'same:language') { Good "Claude ya respond\u00eda en espa\u00f1ol" "Claude already answered in $notes" }
+    elseif ($res -contains 'unreadable') { Warn "No pude leer el archivo de ajustes de Claude Code, as\u00ed que no lo cambi\u00e9." "I could not read Claude Code's settings file, so I did not change it." }
+    else { Warn "Claude Code ya ten\u00eda otro idioma elegido y lo dej\u00e9 como estaba." "Claude Code already had another language chosen, so I left it." }
+  }
+  if ($icon) {
+    try {
+      $desk = [Environment]::GetFolderPath('Desktop')
+      if (-not (Test-Path $work)) { New-Item -ItemType Directory -Path $work -Force | Out-Null }
+      $sh = New-Object -ComObject WScript.Shell
+      $lnk = $sh.CreateShortcut((Join-Path $desk 'Claude.lnk'))
+      $lnk.TargetPath = (Get-Command claude).Source
+      $lnk.WorkingDirectory = $work
+      $lnk.Description = (T "Claude Code con memoria" "Claude Code with memory")
+      $lnk.Save()
+      Good "\u00cdcono Claude creado en el escritorio" "Claude icon created on the desktop"
+    } catch { Warn "No pude crear el \u00edcono: $($_.Exception.Message)" "Could not create the icon: $($_.Exception.Message)"; $icon = $false }
+  }
+
+  # ---- 8. Obsidian ----
   if ($wantObsidian) {
     Step "Obsidian" "Obsidian"
     if (-not (Install-WithWinget 'Obsidian.Obsidian' 'Obsidian')) { Warn "Obsidian no se instal\u00f3; puede bajarlo de https://obsidian.md" "Obsidian was not installed; you can get it from https://obsidian.md" }
   }
+  $opened = $false
+  if ($IsWin -and $env:APPDATA -and ($wantObsidian -or (Obsidian-Path))) {
+    if (Get-Process -Name Obsidian -ErrorAction SilentlyContinue) { Warn "Obsidian est\u00e1 abierto, as\u00ed que no agregu\u00e9 la memoria a su lista." "Obsidian is open, so I did not add the memory to its list." }
+    else {
+      $res = Merge-Json 'obsidian' (Join-Path $env:APPDATA 'obsidian\obsidian.json') @{ path = $vault }
+      if ($res -contains 'added:vault' -or $res -contains 'same:vault') { $opened = $true; Good "Obsidian abrir\u00e1 la memoria" "Obsidian will open the memory" }
+    }
+  }
 
-  # ---- 8. What is left ----
+  # ---- 9. What is left ----
   Step "Listo. Falta esto" "Done. What is left"
-  Say "   1. Cierre esta ventana y abra una nueva de PowerShell." "   1. Close this window and open a new PowerShell window."
-  Say "   2. Escriba claude y pulse Enter. La primera vez pide iniciar sesi\u00f3n con su cuenta de Claude." "   2. Type claude and press Enter. The first time it asks you to sign in: use your own Claude account."
+  if ($icon) {
+    Say "   1. Haga doble clic en el \u00edcono Claude del escritorio." "   1. Double-click the Claude icon on the desktop."
+  } else {
+    Say "   1. Cierre esta ventana, abra una nueva de PowerShell, escriba claude y pulse Enter." "   1. Close this window, open a new PowerShell window, type claude and press Enter."
+  }
+  Say "   2. La primera vez pide iniciar sesi\u00f3n con su cuenta de Claude, y si conf\u00eda en la carpeta: responda que s\u00ed." "   2. The first time it asks you to sign in with your Claude account, and whether you trust the folder: say yes."
   if ($name) { Say "   3. Salude a Claude: ya sabe que tiene que llamarle $name." "   3. Say hello: Claude already knows to call you $name." }
-  if ($wantObsidian -or (Obsidian-Path)) { Say "   4. En Obsidian elija Abrir carpeta como b\u00f3veda y seleccione $vault" "   4. In Obsidian choose Open folder as vault and pick $vault" }
+  if ($opened) { Say "   4. Abra Obsidian: la memoria ya aparece abierta." "   4. Open Obsidian: the memory is already open in it." }
+  elseif ($wantObsidian -or (Obsidian-Path)) { Say "   4. En Obsidian elija Abrir carpeta como b\u00f3veda y seleccione $vault" "   4. In Obsidian choose Open folder as vault and pick $vault" }
   Write-Host ''
   Say "   Privacidad: las notas quedan en esta computadora. Claude lee lo que haga falta con su cuenta; revise en claude.ai, Configuraci\u00f3n, Privacidad, si permite usar sus chats para mejorar los modelos." "   Privacy: the notes stay on this computer. Claude reads what it needs through your account; check in claude.ai, Settings, Privacy, whether your chats may be used to improve the models."
   Say "   Registro de esta instalaci\u00f3n: $Log" "   Log of this install: $Log" 'DarkGray'

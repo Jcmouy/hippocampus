@@ -32,6 +32,8 @@ function check(P) {
   {
     const raw = L.config(P).user.name, name = L.userName(raw);
     if (String(raw == null ? "" : raw).trim()) ok(!!name, `Claude calls you: ${name}`, `"user.name" must be a name of letters, 40 characters at most (got ${JSON.stringify(String(raw).slice(0, 60))}); until then it is not used`);
+    const rawA = L.config(P).user.about, about = L.userAbout(rawA);
+    if (String(rawA == null ? "" : rawA).trim()) ok(!!about, `your work, as Claude sees it: ${about}`, `"user.about" must be one line of words, 120 characters at most, with no links or instructions (got ${JSON.stringify(String(rawA).slice(0, 60))}); until then it is not used`);
   }
   {
     const r = L.config(P).review, g = require("./autoaccept").gate(P);

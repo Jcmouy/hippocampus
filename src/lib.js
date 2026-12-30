@@ -66,7 +66,7 @@ const DEFAULTS = {
   weekly: { auto: true, days: 7, maxDecisions: 5 },
   automation: { writes: true, batchMax: 20, dropDays: 60, snoozeShows: 5, snoozeDays: 14, sleepEvents: 10, batchSkip: [] },
   review: { nudgeDays: 7, autoAccept: false, autoMinReviews: 20, autoMinRate: 0.8, autoMaxPerRun: 3, autoMinKindReviews: 10, learnFromReviews: true, minKindDecisions: 20, minKindRate: 0.3, expireDays: 30, autoMemory: true, autoMemoryMax: 5 },
-  user: { name: "" },
+  user: { name: "", about: "" },
 };
 /**
  * The language sleep writes notes in: "auto" (the language the user writes in during the session) or a language name
@@ -87,6 +87,15 @@ function userName(v) {
   const s = stripInvisible(String(v == null ? "" : v)).replace(/\s+/g, " ").trim();
   const fits = s.length <= 40 && s.split(" ").length <= 5 && /^[\p{L}][\p{L}\p{M}]*([ .'-]{1,2}[\p{L}][\p{L}\p{M}]*)*\.?$/u.test(s);
   return fits && !suspicious(s) ? s : "";
+}
+/**
+ * One line the user wrote at setup about their work (user.about), such as "labor law firm": 120 characters at most,
+ * letters, digits, spaces and plain punctuation only, and nothing that reads like an instruction. Anything else is
+ * ignored, so the setting can only describe, never steer.
+ */
+function userAbout(v) {
+  const s = stripInvisible(String(v == null ? "" : v)).replace(/\s+/g, " ").trim();
+  return s.length <= 120 && /^[\p{L}\p{N}][\p{L}\p{M}\p{N} .,;:'()&/+-]*$/u.test(s) && !/https?:|www\./i.test(s) && !suspicious(s) ? s : "";
 }
 /** Optional per-vault overrides in <vault>/.hippocampus.json (shallow merge per section). */
 function config(P = paths()) {
@@ -712,7 +721,7 @@ const hookContext = (event, text) => JSON.stringify({ hookSpecificOutput: { hook
 module.exports = {
   hookErrors, worthSleep,
   tokenize, STOPWORDS, stripPrivate, stripBom, readStrength, writeStrength, reinforce, lessonEvent, lessonScore, markLesson,
-  expandHome, vaultDir, paths, config, DEFAULTS, noteLanguage, userName, redact, stripInvisible, suspicious, tokensEst, capTokens,
+  expandHome, vaultDir, paths, config, DEFAULTS, noteLanguage, userName, userAbout, redact, stripInvisible, suspicious, tokensEst, capTokens,
   SECRET_PATTERNS, INJECTION_RES, INVISIBLE_TEST, listTranscripts, readTranscript, outsideTool, parseFrontmatter, fmOf, walk,
   readJsonl, appendJsonl, logAccess, autoWrites, trimAccess, readAccessAll, openLoops, inboxNotes, markInboxReviewed, newInboxNotes, wikiPages, loopTriggers, loopText, triggerMatches, isShellTool, SHELL_TOOLS, triggeredLoops, seenOnce, forgetSeen, hintLines, writeAtomic, loopDue, loopAfter, loopSnoozed, loopNamedDay, loopDueDay, loopBack, loopEvery, parseEvery, addEvery, loopDate, daysUntil, dueLabel, loopShow, loopWaiting, loopNeeds, loopSmall, waitKey, gitBranch, branchMatches, validDay, lockSleep, unlockSleep, hookContext, words, jaccard, overlap, today, dayOf, dayTime, norm, eolOf, slug, flag, opt, positional,
 };
