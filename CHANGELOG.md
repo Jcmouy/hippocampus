@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.53
+A vault in Spanish from the first page.
+- **Spanish starter vault.** `hippo init --language Spanish` (also `español`, `castellano` or `es`, saved as `Spanish`) now writes the sample pages, the index, the history, the example to-do and the vault's readme in Spanish, in place of the English ones. Notes from sessions were already written in the chosen language; now the vault opens in Obsidian in Spanish too. Folder names (`wiki/concepts` and the rest) and the vault's rules for Claude (`CLAUDE.md`) stay in English, since code and Claude read them.
+- **Claude is told the notes' language.** A vault started with `--language` gets a "Notes language" section in its `CLAUDE.md`: every page, heading, index line, log entry and to-do is written in that language, with the Spanish names of the sections the rules give in English (`## Contraargumentos y vacíos`, `## Contradicciones`).
+- **The checks read Spanish section names.** Lint takes a concept page's counter-arguments section in Spanish or Portuguese (`## Contraargumentos y vacíos`, `## Contra-argumentos e lacunas`) and no longer warns about it every week. `hippo conflicts` reads a `## Contradicciones` section, so a contradiction recorded there is not reported again.
+
 ## 0.10.52
 One request with a lot of work is learned from.
 - **Sessions with one request are consolidated.** Sleep only learned from sessions with 3 or more of your messages, so a session where you gave one request ("build the export with tests") and Claude worked on its own for an hour, editing files, was skipped: no episode, no lessons, no to-dos. A session now counts when it has 3 of your messages, or fewer with work by Claude: it edited a file, or answered 8 times or more (`sleep.minWorkTurns`). A quick question still only has its ask noted. Sessions of the last 14 days that an older version set aside as too short are looked at once more.

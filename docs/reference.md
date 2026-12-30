@@ -158,7 +158,7 @@ What starts each command, and how they feed each other: [command map](command-ma
 
 | Command | What it does |
 |---|---|
-| `hippo init [dir] [--language name] [--no-install]` | create a vault from the template (never overwrites; in a folder that already has a wiki it adds only the missing structure, not the sample pages); `--language` sets the notes language. Then it runs `hippo install` (with any of its flags you gave), unless the Claude Code plugin is enabled, the hooks are already there or you gave `--no-install`, and ends with `hippo doctor` |
+| `hippo init [dir] [--language name] [--no-install]` | create a vault from the template (never overwrites; in a folder that already has a wiki it adds only the missing structure, not the sample pages); `--language` sets the notes language; with `Spanish` (or `español`, `es`) the sample pages, index, history and readme are written in Spanish too, and the vault's `CLAUDE.md` gets a section telling Claude to write every page and heading in that language. Then it runs `hippo install` (with any of its flags you gave), unless the Claude Code plugin is enabled, the hooks are already there or you gave `--no-install`, and ends with `hippo doctor` |
 | `hippo install` / `uninstall` | wire / unwire hooks and the `/brain` and `brain-review` skills; `install` ends with `hippo doctor` |
 | `hippo doctor` | check the installation, including any CLAUDE.md line that still names an old vault script (`tools/wiki-find.js` and the like) and the `hippo` command that replaces it; `--report` writes the same check to `.doctor-report.txt` (the session start does this after an update) |
 | `hippo cue` | print the short reminder that loads at session start (what Claude sees, and its size) |

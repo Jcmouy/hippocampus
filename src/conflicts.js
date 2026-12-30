@@ -187,7 +187,7 @@ function sentences(body, offset) {
     if (code || /^\s*>/.test(line) || /^\s*\|?\s*:?-{3,}/.test(line)) return;
     const h = line.match(/^#{1,6}\s+(.*)/);
     if (h) { section = fold(h[1]); return; }
-    if (/^(contradictions|counter-arguments|history|changelog)/.test(section)) return;
+    if (/^(contradictions|counter-arguments|history|changelog|contradicciones|contradicoes|contraargumentos|contra-argumentos|historial|historia|historico|cambios)/.test(section)) return;
     for (const part of line.replace(/`[^`]*`/g, " ").split(/(?<=[.;!?])\s+(?=[A-Z[])|\s+\|\s+/)) if (/\d/.test(part)) out.push({ text: part, line: offset + i + 1 });
   });
   return out;
@@ -215,7 +215,7 @@ function claims(P) {
   const namesRe = owners.size ? new RegExp(`(?<![A-Za-z0-9])(?:${[...owners.keys()].sort((x, y) => y.length - x.length).map(esc).join("|")})(?![A-Za-z0-9])`, "g") : null;
   const out = [];
   for (const p of pages) {
-    const contra = fold((p.body.split(/^#{1,6}\s+contradictions/im)[1] || "").split(/^#{1,6}\s/m)[0]);
+    const contra = fold((p.body.split(/^#{1,6}\s+(?:contradictions|contradicciones|contradi[c\u00e7][o\u00f5]es)/im)[1] || "").split(/^#{1,6}\s/m)[0]);
     p.listed = new Set([...contra.matchAll(/\[\[([^\]|#]+)/g)].map((m) => m[1].trim()));
     for (const s of sentences(p.body, p.offset)) {
       if (HISTORY.test(deaccent(s.text))) continue;

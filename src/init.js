@@ -8,16 +8,25 @@ const cp = require("child_process");
 const L = require("./lib");
 
 const TEMPLATE = path.join(__dirname, "..", "template");
+// A vault started in another language: its own versions of the sample pages, index, history and readme, copied before
+// the template (which never overwrites), and the English sample pages they replace left out.
+const LOCALES = { Spanish: path.join(__dirname, "..", "locale", "es") };
+/** "Spanish", "spanish", "Espanol" (with or without the tilde), "es" and the like all name the Spanish locale. */
+const localeKey = (lang) => (/^(spanish|espa(n|\u00f1)ol|castellano|es)$/i.test(String(lang || "").trim()) ? "Spanish" : "");
+/** The section names the vault's CLAUDE.md gives in English, as notes in that language write them. */
+const HEADINGS = { Spanish: { "## Counter-arguments & gaps": "## Contraargumentos y vac\u00edos", "## Contradictions": "## Contradicciones" } };
 
 // keepWiki: the folder already has a wiki, so the template's sample pages are left out
 // (they would not be in its index or golden questions, and lint would fail).
-function copyTree(src, dest, created = [], keepWiki = false, skipped = []) {
+function copyTree(src, dest, created = [], keepWiki = false, skipped = [], root = TEMPLATE, leave = new Set()) {
   for (const e of fs.readdirSync(src, { withFileTypes: true })) {
     const s = path.join(src, e.name);
+    const rel = path.relative(root, s).split(path.sep).join("/");
+    if (rel === "replaces.json" || leave.has(rel)) continue;
     const name = e.name === "gitignore" ? ".gitignore" : e.name === "gitattributes" ? ".gitattributes" : e.name;
     const d = path.join(dest, name);
-    if (e.isDirectory()) { fs.mkdirSync(d, { recursive: true }); copyTree(s, d, created, keepWiki, skipped); }
-    else if (keepWiki && e.name.endsWith(".md") && e.name !== "log.md" && path.relative(TEMPLATE, s).split(path.sep)[0] === "wiki") {
+    if (e.isDirectory()) { fs.mkdirSync(d, { recursive: true }); copyTree(s, d, created, keepWiki, skipped, root, leave); }
+    else if (keepWiki && e.name.endsWith(".md") && e.name !== "log.md" && rel.split("/")[0] === "wiki") {
       if (!fs.existsSync(d)) skipped.push(d);
     }
     else if (!fs.existsSync(d)) {
@@ -30,11 +39,30 @@ function copyTree(src, dest, created = [], keepWiki = false, skipped = []) {
   return created;
 }
 
-function init(dir) {
+function init(dir, language = "") {
   fs.mkdirSync(dir, { recursive: true });
   const keepWiki = fs.existsSync(path.join(dir, "wiki", "index.md"));
-  const skipped = [];
-  const created = copyTree(TEMPLATE, dir, [], keepWiki, skipped);
+  const skipped = [], created = [];
+  const lang = language ? L.noteLanguage(language) : "", key = localeKey(lang), loc = LOCALES[key];
+  let leave = new Set();
+  if (loc && fs.existsSync(loc)) {
+    try { leave = new Set(JSON.parse(fs.readFileSync(path.join(loc, "replaces.json"), "utf8"))); } catch {}
+    copyTree(loc, dir, created, keepWiki, skipped, loc);
+  }
+  copyTree(TEMPLATE, dir, created, keepWiki, skipped, TEMPLATE, leave);
+  // The rules for Claude stay in English (it reads them, the user does not), with one section saying which language
+  // every page, heading and log line is written in, and how the section names above read in it.
+  if (lang && lang !== "auto") {
+    const cm = path.join(dir, "CLAUDE.md");
+    try {
+      const t = fs.readFileSync(cm, "utf8");
+      if (created.includes(cm) && !/^## Notes language$/m.test(t)) {
+        const h = HEADINGS[key] || {};
+        const names = Object.entries(h).map(([en, x]) => `\`${en}\` is \`${x}\``).join(", ");
+        fs.writeFileSync(cm, `${t.trimEnd()}\n\n## Notes language\nWrite every wiki page, heading, index line, log entry and to-do in ${lang}, whatever language this file is in. Page names stay kebab-case.${names ? ` Section names this file gives in English are written in ${lang}: ${names}.` : ""}\n`);
+      }
+    } catch {}
+  }
   const git = (args) => cp.spawnSync("git", ["-C", dir, ...args], { encoding: "utf8" });
   let gitNote = "";
   if (!fs.existsSync(path.join(dir, ".git"))) {
@@ -55,12 +83,13 @@ function init(dir) {
 function run(argv) {
   const pos = L.positional(argv, ["--language", "--keep-transcripts"]);
   const dir = path.resolve(L.expandHome(pos[0] || L.vaultDir(argv)));
-  const language = L.opt(argv, "--language");
+  // "espanol" (with the tilde too), "es" and the like are saved as "Spanish", the name sleep and the vault's rules use.
+  const given = L.opt(argv, "--language"), language = given && localeKey(given) ? localeKey(given) : given;
   if (L.flag(argv, "--language") && (!language || L.noteLanguage(language) !== language.trim() && !/^auto$/i.test(language.trim()))) {
-    console.error(`--language needs a language name, such as Spanish or auto (got "${language}")`);
+    console.error(`--language needs a language name, such as Spanish or auto (got "${given}")`);
     process.exit(2);
   }
-  const { created, skipped, gitNote } = init(dir);
+  const { created, skipped, gitNote } = init(dir, language || "");
   console.log(`vault: ${dir}\n${created.length} file(s) created (existing files were left alone).`
     + (skipped.length ? `\nthis folder already has a wiki, so the template's ${skipped.length} sample page(s) were not added` : "")
     + (gitNote ? "\n" + gitNote : ""));

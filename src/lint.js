@@ -81,7 +81,8 @@ function lint(P) {
     }
     if (fm.valid_until && !Array.isArray(fm.valid_until) && fm.valid_until < today) warn(f, `valid_until ${fm.valid_until} has passed: re-verify`);
     if (fm.status === "verified" && fm.updated && (Date.parse(today) - Date.parse(fm.updated)) / 864e5 > cfg.decay.verifiedDays) warn(f, `verified but not updated for over ${cfg.decay.verifiedDays} days`);
-    if (fm.type === "concept" && !/^##\s+Counter-arguments/im.test(body)) warn(f, "concept page lacks a '## Counter-arguments & gaps' section");
+    // The same section in the notes' language counts ("## Contraargumentos y vac\u00edos", "## Contra-argumentos e lacunas").
+    if (fm.type === "concept" && !/^##\s+(?:Counter-arguments|Contraargumentos|Contra-argumentos|Contrargumentos|Objeciones|Obje[c\u00e7][o\u00f5]es)/im.test(body)) warn(f, "concept page lacks a '## Counter-arguments & gaps' section (in the notes' language, e.g. '## Contraargumentos y vac\u00edos')");
     for (const m of stripCode(body).matchAll(LINK_RE)) {
       const l = m[1].trim();
       if (!byName.has(l)) {
