@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.57
+Moved deadlines and changed preferences.
+- **A moved deadline takes its new day.** When a session moved a to-do's date (an extension to January 20 of a deadline due January 8), the update changed the to-do's words but kept the old `@due:` day, so the start note counted down to the wrong day. Sleep now gives the update the new day as `@due:` (checked like any other: a day that does not exist, or years away, is dropped and the old one stays), and accepting the update replaces the old day.
+- **A changed preference goes up for review.** A preference a session showed wrong more often than confirmed left the start note, but nothing was proposed, so it was simply gone. It now goes up for review at once as a correction of its page, with what the page says and what the session showed, so you confirm the new way (once per preference until reviewed).
+
 ## 0.10.56
 Deadlines remind, and preferences keep up.
 - **Deadlines from a session remind.** A to-do a session found ("the deadline is Friday January 8") waited for review without a word in the start note, and once kept it never showed as due, since only a written-out day (2027-01-08) counts. Sleep now works out the day from the session date and adds `@due:` (a day that does not exist, or years away, is dropped), and the start note lists such a to-do while it waits for review if it is due within 14 days, so Claude asks once whether to keep it.
