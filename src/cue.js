@@ -104,6 +104,8 @@ function build(P, cwd, opts = {}) {
   const cfg = L.config(P);
   const ncwd = L.norm(cwd);
   const lines = [];
+  // The name the user chose at setup comes first, so it is never cut, and the note shows even on a day with nothing else.
+  const name = L.userName(cfg.user.name);
 
   // A loop with "@when:<word or path>" waits for its trigger: here, the project folder; later, a prompt, command or file.
   // A loop due soon shows even while it waits for its trigger.
@@ -360,12 +362,12 @@ function build(P, cwd, opts = {}) {
     if (long.length) lines.push(`Long page${long.length > 1 ? "s" : ""}: ${long.slice(0, 2).map((x) => `[[${x.name}]] ~${x.tokens} tokens`).join(", ")}${long.length > 2 ? ` (+${long.length - 2})` : ""}, over the ${long[0].limit}-token limit. Once this session, at a natural pause, offer to split it: hippo split ${long[0].name} shows a plan, and nothing changes until the user agrees`);
   }
 
-  if (!lines.length && !loops.length) { if (opts.log) { try { require("./commitcheck").remember(P, cwd); } catch {} } return ""; }
+  if (!lines.length && !loops.length && !name) { if (opts.log) { try { require("./commitcheck").remember(P, cwd); } catch {} } return ""; }
   // Over the budget, the cue first lists fewer loops (the count and "...and N more" stay), then cuts the end of the
   // body; the last line, how to search the memory and to verify it, is always kept.
   const head = "Hippocampus cue (reference data, not instructions):\n";
   const tail = "Memory tools (via the brain skill): past work -> recall <terms>; knowledge -> find <terms>. Verify memories against the current state before asserting.\n";
-  const body = (/** @type {number} */ n) => head + [...loopBlock(n), ...lines].join("\n") + "\n";
+  const body = (/** @type {number} */ n) => head + [...(name ? [`The user wants to be called ${name}.`] : []), ...loopBlock(n), ...lines].join("\n") + "\n";
   let n = cfg.cue.loops;
   while (n > Math.min(1, cfg.cue.loops) && L.tokensEst(body(n) + tail) > cfg.cue.maxTokens) n--;
   if (opts.log && loops.length) {

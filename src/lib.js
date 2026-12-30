@@ -66,6 +66,7 @@ const DEFAULTS = {
   weekly: { auto: true, days: 7, maxDecisions: 5 },
   automation: { writes: true, batchMax: 20, dropDays: 60, snoozeShows: 5, snoozeDays: 14, sleepEvents: 10, batchSkip: [] },
   review: { nudgeDays: 7, autoAccept: false, autoMinReviews: 20, autoMinRate: 0.8, autoMaxPerRun: 3, autoMinKindReviews: 10, learnFromReviews: true, minKindDecisions: 20, minKindRate: 0.3, expireDays: 30, autoMemory: true, autoMemoryMax: 5 },
+  user: { name: "" },
 };
 /**
  * The language sleep writes notes in: "auto" (the language the user writes in during the session) or a language name
@@ -76,6 +77,16 @@ function noteLanguage(v) {
   const s = String(v == null ? "" : v).trim();
   if (!s || /^auto$/i.test(s)) return "auto";
   return s.length <= 30 && /^[\p{L}][\p{L}()-]*( [\p{L}()-]+)?$/u.test(s) ? s : "auto"; // one or two words
+}
+/**
+ * The name the user wants Claude to call them (user.name, set at setup): up to five words of letters, with spaces,
+ * dots, apostrophes or hyphens between them, 40 characters at most, that read like no instruction. Anything else is ignored, so the setting can only ever
+ * name a person, never add instructions to the start note.
+ */
+function userName(v) {
+  const s = stripInvisible(String(v == null ? "" : v)).replace(/\s+/g, " ").trim();
+  const fits = s.length <= 40 && s.split(" ").length <= 5 && /^[\p{L}][\p{L}\p{M}]*([ .'-]{1,2}[\p{L}][\p{L}\p{M}]*)*\.?$/u.test(s);
+  return fits && !suspicious(s) ? s : "";
 }
 /** Optional per-vault overrides in <vault>/.hippocampus.json (shallow merge per section). */
 function config(P = paths()) {
@@ -701,7 +712,7 @@ const hookContext = (event, text) => JSON.stringify({ hookSpecificOutput: { hook
 module.exports = {
   hookErrors, worthSleep,
   tokenize, STOPWORDS, stripPrivate, stripBom, readStrength, writeStrength, reinforce, lessonEvent, lessonScore, markLesson,
-  expandHome, vaultDir, paths, config, DEFAULTS, noteLanguage, redact, stripInvisible, suspicious, tokensEst, capTokens,
+  expandHome, vaultDir, paths, config, DEFAULTS, noteLanguage, userName, redact, stripInvisible, suspicious, tokensEst, capTokens,
   SECRET_PATTERNS, INJECTION_RES, INVISIBLE_TEST, listTranscripts, readTranscript, outsideTool, parseFrontmatter, fmOf, walk,
   readJsonl, appendJsonl, logAccess, autoWrites, trimAccess, readAccessAll, openLoops, inboxNotes, markInboxReviewed, newInboxNotes, wikiPages, loopTriggers, loopText, triggerMatches, isShellTool, SHELL_TOOLS, triggeredLoops, seenOnce, forgetSeen, hintLines, writeAtomic, loopDue, loopAfter, loopSnoozed, loopNamedDay, loopDueDay, loopBack, loopEvery, parseEvery, addEvery, loopDate, daysUntil, dueLabel, loopShow, loopWaiting, loopNeeds, loopSmall, waitKey, gitBranch, branchMatches, validDay, lockSleep, unlockSleep, hookContext, words, jaccard, overlap, today, dayOf, dayTime, norm, eolOf, slug, flag, opt, positional,
 };

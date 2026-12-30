@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.54
+A guided installer for Windows, and Claude calls you by your name.
+- **Guided installer for Windows.** One line in PowerShell (`irm https://raw.githubusercontent.com/Jcmouy/hippocampus/main/scripts/install-windows.ps1 | iex`) asks the notes language, the name Claude should call you, the vault folder and whether to install Obsidian, shows the plan, and only on your yes installs what is missing: Node.js and Git (winget), Claude Code (its official installer), the plugin with the folder as its Vault folder option, Obsidian, and the vault. A folder inside OneDrive is refused. It never signs in for you, says what is left at the end, and can be run again to update. Messages are in Spanish when the notes are, in English otherwise.
+- **The name Claude calls you.** `hippo init --name "Ana"` saves `"user": { "name": "Ana" }` in the vault's `.hippocampus.json`, and every session-start note opens with it, in every project. Only a name is accepted (up to five words of letters, 40 characters at most, nothing that reads like an instruction); `hippo doctor` shows the name, or why one in the settings is not used. An existing settings file is left alone, as with `--language`, and init shows the line to add.
+
 ## 0.10.53
 A vault in Spanish from the first page.
 - **Spanish starter vault.** `hippo init --language Spanish` (also `español`, `castellano` or `es`, saved as `Spanish`) now writes the sample pages, the index, the history, the example to-do and the vault's readme in Spanish, in place of the English ones. Notes from sessions were already written in the chosen language; now the vault opens in Obsidian in Spanish too. Folder names (`wiki/concepts` and the rest) and the vault's rules for Claude (`CLAUDE.md`) stay in English, since code and Claude read them.

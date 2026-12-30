@@ -30,6 +30,10 @@ function check(P) {
     ok(fine, `notes are written in: ${lang === "auto" ? "auto (the language you write in)" : lang}`, `"sleep.language" must be "auto" or a language name such as "Spanish" (got ${JSON.stringify(raw)}); until then "auto" applies`);
   }
   {
+    const raw = L.config(P).user.name, name = L.userName(raw);
+    if (String(raw == null ? "" : raw).trim()) ok(!!name, `Claude calls you: ${name}`, `"user.name" must be a name of letters, 40 characters at most (got ${JSON.stringify(String(raw).slice(0, 60))}); until then it is not used`);
+  }
+  {
     const r = L.config(P).review, g = require("./autoaccept").gate(P);
     ok(typeof r.autoAccept === "boolean", `auto-accept of learned lessons: ${g.why}`, `"review.autoAccept" must be true or false (got ${JSON.stringify(r.autoAccept)}); until then it stays off`);
   }

@@ -14,7 +14,13 @@ You need [Claude Code](https://code.claude.com) and Node.js 22 or newer, on Wind
 ```
 /plugin install hippocampus --marketplace Jcmouy/hippocampus
 ```
-Restart Claude Code and say "set up my memory vault". Your notes go in `~/brain` (a separate folder; keep it in a private git repository). Other ways to install: [reference](docs/reference.md#install-options).
+Restart Claude Code and say "set up my memory vault". Your notes go in `~/brain` (a separate folder; keep it in a private git repository).
+
+On Windows, a guided installer does all of it, Node.js, Git and Claude Code included. It asks the notes language, the name Claude should call you and the folder, shows the plan, and starts only on your yes. Paste this into PowerShell:
+```
+irm https://raw.githubusercontent.com/Jcmouy/hippocampus/main/scripts/install-windows.ps1 | iex
+```
+Other ways to install: [reference](docs/reference.md#install-options).
 
 ## Use it
 Talk to Claude as usual. When you want the memory directly:
