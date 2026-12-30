@@ -212,6 +212,12 @@ try {
     }
   }
 
+  $menu = $false
+  if ($IsWin) {
+    Say "   Con el bot\u00f3n derecho sobre una carpeta (por ejemplo la de un cliente) se puede abrir Claude ah\u00ed; cada carpeta queda como un asunto aparte en la memoria." "   With a right-click on a folder (a client's, for example) Claude can open there; each folder is kept as its own matter in the memory."
+    $menu = YesNo "\u00bfAgregar Abrir Claude aqu\u00ed al men\u00fa del bot\u00f3n derecho de las carpetas?" "Add Open Claude here to the right-click menu of folders?" $true
+  }
+
   $wantObsidian = $false
   if ($IsWin -and -not (Obsidian-Path)) { $wantObsidian = YesNo "\u00bfInstalar Obsidian para leer y editar las notas?" "Install Obsidian to read and edit the notes?" $true }
 
@@ -233,6 +239,7 @@ try {
   if ($about) { Say "   - Su trabajo, para Claude: $about" "   - Your work, for Claude: $about" }
   if ($reply) { Say "   - Claude responde siempre en espa\u00f1ol" "   - Claude always answers in $notes" }
   if ($icon) { Say "   - \u00cdcono Claude en el escritorio, que abre Claude en $work" "   - Claude icon on the desktop, opening Claude in $work" }
+  if ($menu) { Say "   - Abrir Claude aqu\u00ed en el men\u00fa del bot\u00f3n derecho de las carpetas" "   - Open Claude here in the right-click menu of folders" }
   if ($wantObsidian) { Say "   - Instalar Obsidian y dejar la memoria abierta en \u00e9l" "   - Install Obsidian and have it open the memory" }
   elseif (Obsidian-Path) { Say "   - Dejar la memoria abierta en Obsidian" "   - Have Obsidian open the memory" }
   if (-not (YesNo "\u00bfSeguimos?" "Go ahead?" $true)) { Say "Listo, no se cambi\u00f3 nada." "OK, nothing was changed."; return }
@@ -342,6 +349,22 @@ try {
     } catch { Warn "No pude crear el \u00edcono: $($_.Exception.Message)" "Could not create the icon: $($_.Exception.Message)"; $icon = $false }
   }
 
+  if ($menu) {
+    # A folder's menu and the empty space inside an open folder both get the entry; it opens Claude in that folder.
+    # It is the user's own part of the registry (HKCU), so it needs no administrator, and removing the key removes it.
+    try {
+      $exe = (Get-Command claude).Source
+      $label = T "Abrir Claude aqu\u00ed" "Open Claude here"
+      foreach ($k in @('HKCU:\Software\Classes\Directory\shell\HippocampusClaude', 'HKCU:\Software\Classes\Directory\Background\shell\HippocampusClaude')) {
+        New-Item -Path "$k\command" -Force | Out-Null
+        Set-Item -Path $k -Value $label
+        New-ItemProperty -Path $k -Name 'Icon' -Value $exe -PropertyType String -Force | Out-Null
+        Set-Item -Path "$k\command" -Value ('cmd.exe /c cd /d "%V" && "' + $exe + '"')
+      }
+      Good "Agregado al men\u00fa del bot\u00f3n derecho: Abrir Claude aqu\u00ed" "Added to the right-click menu: Open Claude here"
+    } catch { Warn "No pude agregarlo al men\u00fa: $($_.Exception.Message)" "Could not add it to the menu: $($_.Exception.Message)"; $menu = $false }
+  }
+
   # ---- 8. Obsidian ----
   if ($wantObsidian) {
     Step "Obsidian" "Obsidian"
@@ -363,6 +386,7 @@ try {
   } else {
     Say "   1. Cierre esta ventana, abra una nueva de PowerShell, escriba claude y pulse Enter." "   1. Close this window, open a new PowerShell window, type claude and press Enter."
   }
+  if ($menu) { Say "      Tambi\u00e9n: bot\u00f3n derecho sobre la carpeta de un cliente, Abrir Claude aqu\u00ed (en Windows 11, dentro de Mostrar m\u00e1s opciones)." "      Or: right-click a client's folder and choose Open Claude here (on Windows 11, under Show more options)." }
   Say "   2. La primera vez pide iniciar sesi\u00f3n con su cuenta de Claude, y si conf\u00eda en la carpeta: responda que s\u00ed." "   2. The first time it asks you to sign in with your Claude account, and whether you trust the folder: say yes."
   if ($name) { Say "   3. Salude a Claude: ya sabe que tiene que llamarle $name." "   3. Say hello: Claude already knows to call you $name." }
   if ($opened) { Say "   4. Abra Obsidian: la memoria ya aparece abierta." "   4. Open Obsidian: the memory is already open in it." }

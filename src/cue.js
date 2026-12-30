@@ -100,6 +100,27 @@ function branchSession(eps, branch) {
   return null;
 }
 
+/**
+ * The user's accepted preferences, shown in every start note: a preference says how they want any task done ("treat the
+ * judge as usted in filings"), so a hint that waits for the prompt's words to match it would rarely show it. A lesson
+ * page is a preference when its candidate was accepted as [lesson/preference] or its tags say so; the most confirmed
+ * come first, `max` of them. Each showing counts as use, so a preference is not archived for lack of use.
+ */
+function preferences(P, max = 3) {
+  const fromReview = new Set(L.readJsonl(P.decisions).filter((d) => d.decision === "accepted" && d.kind === "lesson/preference" && d.page).map((d) => String(d.page)));
+  const strength = L.readStrength(P).lessons, out = [];
+  for (const f of L.wikiPages(P)) {
+    let fm;
+    try { ({ fm } = L.fmOf(fs.readFileSync(f, "utf8"))); } catch { continue; }
+    const name = path.basename(f, ".md"), tags = (Array.isArray(fm.tags) ? fm.tags : String(fm.tags || "").split(/[,\s]+/)).map((t) => String(t).toLowerCase());
+    if (fm.type !== "lesson" || !(fromReview.has(name) || tags.some((t) => /^preferen(ce|cia)s?$/.test(t)))) continue;
+    const text = L.stripInvisible(L.redact(String(fm.tldr || fm.title || ""))).replace(/\s+/g, " ").trim().slice(0, 160);
+    if (!text || L.suspicious(text)) continue;
+    out.push({ name, text, score: L.lessonScore(strength[name]), day: String(fm.updated || fm.created || "") });
+  }
+  return out.sort((a, b) => b.score - a.score || b.day.localeCompare(a.day)).slice(0, max);
+}
+
 function build(P, cwd, opts = {}) {
   const cfg = L.config(P);
   const ncwd = L.norm(cwd);
@@ -108,7 +129,10 @@ function build(P, cwd, opts = {}) {
   // shows even on a day with nothing else.
   const name = L.userName(cfg.user.name);
   const about = L.userAbout(cfg.user.about);
-  const who = [...(name ? [`The user wants to be called ${name}.`] : []), ...(about ? [`The user's work, in their words at setup: ${about}`] : [])];
+  const prefs = preferences(P);
+  const who = [...(name ? [`The user wants to be called ${name}.`] : []), ...(about ? [`The user's work, in their words at setup: ${about}`] : []),
+    ...(prefs.length ? ["How the user wants things done (their preferences, accepted by them; apply where they fit):", ...prefs.map((p) => `  - [[${p.name}]]: ${p.text}`)] : [])];
+  if (opts.log) for (const p of prefs) L.logAccess(P, "cue-preference", { page: p.name });
 
   // A loop with "@when:<word or path>" waits for its trigger: here, the project folder; later, a prompt, command or file.
   // A loop due soon shows even while it waits for its trigger.
@@ -331,6 +355,10 @@ function build(P, cwd, opts = {}) {
           ? `Learning from sessions paused because Claude's service was busy; it tries again after ${when}, at no extra step.`
           : `Learning from sessions is waiting for the plan's usage limit to reset (about ${when}); the sessions since then are learned from at the first session start after it, at no extra step.`);
     }
+    if (bl.capped.length) {
+      const days = Math.floor((Date.now() - Date.parse(bl.capped[0].at)) / 864e5), sc = cfg.sleep;
+      lines.push(`Learning from ${bl.capped.length === 1 ? "1 session" : `${bl.capped.length} sessions`} is waiting: the daily limit (sleep.maxRunsPerDay ${sc.maxRunsPerDay}, maxUsdPerDay ${sc.maxUsdPerDay}) was reached. They are learned from at the next session starts, a few at a time${days >= 10 ? `; the oldest is ${days} days old, and a session older than 14 days is no longer read, so tell the user once that raising sleep.maxRunsPerDay in .hippocampus.json keeps them` : ""}.`);
+    }
     const told = new Set(L.readJsonl(P.access).filter((a) => a.tool === "cue-sleep-failed").flatMap((a) => a.keys || []));
     const fresh = bl.failed.filter((f) => !told.has(f.session.slice(0, 12)));
     if (fresh.length) {
@@ -397,5 +425,5 @@ function run(argv) {
   const P = L.paths(L.vaultDir(argv));
   process.stdout.write(build(P, L.opt(argv, "--cwd", process.cwd())));
 }
-module.exports = { branchSession, loopKey, build, rankLoops, run };
+module.exports = { branchSession, loopKey, build, rankLoops, run, preferences };
 if (require.main === module) run(process.argv.slice(2));

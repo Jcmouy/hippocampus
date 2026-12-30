@@ -86,13 +86,14 @@ function heldBack(P, rec = record(P)) {
 /**
  * Candidates nobody reviewed for review.expireDays leave the queue, so an old backlog does not bury new ones: each gets
  * an "expired" decision (counted as neither accepted nor rejected, and not refused, so a later session may propose it
- * again). "hippo candidates undo <id>" brings one back. 0 turns it off.
+ * again). "hippo candidates undo <id>" brings one back. 0 turns it off. A preference stays: it is what the user said
+ * they want, and the start note asks for a review of the waiting ones (src/cue.js).
  */
 function expire(P, { dryRun = false, now = Date.now() } = {}) {
   const days = learnLimits(L.config(P).review).expireDays;
   if (!days) return [];
   const since = waitStart(P);
-  const old = all(P).filter((x) => !x.decision && x.date && (now - since(x)) / 864e5 > days);
+  const old = all(P).filter((x) => !x.decision && x.kind !== "lesson/preference" && x.date && (now - since(x)) / 864e5 > days);
   if (!dryRun) for (const x of old) L.appendJsonl(P.decisions, { id: x.id, decision: "expired", ts: new Date(now).toISOString(), note: `unreviewed for more than ${days} days`, kind: x.kind });
   return old;
 }

@@ -120,6 +120,22 @@ function skillOffers(P) {
   return { make, unused };
 }
 
+/**
+ * Whether a proposal to write an ask like this one down as a page is waiting for review ("pending") or was turned down
+ * ("rejected"), else "". Asks are short ("redactar una demanda"), so they are matched the way asks are, not by the word
+ * overlap used for longer texts, which sees nothing in two words. `skip` leaves out one session's own candidates.
+ */
+function proposal(P, ask, skip = "") {
+  let out = "";
+  for (const c of require("./candidates").all(P)) {
+    if (!/^wiki-page/.test(c.kind) || (skip && c.id.startsWith(skip + "-")) || similarity(ask, c.title) < ALIKE) continue;
+    const d = c.decision && c.decision.decision;
+    if (d === "rejected") return "rejected";
+    if (!d) out = "pending";
+  }
+  return out;
+}
+
 /** Repeated asks with no procedure page yet: [{ ask, sessions, days }] with at least `min` sessions, newest ask shown. */
 function repeated(P, min = 3, days = 90) {
   const since = Date.now() - days * 864e5;
@@ -129,10 +145,10 @@ function repeated(P, min = 3, days = 90) {
     const x = recent[i];
     if (used.has(x.session)) continue;
     const group = recent.filter((y) => !used.has(y.session) && similarity(x.ask, y.ask) >= ALIKE);
-    if (group.length >= min && !procedureFor(P, x.ask)) out.push({ ask: x.ask, sessions: group.length, days: [...new Set(group.map((g) => g.day))].sort() });
+    if (group.length >= min && !procedureFor(P, x.ask) && proposal(P, x.ask) !== "rejected") out.push({ ask: x.ask, sessions: group.length, days: [...new Set(group.map((g) => g.day))].sort() });
     for (const g of group) used.add(g.session);
   }
   return out;
 }
 
-module.exports = { file, all, record, has, fromTranscript, similarity, matches, procedures, procedureFor, skillOf, use, skillOffers, repeated, ALIKE };
+module.exports = { file, all, record, has, fromTranscript, similarity, matches, procedures, procedureFor, skillOf, use, skillOffers, repeated, proposal, ALIKE };
