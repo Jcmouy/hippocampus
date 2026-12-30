@@ -199,12 +199,23 @@ function editedPages(P, tr, cfg) {
 /** Existing lessons closest to the session (name + tldr + a short excerpt) so the model can say which ones it confirmed. */
 function relatedLessons(P, tr, n) {
   if (!n) return [];
-  const terms = sessionTerms(tr);
-  if (!terms.length) return [];
-  return require("./find").search(P, terms, { max: 30 }).filter((r) => r.type === "lesson" && r.score >= 1).slice(0, n).map((r) => {
-    const { body } = L.fmOf(fs.readFileSync(path.join(P.vault, r.file), "utf8"));
-    return { name: r.name, tldr: clean(r.tldr, 300), excerpt: cleanExcerpt(body, 400) };
+  // The user's accepted preferences are always among them: the start note shows them in every session, so every
+  // session can confirm one, break it or show it changed ("tutear al juez" now), whatever words it used.
+  let prefs = [];
+  try { prefs = require("./cue").preferences(P, 3); } catch {}
+  const out = prefs.map((p) => {
+    const { fm, body } = L.fmOf(fs.readFileSync(p.file, "utf8"));
+    return { name: p.name, tldr: clean(fm.tldr || p.text, 300), excerpt: cleanExcerpt(body, 400) };
   });
+  const terms = sessionTerms(tr);
+  if (!terms.length) return out;
+  for (const r of require("./find").search(P, terms, { max: 30 }).filter((r) => r.type === "lesson" && r.score >= 1)) {
+    if (out.length >= n + prefs.length) break;
+    if (out.some((x) => x.name === r.name)) continue;
+    const { body } = L.fmOf(fs.readFileSync(path.join(P.vault, r.file), "utf8"));
+    out.push({ name: r.name, tldr: clean(r.tldr, 300), excerpt: cleanExcerpt(body, 400) });
+  }
+  return out;
 }
 /**
  * Open loops for this project or about what the session discussed, numbered L1.. so the model can update one
@@ -358,12 +369,13 @@ dead_ends are only for an approach this session actually tried or relied on and 
 dead_end_updates is only for a dead end in <vault_dead_ends> that this session clearly showed no longer holds (the approach now works, or the reason is gone); at most 2, and the default is an empty array. Never list again under dead_ends one that is already in <vault_dead_ends>.
 reinforced is only for a lesson in <vault_lessons> that this session clearly applied, repeated or proved right; the default is an empty array. Do not also list it under lessons.
 violated is only for a lesson in <vault_lessons> whose mistake happened again in this session (the lesson was right but not followed); contradicted is only for one this session showed to be wrong or out of date. Both default to empty arrays, and a lesson goes in at most one of reinforced, violated and contradicted.
-open_loops is only for a follow-up the session shows was promised (the user or the assistant said it would be done, or the user asked to be reminded) or has a deadline or a date; never an idea, an option or a nice-to-have that nobody committed to. It is only for follow-ups that are NOT already in <vault_loops>, and never for the upkeep of this memory itself (committing or pushing the vault, reviewing candidates, running lint). When the session touched a loop in <vault_loops>, give a loop_update instead: "done": true when the session finished it, or "now" with the loop reworded when what remains changed; leave a loop alone when nothing changed. At most 3 of each, default empty. When the session shows that the next step of a loop is now someone else's (a reply, a review, a deploy, a delivery), set "waiting_on" to who it waits on (a first name, a team or a role, never an email), with "now" empty if nothing else changed; when a loop in <vault_loops> waits on someone (@waiting) and the session shows the reply or the delivery came, so the next step is the user's again, set "waiting_on" to "none"; for a new follow-up that waits on someone else, end its text with @waiting:<who>. When the user calls a new follow-up quick, or it is one small step (one reply, one rename, one check), end its text with @size:small.
+open_loops is only for a follow-up the session shows was promised (the user or the assistant said it would be done, or the user asked to be reminded) or has a deadline or a date; never an idea, an option or a nice-to-have that nobody committed to. It is only for follow-ups that are NOT already in <vault_loops>, and never for the upkeep of this memory itself (committing or pushing the vault, reviewing candidates, running lint). When the session touched a loop in <vault_loops>, give a loop_update instead: "done": true when the session finished it, or "now" with the loop reworded when what remains changed; leave a loop alone when nothing changed. At most 3 of each, default empty. When the session shows that the next step of a loop is now someone else's (a reply, a review, a deploy, a delivery), set "waiting_on" to who it waits on (a first name, a team or a role, never an email), with "now" empty if nothing else changed; when a loop in <vault_loops> waits on someone (@waiting) and the session shows the reply or the delivery came, so the next step is the user's again, set "waiting_on" to "none"; for a new follow-up that waits on someone else, end its text with @waiting:<who>. When the user calls a new follow-up quick, or it is one small step (one reply, one rename, one check), end its text with @size:small. When a new follow-up has a deadline or a date ("vence el viernes 8 de enero", "by next Monday"), work out the day from the session date and end its text with @due:YYYY-MM-DD; when the day is not clear, leave the date in the words and add no tag.
 Never propose again anything in <vault_rejected>, in any wording.${heldRule(held)}${events.length ? "\n<memory_events> says what the memory showed during this session. Use it only with the transcript: a known error whose fix did not work goes in known_errors with the fix the transcript shows worked, if it shows one; a dead end or lesson shown and then proved wrong goes in dead_end_updates or contradicted; one shown and followed goes in reinforced. Never propose anything from <memory_events> alone." : ""}
 Rules: be factual, no invention; never include secrets, tokens, URLs with credentials or personal data (names, emails, addresses); skip trivia; at most 5 lessons and only ones that would change future behavior; empty arrays are fine.
 ${languageRule(language)}
 
 Session id: ${tr.session}
+Session date: ${L.dayOf(tr.start || Date.now()) || L.today()}
 Project (cwd): ${tr.cwd}
 <transcript>
 ${body}
@@ -413,6 +425,16 @@ const arr = (a, n, len) => (Array.isArray(a) ? a.slice(0, n).map((x) => clean(x,
  * One clean @waiting tag at the end of a loop text: the name comes from `who` or from an @waiting tag the text already has,
  * and a name that is empty, looks like a secret or an instruction, or is not a name is dropped. Returns {text, who}.
  */
+/**
+ * One @due tag at most, and only for a real day no more than a week before the session (a deadline already past when
+ * the session ended is still worth a line) or within two years after it; any other @due is dropped.
+ */
+function dueTag(text, session) {
+  const days = [...String(text).matchAll(/@due:(\S+)/g)].map((m) => L.validDay(m[1])).filter(Boolean);
+  const base = String(text).replace(/@due:\S*/g, "").replace(/\s{2,}/g, " ").trim();
+  const t0 = Date.parse(session + "T00:00:00Z"), d = days.find((x) => { const n = (Date.parse(x + "T00:00:00Z") - t0) / 864e5; return n >= -7 && n <= 730; });
+  return d ? `${base} @due:${d}` : base;
+}
 function withWaiting(text, who = "") {
   const W = require("./loop");
   const r = W.cleanWho(who || L.loopWaiting(text));
@@ -548,7 +570,7 @@ function writeOutputs(P, tr, j, reviewed = [], shownLessons = [], shownLoops = [
   for (const x of Array.isArray(j.violated) ? j.violated.slice(0, 3) : []) { const n = shownName(x); if (n) broken.set(n, { evidence: clean(x.evidence, 200) || "its mistake happened again", command: require("./apply").cleanTrigger(clean(x.command, 80)) }); }
   for (const x of Array.isArray(j.contradicted) ? j.contradicted.slice(0, 3) : []) { const n = shownName(x); if (n) wrong.set(n, clean(x.evidence, 200) || "the session showed it wrong"); }
   const newLessons = lessons.filter((x) => x.dupType !== "lesson" && !wasRejected(`${x.title} ${x.text}`) && !isPending("lesson", `${x.title} ${x.text}`));
-  const loops = arr(j.open_loops, 3, 200).map((x) => withWaiting(x).text).filter((x) => !nearLoop(x, known.loops) && !nearLoop(x, known.doneLoops)
+  const loops = arr(j.open_loops, 3, 200).map((x) => dueTag(withWaiting(x).text, date)).filter((x) => !nearLoop(x, known.loops) && !nearLoop(x, known.doneLoops)
     && !wasRejected(x) && !isPending("open-loop", x)); // already tracked, done, refused or waiting for review: drop
   const byId = new Map(shownLoops.map((l) => [l.id, l.line]));
   const loopUpdates = [];
@@ -807,6 +829,7 @@ function run(argv) {
       s.failed ||= {};
       const f = s.failed[tr.session] && t.size <= 2 * (s.failed[tr.session].size || 1) ? s.failed[tr.session] : { attempts: 0 };
       s.failed[tr.session] = { attempts: f.attempts + 1, size: t.size, at: new Date().toISOString(), error: String(e.message).slice(0, 160) };
+      if (s.capped) delete s.capped[tr.session]; // tried now: it is a failure to retry, not a session waiting for the cap
       save(s);
       throw e;
     };

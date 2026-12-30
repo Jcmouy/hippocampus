@@ -103,20 +103,27 @@ function branchSession(eps, branch) {
 /**
  * The user's accepted preferences, shown in every start note: a preference says how they want any task done ("treat the
  * judge as usted in filings"), so a hint that waits for the prompt's words to match it would rarely show it. A lesson
- * page is a preference when its candidate was accepted as [lesson/preference] or its tags say so; the most confirmed
- * come first, `max` of them. Each showing counts as use, so a preference is not archived for lack of use.
+ * page is a preference when its candidate was accepted as [lesson/preference] (named with --page, or a page that says
+ * the same: the review often drafts the page after recording the decision) or its tags say so; the most confirmed come
+ * first, `max` of them. Each showing counts as use, so a preference is not archived for lack of use.
  */
 function preferences(P, max = 3) {
   const fromReview = new Set(L.readJsonl(P.decisions).filter((d) => d.decision === "accepted" && d.kind === "lesson/preference" && d.page).map((d) => String(d.page)));
+  const accepted = require("./candidates").all(P).filter((x) => x.kind === "lesson/preference" && x.decision && x.decision.decision === "accepted")
+    .map((x) => ({ title: L.slug(x.title), text: `${x.title} ${String(x.body || "").split("\n")[0]}` }));
+  const saysTheSame = (/** @type {string} */ name, /** @type {any} */ fm) => accepted.some((c) => (c.title && c.title === L.slug(String(fm.title || name))) || L.overlap(`${fm.title || ""} ${fm.tldr || ""}`, c.text) >= 0.6);
   const strength = L.readStrength(P).lessons, out = [];
   for (const f of L.wikiPages(P)) {
     let fm;
     try { ({ fm } = L.fmOf(fs.readFileSync(f, "utf8"))); } catch { continue; }
     const name = path.basename(f, ".md"), tags = (Array.isArray(fm.tags) ? fm.tags : String(fm.tags || "").split(/[,\s]+/)).map((t) => String(t).toLowerCase());
-    if (fm.type !== "lesson" || !(fromReview.has(name) || tags.some((t) => /^preferen(ce|cia)s?$/.test(t)))) continue;
+    if (fm.type !== "lesson" || !(fromReview.has(name) || tags.some((t) => /^preferen(ce|cia)s?$/.test(t)) || saysTheSame(name, fm))) continue;
+    // Shown wrong more often than confirmed (the user now wants it another way): it waits for the review sleep proposed.
+    const st = strength[name] || {};
+    if ((st.wrong || 0) > (st.hits || 0)) continue;
     const text = L.stripInvisible(L.redact(String(fm.tldr || fm.title || ""))).replace(/\s+/g, " ").trim().slice(0, 160);
     if (!text || L.suspicious(text)) continue;
-    out.push({ name, text, score: L.lessonScore(strength[name]), day: String(fm.updated || fm.created || "") });
+    out.push({ name, file: f, text, score: L.lessonScore(strength[name]), day: String(fm.updated || fm.created || "") });
   }
   return out.sort((a, b) => b.score - a.score || b.day.localeCompare(a.day)).slice(0, max);
 }
@@ -133,6 +140,17 @@ function build(P, cwd, opts = {}) {
   const who = [...(name ? [`The user wants to be called ${name}.`] : []), ...(about ? [`The user's work, in their words at setup: ${about}`] : []),
     ...(prefs.length ? ["How the user wants things done (their preferences, accepted by them; apply where they fit):", ...prefs.map((p) => `  - [[${p.name}]]: ${p.text}`)] : [])];
   if (opts.log) for (const p of prefs) L.logAccess(P, "cue-preference", { page: p.name });
+  // A to-do a session found with a date ("the deadline is Friday the 8th") waits for review like any candidate, but a
+  // deadline cannot wait for a review that may come too late: one due within 14 days (or up to a week overdue) comes
+  // right after the preferences, so it is never cut, until the user keeps it or turns it down.
+  const dated = require("./candidates").all(P).filter((x) => !x.decision && x.kind === "open-loop").map((x) => {
+    const text = String(x.body || "").split("\n")[0] || x.title, iso = (text.match(/(?<![\d-])(\d{4}-\d{2}-\d{2})(?![\d-])/) || [])[1] || "";
+    const day = L.loopDue(text) || L.validDay(iso), n = L.daysUntil(day);
+    return { id: x.id, text, n };
+  }).filter((x) => x.n !== null && x.n >= -7 && x.n <= 14).sort((a, b) => a.n - b.n).slice(0, 3);
+  const label = (/** @type {number} */ n) => n < 0 ? `overdue by ${-n} day${n === -1 ? "" : "s"}` : n === 0 ? "due today" : n === 1 ? "due tomorrow" : `due in ${n} days`;
+  if (dated.length) who.push("To-dos with a date from recent sessions, not yet confirmed (ask the user once whether to keep each; on a yes: hippo candidates accept <id>):",
+    ...dated.map((x) => `  - [${label(x.n)}] ${L.stripInvisible(L.redact(x.text.replace(/@due:\S+/g, "").trim())).slice(0, 140)} (${x.id})`));
 
   // A loop with "@when:<word or path>" waits for its trigger: here, the project folder; later, a prompt, command or file.
   // A loop due soon shows even while it waits for its trigger.

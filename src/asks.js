@@ -130,7 +130,8 @@ function proposal(P, ask, skip = "") {
   for (const c of require("./candidates").all(P)) {
     if (!/^wiki-page/.test(c.kind) || (skip && c.id.startsWith(skip + "-")) || similarity(ask, c.title) < ALIKE) continue;
     const d = c.decision && c.decision.decision;
-    if (d === "rejected") return "rejected";
+    // A copy turned down as a duplicate of another proposal says nothing about the request itself.
+    if (d === "rejected" && !/^duplicate\b/i.test(String(c.decision.note || ""))) return "rejected";
     if (!d) out = "pending";
   }
   return out;

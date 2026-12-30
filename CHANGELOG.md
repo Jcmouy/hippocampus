@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.56
+Deadlines remind, and preferences keep up.
+- **Deadlines from a session remind.** A to-do a session found ("the deadline is Friday January 8") waited for review without a word in the start note, and once kept it never showed as due, since only a written-out day (2027-01-08) counts. Sleep now works out the day from the session date and adds `@due:` (a day that does not exist, or years away, is dropped), and the start note lists such a to-do while it waits for review if it is due within 14 days, so Claude asks once whether to keep it.
+- **A preference accepted the usual way shows.** 0.10.55 only knew a preference when the decision named its page or the page was tagged, and the review did neither. A lesson page that says the same as an accepted preference now counts, and the review steps name the page and tag it.
+- **A changed preference gives way.** Sleep never saw the preferences unless the session's words matched them, so it could not confirm one or notice it changed. It now always sees them; one shown wrong more often than confirmed leaves the start note until the review sleep proposes.
+- **Small fixes.** A procedure proposal turned down only as a duplicate of another one no longer blocks the request, and a session that failed after waiting for the daily cap is no longer counted as waiting.
+
 ## 0.10.55
 What you tell it sticks.
 - **A no to a short repeated request sticks.** When a request comes back ("redactar una demanda"), sleep proposes writing it down as a procedure. A request of two key words slipped past the check for a proposal already waiting or already turned down, so the same proposal came back every session (11 copies in one simulated day) and again after you rejected it. Requests are now matched the way repeated requests are, so it is proposed once, and once turned down it is not proposed again, by sleep or by the weekly check.
