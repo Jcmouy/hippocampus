@@ -85,7 +85,7 @@ test("init --about saves a line on the user's work, the start note shows it afte
 });
 
 test("the installer's settings merge adds only what is missing, backs the file up, and adds the vault to Obsidian once", () => {
-  const s = fs.readFileSync(SCRIPT, "utf8");
+  const s = fs.readFileSync(SCRIPT, "utf8").replace(/\r\n/g, "\n"); // git checks .ps1 files out with CRLF line ends
   const js = s.slice(s.indexOf("$MergeJs = @'\n") + "$MergeJs = @'\n".length, s.indexOf("\n'@", s.indexOf("$MergeJs = @'")));
   const d = tmp(), file = path.join(d, "merge.js");
   fs.writeFileSync(file, js);
