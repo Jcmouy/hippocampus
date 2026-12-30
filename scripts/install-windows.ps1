@@ -195,8 +195,6 @@ try {
     $vault = $v
   }
 
-  Say "   Al cerrar cada sesi\u00f3n, Claude la resume con su cuenta y guarda en las notas lo aprendido (decisiones, lecciones, pendientes)." "   When a session ends, Claude summarizes it with your account and keeps what it learned in the notes (decisions, lessons, to-dos)."
-  $learn = YesNo "\u00bfQuiere que Claude aprenda de cada sesi\u00f3n?" "Should Claude learn from each session?" $true
 
   $reply = $false
   if ($notes -ne 'English') { $reply = YesNo "\u00bfClaude responde siempre en espa\u00f1ol?" "Should Claude always answer in $($notes)?" $true }
@@ -233,7 +231,6 @@ try {
   Say "   - Notas en: $shownLang" "   - Notes in: $notes"
   if ($name) { Say "   - Claude le llamar\u00e1: $name" "   - Claude will call you: $name" }
   if ($about) { Say "   - Su trabajo, para Claude: $about" "   - Your work, for Claude: $about" }
-  if ($learn) { Say "   - Claude aprende de cada sesi\u00f3n" "   - Claude learns from each session" } else { Say "   - Claude no aprende de las sesiones (se puede activar despu\u00e9s)" "   - Claude does not learn from sessions (it can be turned on later)" }
   if ($reply) { Say "   - Claude responde siempre en espa\u00f1ol" "   - Claude always answers in $notes" }
   if ($icon) { Say "   - \u00cdcono Claude en el escritorio, que abre Claude en $work" "   - Claude icon on the desktop, opening Claude in $work" }
   if ($wantObsidian) { Say "   - Instalar Obsidian y dejar la memoria abierta en \u00e9l" "   - Install Obsidian and have it open the memory" }
@@ -302,12 +299,10 @@ try {
   $initArgs = @($hippo, 'init', $vault, '--language', $notes, '--no-install')
   if ($name) { $initArgs += @('--name', $name) }
   if ($about) { $initArgs += @('--about', $about) }
-  if (-not $learn) { $initArgs += '--no-learning' }
   $initOut = (& node @initArgs 2>&1 | ForEach-Object { "$_" }) -join "`n"
   if ($LASTEXITCODE -ne 0) { Warn "No se pudo crear la memoria:" "The memory could not be created:"; Write-Host $initOut; return }
   # A vault that already had a settings file: the choices it does not have yet are added; the ones it has stay.
   $patch = @{ sleep = @{ language = $notes } }
-  $patch.sleep.enabled = [bool]$learn
   $userPart = @{}
   if ($name) { $userPart.name = $name }
   if ($about) { $userPart.about = $about }
@@ -315,7 +310,7 @@ try {
   $res = Merge-Json 'merge' (Join-Path $vault '.hippocampus.json') $patch
   if ($res -contains 'unreadable') { Warn "No pude leer .hippocampus.json de la memoria, as\u00ed que no lo cambi\u00e9." "I could not read the memory's .hippocampus.json, so I did not change it." }
   else {
-    $words = @{ 'sleep.enabled' = (T 'aprender de las sesiones' 'learning from sessions'); 'sleep.language' = (T 'idioma de las notas' 'notes language'); 'user.name' = (T 'nombre' 'name'); 'user.about' = (T 'su trabajo' 'your work') }
+    $words = @{ 'sleep.language' = (T 'idioma de las notas' 'notes language'); 'user.name' = (T 'nombre' 'name'); 'user.about' = (T 'su trabajo' 'your work') }
     $kept = @($res | Where-Object { $_ -like 'kept:*' } | ForEach-Object { $k = $_.Substring(5); if ($words.ContainsKey($k)) { $words[$k] } else { $k } })
     if ($kept.Count) { Warn "La memoria ya ten\u00eda estas opciones y las dej\u00e9 como estaban: $($kept -join ', ') (se cambian en .hippocampus.json)" "The memory already had these choices, so I left them as they were: $($kept -join ', ') (change them in .hippocampus.json)" }
   }
@@ -374,6 +369,8 @@ try {
   elseif ($wantObsidian -or (Obsidian-Path)) { Say "   4. En Obsidian elija Abrir carpeta como b\u00f3veda y seleccione $vault" "   4. In Obsidian choose Open folder as vault and pick $vault" }
   Write-Host ''
   Say "   Privacidad: las notas quedan en esta computadora. Claude lee lo que haga falta con su cuenta; revise en claude.ai, Configuraci\u00f3n, Privacidad, si permite usar sus chats para mejorar los modelos." "   Privacy: the notes stay on this computer. Claude reads what it needs through your account; check in claude.ai, Settings, Privacy, whether your chats may be used to improve the models."
+  $cfgFile = Join-Path $vault '.hippocampus.json'
+  Say "   Aprendizaje: al cerrar cada sesi\u00f3n, Claude la resume con su cuenta y guarda lo aprendido en las notas. Lo que escriba entre <private> y </private> nunca se env\u00eda. Para apagarlo, en $cfgFile ponga ""sleep"": { ""enabled"": false }, o p\u00eddaselo a Claude." "   Learning: when a session ends, Claude summarizes it with your account and keeps what it learned in the notes. Text between <private> and </private> is never sent. To turn it off, set ""sleep"": { ""enabled"": false } in $cfgFile, or ask Claude."
   Say "   Registro de esta instalaci\u00f3n: $Log" "   Log of this install: $Log" 'DarkGray'
 } catch {
   Write-Host ''

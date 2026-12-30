@@ -61,7 +61,8 @@ test("the Windows installer is plain ASCII, parses, and asks for the language, t
   // A function of the script must not share a name with a program it runs: PowerShell would call the function.
   const fns = [...s.matchAll(/^function ([\w-]+)/gm)].map((m) => m[1].toLowerCase());
   for (const prog of ["winget", "node", "git", "claude", "obsidian"]) assert.ok(!fns.includes(prog), `no function named ${prog}`);
-  for (const q of ["Idioma de las notas", "Claude le llame", "a qu\\u00e9 se dedica", "Carpeta donde se guardan las notas", "OneDrive", "aprenda de cada sesi", "responde siempre en", "WScript.Shell", "obsidian\\obsidian.json", "--language", "--name", "--about", "--no-learning", "--config", "vault="]) assert.ok(s.includes(q), q);
+  assert.doesNotMatch(s, /--no-learning|aprenda de cada/, "learning is the point of Hippocampus: the installer does not offer to turn it off, it only says how");
+  for (const q of ["Idioma de las notas", "Claude le llame", "a qu\\u00e9 se dedica", "Carpeta donde se guardan las notas", "OneDrive", "Aprendizaje: al cerrar cada sesi", "responde siempre en", "WScript.Shell", "obsidian\\obsidian.json", "--language", "--name", "--about", "--config", "vault="]) assert.ok(s.includes(q), q);
   // The parser of the PowerShell at hand: Windows PowerShell 5.1 on Windows, PowerShell 7 elsewhere when installed.
   const ps = process.platform === "win32" ? "powershell" : "pwsh";
   const probe = cp.spawnSync(ps, ["-NoProfile", "-Command", "exit 0"], { encoding: "utf8" });

@@ -16,7 +16,7 @@ You need [Claude Code](https://code.claude.com) and Node.js 22 or newer, on Wind
 ```
 Restart Claude Code and say "set up my memory vault". Your notes go in `~/brain` (a separate folder; keep it in a private git repository).
 
-On Windows, a guided installer does all of it, Node.js, Git and Claude Code included. It asks the notes language, the name Claude should call you, a line on your work, the folder, whether Claude learns from your sessions and whether to add a desktop icon, shows the plan, and starts only on your yes. Paste this into PowerShell:
+On Windows, a guided installer does all of it, Node.js, Git and Claude Code included. It asks the notes language, the name Claude should call you, a line on your work, the folder and whether to add a desktop icon, shows the plan, and starts only on your yes. Paste this into PowerShell:
 ```
 irm https://raw.githubusercontent.com/Jcmouy/hippocampus/main/scripts/install-windows.ps1 | iex
 ```
