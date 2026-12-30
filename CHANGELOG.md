@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.58
+A guided installer for macOS.
+- **Install on a Mac in one line.** `curl -fsSL https://raw.githubusercontent.com/Jcmouy/hippocampus/main/scripts/install-mac.sh | bash` asks the same questions as the Windows installer (notes language, the name Claude calls you, a line on your work, the folder, the answer language, a desktop icon, Obsidian), shows the plan and starts only on your yes. It installs what is missing with no administrator password: Apple's command line tools for Git, Node.js (Homebrew, or the official build checked against its checksum into your home folder), Claude Code with its official installer, the plugin and Obsidian, and creates the vault. A folder that syncs to the cloud is refused for the vault.
+- **A Claude icon on the desktop.** A double-click opens Claude in Terminal in your work folder, and a client's folder dropped on the icon opens Claude in that folder, the Mac counterpart of Open Claude here on Windows.
+
 ## 0.10.57
 Moved deadlines and changed preferences.
 - **A moved deadline takes its new day.** When a session moved a to-do's date (an extension to January 20 of a deadline due January 8), the update changed the to-do's words but kept the old `@due:` day, so the start note counted down to the wrong day. Sleep now gives the update the new day as `@due:` (checked like any other: a day that does not exist, or years away, is dropped and the old one stays), and accepting the update replaces the old day.

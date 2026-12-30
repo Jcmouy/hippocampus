@@ -20,6 +20,10 @@ On Windows, a guided installer does all of it, Node.js, Git and Claude Code incl
 ```
 irm https://raw.githubusercontent.com/Jcmouy/hippocampus/main/scripts/install-windows.ps1 | iex
 ```
+On a Mac, the same guided installer installs what is missing (Apple's command line tools for Git, Node.js with no administrator password, Claude Code, Obsidian) and puts a Claude icon on the desktop: double-click it, or drop a client's folder on it to work there. Paste this into Terminal:
+```
+curl -fsSL https://raw.githubusercontent.com/Jcmouy/hippocampus/main/scripts/install-mac.sh | bash
+```
 Other ways to install: [reference](docs/reference.md#install-options).
 
 ## Use it
