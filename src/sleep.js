@@ -361,7 +361,9 @@ Return ONLY one JSON object (no prose, no code fences) with exactly these keys:
  "violated": [{"lesson":"name of a lesson in <vault_lessons>","evidence":"short quote or paraphrase showing its mistake happened again","command":"the command that led to it, if there was one, else empty"}],
  "contradicted": [{"lesson":"name of a lesson in <vault_lessons>","evidence":"short quote or paraphrase showing the lesson is wrong or out of date"}],
  "procedure_updates": [{"page":"name of a procedure page in <vault_pages>","change":"the step this session did another way, and how, in one sentence","evidence":"short quote or paraphrase showing the new way worked"}],
- "entities": [{"name":"a recurring thing this session's work was for, as the user names it: a client, project, case, course, product or organization","kind":"client|project|case|course|product|person|organization|other"}]}
+ "entities": [{"name":"a recurring thing this session's work was for, as the user names it: a client, project, case, course, product or organization","kind":"client|project|case|course|product|person|organization|other"}],
+ "days_off": [{"day":"YYYY-MM-DD","why":"what makes it a day off, in a few words","yearly":false,"evidence":"short quote or paraphrase from the transcript"}]}
+days_off is only for a day the session says the user's work stops (a local or regional holiday, a court or school recess, the office closed, a bridge day), worked out from the session date; "yearly": true only when the session says it comes back every year on that date. Never a day off the user only takes for themselves (a vacation, a sick day), and never one already in the days off listed with the session date; at most 3, and the default is an empty array.
 entities are only for what the work was for, named in the transcript (a client the document was for, the project or case being worked on, the course being prepared); never the user, the assistant, a tool, a technology or a file; at most 3, with no contact details or id numbers, and the default is an empty array.
 wiki_proposals are PROPOSALS for the user to approve, never finished pages: give at most 2, and only when the session produced durable knowledge worth a page of its own; the default is an empty array. Use type "procedure" when the session carried out a multi-step task that worked and will likely be done again (a deploy, a release, a setup); its outline is the steps in order, with the checks that proved each one worked.
 procedure_updates are only for a page of type procedure in <vault_pages> that this session carried out with a step done another way that worked (a new command, an extra check, a step that is no longer needed); at most 2, and the default is an empty array. A wrong fact on a page that is not a procedure is a correction instead.
@@ -635,6 +637,12 @@ function writeOutputs(P, tr, j, reviewed = [], shownLessons = [], shownLoops = [
     const d = deadById.get(clean(x && x.dead_end, 10).toUpperCase());
     if (d && d.line && !deadUpdates.some((u) => u.line === d.line)) deadUpdates.push({ ...d, evidence: clean(x && x.evidence, 200) });
   }
+  // Days off the session named (a local holiday, a recess): proposed once, not when the day already counts as off.
+  const AD = require("./adapt");
+  const daysOff = (Array.isArray(j.days_off) ? j.days_off : []).slice(0, 3).map((x) => ({ day: clean(x && x.day, 10), why: clean(x && x.why, 100), yearly: !!(x && x.yearly === true), evidence: clean(x && x.evidence, 200) }))
+    .filter((x, i, a) => L.validDay(x.day) && x.why && a.findIndex((y) => y.day === x.day) === i)
+    .filter((x) => { const d = Math.round((Date.parse(`${x.day}T00:00:00Z`) - Date.parse(`${date}T00:00:00Z`)) / 864e5); return d >= -7 && d <= 400; })
+    .filter((x) => !AD.isOff(P, x.day) && !rejected.some((r) => String(r).includes(x.day)) && !pending.some((p) => p.kind === "day-off" && p.text.includes(x.day)));
   // Learning from reviews: of a kind the user mostly rejects, keep at most one, and only one the user's own words back.
   const held = new Set(require("./candidates").heldBack(P).map((h) => h.kind));
   let heldBack = 0;
@@ -654,6 +662,7 @@ function writeOutputs(P, tr, j, reviewed = [], shownLessons = [], shownLoops = [
   hold("correction", corrections, (x) => [x.correction, x.evidence]);
   hold("wiki-page", proposals, (x) => [`${x.title} ${x.tldr}`]);
   hold("loop-update", loopUpdates, (x) => [x.now, x.evidence]);
+  hold("day-off", daysOff, (x) => [x.why, x.evidence]);
   // A procedure page this session carried out with a step done another way that worked: propose the change.
   const procUpdates = (Array.isArray(j.procedure_updates) ? j.procedure_updates : []).slice(0, 2)
     .map((x) => ({ page: clean(x && x.page, 80), change: clean(x && x.change, 250), evidence: clean(x && x.evidence, 200) }))
@@ -674,7 +683,7 @@ function writeOutputs(P, tr, j, reviewed = [], shownLessons = [], shownLoops = [
   const origin = (...texts) => originNote(tr, originOf(tr, texts));
   const flagged = [title, summary, ...deadEnds.flatMap((x) => [x.tried, x.why, x.evidence]), ...deadUpdates.map((x) => x.evidence), ...lessons.map((l) => l.text), ...confirmed.values(), ...loops, ...proposals.flatMap((x) => [x.tldr, ...x.outline]),
     ...corrections.flatMap((x) => [x.claim, x.correction]), ...procUpdates.flatMap((x) => [x.change, x.evidence]), ...errors.flatMap((x) => [x.error, x.fix]), ...errorUpdates.map((x) => x.fix), ...loopUpdates.flatMap((x) => [x.now, x.evidence]),
-    ...[...broken.values()].flatMap((b) => [b.evidence, b.command]), ...wrong.values()].some(L.suspicious);
+    ...[...broken.values()].flatMap((b) => [b.evidence, b.command]), ...wrong.values(), ...daysOff.flatMap((x) => [x.why, x.evidence])].some(L.suspicious);
 
   fs.mkdirSync(P.episodes, { recursive: true });
   const epFile = path.join(P.episodes, `${date}-${sid8}-${L.slug(title) || "session"}.md`);
@@ -754,7 +763,7 @@ ${flagged ? "\n> WARNING: instruction-like or invisible text was detected in thi
     }
     if (pageOf(n) && L.lessonScore(e) <= 0 && !e.archiveProposed) { lessonProps.push({ kind: "lesson-archive", name: n, evidence: ev, e }); L.markLesson(P, n, "archiveProposed"); }
   }
-  if (newLessons.length || loops.length || proposals.length || corrections.length || errors.length || errorUpdates.length || deadEnds.length || deadUpdates.length || loopUpdates.length || lessonProps.length || procUpdates.length) {
+  if (newLessons.length || loops.length || proposals.length || corrections.length || errors.length || errorUpdates.length || deadEnds.length || deadUpdates.length || loopUpdates.length || lessonProps.length || procUpdates.length || daysOff.length) {
     fs.mkdirSync(P.auto, { recursive: true });
     candFile = path.join(P.auto, `${date}-${sid8}.md`);
     let n = 0;
@@ -770,6 +779,7 @@ ${flagged ? "\n> WARNING: instruction-like or invisible text was detected in thi
       ...proposals.map((x) => `### ${sid8}-C${++n} [wiki-page/${x.type}] ${x.title}\n${x.tldr}\noutline: ${x.outline.join("; ") || (x.repeat ? "(draft the steps from the sessions below)" : "(none)")}\n${x.repeat ? `repeated: asked in ${x.repeat.sessions} sessions (${x.repeat.days.join(", ")})${x.repeat.episodes.length ? `; earlier episodes: ${x.repeat.episodes.join(", ")}` : ""}; once it is a page, the weekly check offers it as a skill when it keeps coming back\n` : ""}${dupNote(x.dup)}${x.docs.map((d) => `repo-doc: ${d} already documents this: link to it from the page instead of copying its steps\n`).join("")}evidence: proposed by sleep; the user decides and /brain inbox drafts it with the user\n${origin(`${x.title} ${x.tldr}`)}`),
       ...procUpdates.map((x) => `### ${sid8}-C${++n} [procedure-update] [[${x.page}]]: ${x.change.slice(0, 70)}\npage: ${x.page}\nchange: ${x.change}\nevidence: ${x.evidence || "seen in the session"}\n${origin(x.change, x.evidence)}accepting: update the page's steps with the user (a skill made from it only points at the page, so it follows)\n`),
       ...loopUpdates.map((x) => `### ${sid8}-C${++n} [loop-update] ${x.done ? "done" : "update"}: ${L.loopText(x.line).slice(0, 70)}\nloop: ${x.line}\n${x.done ? "done: yes" : `${x.now ? `now: ${x.now}\n` : ""}${x.off ? "waiting: off\n" : ""}`.replace(/\n$/, "")}\nevidence: ${x.evidence || "seen in the session"}\n${origin(x.now, x.evidence)}accepting ${x.off && !x.done ? "takes its @waiting off (the reply came) and " : ""}${x.done ? `closes this loop in open-loops.md${L.loopEvery(x.line) ? " and adds its next repeat" : ""}` : `rewrites this loop in open-loops.md (date, project, @when, @due, @every, @after, @needs${x.off ? "" : " and @waiting"} kept)`}\n`),
+      ...daysOff.map((x) => `### ${sid8}-C${++n} [day-off] ${x.day}: ${x.why.slice(0, 70)}\nday: ${x.day}\nwhy: ${x.why}\n${x.yearly ? "yearly: yes\n" : ""}evidence: ${x.evidence || "seen in the session"}\n${origin(x.why, x.evidence)}accepting adds this day to days-off.md${x.yearly ? " as one that comes back every year" : ""}, so deadlines counted in working days skip it\n`),
       ...lessonProps.map((x) => (x.kind === "lesson-trigger"
         ? `### ${sid8}-C${++n} [lesson-trigger] Reminder before the command for [[${x.name}]]\nlesson: ${x.name}\nbroken: ${x.times} times (its mistake happened again)\n${x.command ? `trigger: ${x.command}\n` : ""}evidence: ${x.evidence}\naccepting adds triggers: [${x.command || "<command>"}] to the lesson, so it shows before that command${x.command ? " (another one: --trigger \"<command>\")" : "; give the command with --trigger \"<command>\""}\n`
         : `### ${sid8}-C${++n} [lesson-archive] [[${x.name}]] may be wrong\nlesson: ${x.name}\nscore: ${L.lessonScore(x.e)} (confirmed ${x.e.hits || 0} time(s), shown wrong ${x.e.wrong} time(s))\nevidence: ${x.evidence}\naccepting archives the lesson (undo: hippo decay --restore ${x.name}); if only part is wrong, edit the page instead\n`)),
@@ -779,7 +789,7 @@ ${flagged ? "\n> WARNING: instruction-like or invisible text was detected in thi
   // The work map counts this session toward its folder and what it was for (names from a flagged session are left out).
   let workPages = [];
   try { workPages = require("./workmap").record(P, tr, flagged ? { ...j, entities: [] } : j, epFile); } catch {}
-  return { epFile, candFile, workPages: workPages.length || undefined, lessons: newLessons.length, confirmed: confirmed.size, broken: broken.size, wrong: wrong.size, loops: loops.length, loopUpdates: loopUpdates.length, deadEndUpdates: deadUpdates.length, lessonProposals: lessonProps.length, proposals: proposals.length, procedureUpdates: procUpdates.length, ask: ask || undefined, corrections: corrections.length, errors: errors.length, errorUpdates: errorUpdates.length, deadEnds: deadEnds.length, reviewed: reviewed.length, heldBack, flagged };
+  return { epFile, candFile, workPages: workPages.length || undefined, lessons: newLessons.length, confirmed: confirmed.size, broken: broken.size, wrong: wrong.size, loops: loops.length, loopUpdates: loopUpdates.length, deadEndUpdates: deadUpdates.length, lessonProposals: lessonProps.length, proposals: proposals.length, procedureUpdates: procUpdates.length, ask: ask || undefined, corrections: corrections.length, errors: errors.length, errorUpdates: errorUpdates.length, deadEnds: deadEnds.length, daysOff: daysOff.length, reviewed: reviewed.length, heldBack, flagged };
 }
 
 function run(argv) {

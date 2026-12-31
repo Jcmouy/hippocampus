@@ -104,12 +104,44 @@ const MOVING = {
   US: (y) => [nth(y, 1, 1, 3), nth(y, 2, 1, 3), nth(y, 5, 1, -1), nth(y, 9, 1, 1), nth(y, 10, 1, 2), nth(y, 11, 4, 4)],
   GB: (y) => [...fromEaster(y, -2, 1), nth(y, 5, 1, 1), nth(y, 5, 1, -1), nth(y, 8, 1, -1)],
 };
-/** Holidays (YYYY-MM-DD) from a day for n days: the fixed and moving ones of the country, and holidays.extra. */
+// ---- days off learned from the sessions ----
+// days-off.md in the vault: one line per day, "- YYYY-MM-DD what it is", or "- MM-DD what it is" for one that comes
+// back every year. Sleep proposes a [day-off] when a session says a day is off (a local holiday, a court recess, the
+// office closed); accepting it adds the line. The user can add or remove lines freely.
+const daysOffFile = (P) => path.join(P.vault, "days-off.md");
+const OFF_LINE = /^- (\d{4}-\d{2}-\d{2}|\d{2}-\d{2})(?:\s+(.*))?$/;
+/** The learned days off: [{ day: "YYYY-MM-DD" or "MM-DD", why }]. */
+function learned(P) {
+  try {
+    return L.stripBom(fs.readFileSync(daysOffFile(P), "utf8")).split(/\r?\n/).map((l) => l.trim().match(OFF_LINE)).filter(Boolean)
+      .map((m) => ({ day: m[1], why: (m[2] || "").trim() })).filter((x) => x.day.length === 5 ? L.validDay(`2024-${x.day}`) : L.validDay(x.day));
+  } catch { return []; }
+}
+/** Adds a day off to days-off.md (yearly: as MM-DD). Returns false when it is already there. */
+function addDayOff(P, day, why, yearly = false) {
+  const key = yearly ? day.slice(5) : day;
+  if (learned(P).some((x) => x.day === key || (x.day.length === 5 && x.day === day.slice(5)))) return false;
+  const f = daysOffFile(P), line = `- ${key} ${String(why || "").replace(/\s+/g, " ").trim().slice(0, 100)}`.trimEnd();
+  const head = "# Days off\nDays that count as days off when a deadline is counted in working days, besides weekends and the public holidays of your country. One per line: `- YYYY-MM-DD what it is`, or `- MM-DD what it is` for one that comes back every year. Hippocampus adds the ones you accept from a session; add or remove lines freely.\n\n";
+  const text = fs.existsSync(f) ? fs.readFileSync(f, "utf8") : head;
+  fs.writeFileSync(f, text.replace(/\n?$/, "\n") + line + "\n");
+  return true;
+}
+/** Whether a day already counts as off: a weekend, a holiday of the country, holidays.extra or days-off.md. */
+function isOff(P, day) {
+  const t = Date.parse(`${day}T00:00:00Z`);
+  if (!Number.isFinite(t)) return false;
+  const wd = new Date(t).getUTCDay();
+  return wd === 0 || wd === 6 || holidays(P, day, 1).includes(day);
+}
+/** Holidays (YYYY-MM-DD) from a day for n days: the fixed and moving ones of the country, holidays.extra and days-off.md. */
 function holidays(P, from, n = 45) {
   const c = country(P), fixed = new Set(FIXED[c] || []);
+  const mine = learned(P);
+  for (const x of mine) if (x.day.length === 5) fixed.add(x.day);
   const y0 = Number(String(from).slice(0, 4));
   const moving = new Set(MOVING[c] && Number.isFinite(y0) ? [y0, y0 + 1].flatMap((y) => MOVING[c](y)) : []);
-  const extra = new Set((Array.isArray(L.config(P).holidays.extra) ? L.config(P).holidays.extra : []).map(String).filter((d) => L.validDay(d)));
+  const extra = new Set([...(Array.isArray(L.config(P).holidays.extra) ? L.config(P).holidays.extra : []).map(String), ...mine.filter((x) => x.day.length === 10).map((x) => x.day)].filter((d) => L.validDay(d)));
   const out = [], t0 = Date.parse(`${from}T00:00:00Z`);
   if (!Number.isFinite(t0)) return out;
   for (let i = 0; i < n; i++) { const d = new Date(t0 + i * 864e5).toISOString().slice(0, 10); if (fixed.has(d.slice(5)) || moving.has(d) || extra.has(d)) out.push(d); }
@@ -183,4 +215,4 @@ function once(P, key, log, state) {
   return true;
 }
 
-module.exports = { workKinds, focusRule, FOCUS, country, holidays, easter, MOVING, daysOffRule, FIXED, readState, writeState, ignore, show, once, stateFile };
+module.exports = { workKinds, focusRule, FOCUS, country, holidays, easter, MOVING, learned, addDayOff, isOff, daysOffFile, daysOffRule, FIXED, readState, writeState, ignore, show, once, stateFile };

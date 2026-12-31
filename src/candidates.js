@@ -1,6 +1,6 @@
 // Review queue for auto-generated candidates (inbox/auto/*.md). Decisions are logged (audit + acceptance-rate metric).
 // Accepting a one-line kind carries out its edit (src/apply.js): [known-error] adds its line to known-errors.md,
-// [open-loop] adds it to open-loops.md, [dead-end] adds its line to dead-ends.md, [dead-end-remove] removes one, [known-error-update] replaces a listed fix, [loop-update] updates or closes that open loop, [lesson-trigger] adds the trigger, [lesson-archive] archives the lesson.
+// [open-loop] adds it to open-loops.md, [dead-end] adds its line to dead-ends.md, [dead-end-remove] removes one, [known-error-update] replaces a listed fix, [loop-update] updates or closes that open loop, [lesson-trigger] adds the trigger, [lesson-archive] archives the lesson, [day-off] adds the day to days-off.md.
 // Every other kind (lessons, pages, corrections) is drafted with the user.
 // Usage: hippo candidates list [--expired] | show <id> | accept <id>... [--page <name>] [--trigger <cmd>] [--note ...] | reject <id>... [--note ...] | stats
 //        hippo candidates tidy [--json]   (groups the pending queue before a review; changes nothing)
@@ -138,6 +138,7 @@ function tidy(P, { minCovered = 0.6, minSame = 0.5 } = {}) {
     if (!why && x.kind === "dead-end-remove" && A.check(P, x)) why = "that dead end is already gone from dead-ends.md";
     if (!why && x.kind === "known-error-update" && A.check(P, x)) why = "that known error is already gone from known-errors.md";
     if (!why && x.kind === "loop-update" && A.check(P, x)) why = "that loop is already closed or changed in open-loops.md";
+    if (!why && x.kind === "day-off" && require("./adapt").isOff(P, A.field(x.body, "day"))) why = "that day already counts as a day off";
     if (!why && x.kind === "dead-end") { const d = require("./deadends").nearest(P, A.field(x.body, "tried")); if (d.score >= minCovered) why = `already a dead end: ${d.item.tried.slice(0, 70)}`; }
     if (!why && (fam === "lesson" || fam === "page")) { const b = best(t, pages, (p) => p.text); if (b.s >= minCovered) why = `already covered by [[${b.it.name}]]`; }
     if (!why) { const b = best(t, rejected.filter((r) => family(r.kind) === fam), gist); if (b.s >= minCovered) why = `like ${b.it.id}, which was rejected before`; }

@@ -150,6 +150,7 @@ function check(P, x, opts = {}) {
   if (x.kind === "open-loop") return checkNewLoop(P, x);
   if (x.kind === "lesson-trigger") return checkLesson(P, x.body, x.kind, opts.trigger);
   if (x.kind === "lesson-archive") return checkLesson(P, x.body, x.kind);
+  if (x.kind === "day-off") return L.validDay(field(x.body, "day")) ? "" : "candidate has no day line";
   return "";
 }
 /** Carries out the accept; returns a short note for the user, or "" for kinds that are drafted with the user instead. */
@@ -168,8 +169,12 @@ function apply(P, x, opts = {}) {
   if (x.kind === "open-loop") return addLoop(P, x);
   if (x.kind === "lesson-trigger") return ` [[${field(x.body, "lesson")}]] now shows before commands containing: ${addTrigger(P, x.body, opts.trigger)}`;
   if (x.kind === "lesson-archive") return ` [[${archiveLesson(P, x.body)}]] moved to wiki/archive/ (undo: hippo decay --restore ${field(x.body, "lesson")})`;
+  if (x.kind === "day-off") {
+    const yearly = /^yearly: yes$/m.test(x.body);
+    return require("./adapt").addDayOff(P, field(x.body, "day"), field(x.body, "why"), yearly) ? ` Added to days-off.md${yearly ? " (every year)" : ""}.` : " Already in days-off.md.";
+  }
   return "";
 }
-const APPLIED_KINDS = ["known-error", "known-error/command", "known-error-update", "open-loop", "dead-end", "dead-end-remove", "loop-update", "lesson-trigger", "lesson-archive"];
+const APPLIED_KINDS = ["known-error", "known-error/command", "known-error-update", "open-loop", "dead-end", "dead-end-remove", "loop-update", "lesson-trigger", "lesson-archive", "day-off"];
 
 module.exports = { check, apply, applyLoop, newLoopLine, addTrigger, archiveLesson, cleanTrigger, field, APPLIED_KINDS };

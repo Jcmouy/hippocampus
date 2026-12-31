@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.61
+Days off learned from the sessions, in any country.
+- **It learns your days off.** The built-in holidays cover 8 countries, and never a regional holiday or a court recess. Now, when a session says a day is off ("the office closes Monday for the city's holiday"), sleep proposes a `[day-off]` for your review; accepting it adds the day to `days-off.md` in the vault, one that comes back every year as `MM-DD`, and deadlines counted in working days skip it. A day that already counts as off is not proposed, and a vacation or a sick day never is. The file is plain text: add or remove lines freely.
+
 ## 0.10.60
 The self-adapting parts made sturdier, and joined to the rest.
 - **A work-map page never takes a name another page has.** A folder or client named like an existing page (a concept, a source) made a second page with the same name, so every lint showed an error. It is now called `<name>-work`.
