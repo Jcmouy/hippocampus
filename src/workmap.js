@@ -43,7 +43,8 @@ function folderOf(P, cwd) {
   const n = L.norm(cwd), home = L.norm(require("os").homedir()), tmp = L.norm(require("os").tmpdir());
   if (n === home || n === tmp || n === L.norm(P.vault) || n.startsWith(L.norm(P.vault) + "/")) return "";
   const base = path.basename(String(cwd).replace(/[\\/]+$/, ""));
-  if (/^(desktop|escritorio|documents|documentos|downloads|descargas|src|code|projects|proyectos|repos|work|trabajo)$/i.test(base)) return "";
+  // Folders that hold work without being a piece of work: the usual ones, synced folders, and new or scratch folders.
+  if (/^(desktop|escritorio|documents|documentos|mis documentos|my documents|downloads|descargas|src|code|projects|proyectos|repos|work|trabajo|onedrive( - .*)?|dropbox|google ?drive|mi unidad|my drive|icloud ?drive|box|new folder( \(\d+\))?|nueva carpeta( \(\d+\))?|untitled( folder)?|sin t[i\u00ed]tulo|test|tests|testing|prueba|pruebas|temp|tmp|scratch|borrador|borradores|misc|varios|old|viejo)$/i.test(base)) return "";
   return cleanName(base.replace(/[_]+/g, " "));
 }
 

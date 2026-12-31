@@ -134,6 +134,20 @@ function lint(P) {
     L.stripBom(fs.readFileSync(f, "utf8")).split(/\r?\n/).forEach((l, i) => { if (starts.test(l) && !ok.test(l)) warn(f, `line ${i + 1} is not in the form "${form}", so it is ignored`); });
   }
 
+  // days-off.md: a line with a date that is not in the form, or not a real day, is ignored, so the day would count as
+  // a working day.
+  const off = require("./adapt").daysOffFile(P);
+  if (fs.existsSync(off)) {
+    const text = fs.readFileSync(off, "utf8");
+    scan(off, text);
+    L.stripBom(text).split(/\r?\n/).forEach((l, i) => {
+      if (!/^- /.test(l)) return;
+      const m = l.trim().match(/^- (\d{4}-\d{2}-\d{2}|\d{2}-\d{2})(\s|$)/);
+      const real = m && (m[1].length === 5 ? L.validDay(`2024-${m[1]}`) : L.validDay(m[1]));
+      if (!real) warn(off, `line ${i + 1} is not "- YYYY-MM-DD what it is" (or "- MM-DD" every year) with a real day, so it is not counted as a day off`);
+    });
+  }
+
   // A due day that is not a real date is ignored by the cue, so the loop would never come up as due.
   const allLoopLines = fs.existsSync(P.loops) ? L.stripBom(fs.readFileSync(P.loops, "utf8")).split(/\r?\n/).filter((x) => /^- \[[ xX]\] /.test(x)) : [];
   if (fs.existsSync(P.loops)) L.stripBom(fs.readFileSync(P.loops, "utf8")).split(/\r?\n/).forEach((l, i) => {

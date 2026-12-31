@@ -168,7 +168,9 @@ function build(P, cwd, opts = {}) {
   const others = ranked.filter((x) => !x.snoozed && !x.due && L.loopWaiting(x.l) && !held.has(x.l)), onOthers = others.length;
   const waitingLoops = ranked.filter((x) => !x.snoozed && x.triggers && !x.hit && !x.due && !L.loopWaiting(x.l) && !held.has(x.l));
   const loops = ranked.filter((x) => !x.snoozed && (!x.triggers || x.hit || x.due) && (x.due || !L.loopWaiting(x.l)) && !held.has(x.l));
-  const showLoop = (/** @type {string} */ l) => L.stripInvisible(L.redact(L.loopShow(l))).slice(0, 140);
+  // A deadline on a day off (weekend, holiday, learned day off) says so, with the working day before it.
+  const offNote = (/** @type {string} */ l) => { try { return AD.dayOffNote(P, L.loopDueDay(l, 0)); } catch { return ""; } };
+  const showLoop = (/** @type {string} */ l) => L.stripInvisible(L.redact(L.loopShow(l))).slice(0, 140) + offNote(l);
   // A loop with a line of its own below (ready now, picked last time) is left out of the list, so each loop shows once.
   const own = new Set(), listed = () => loops.filter((x) => !own.has(x.l));
   // The newest loops fill the list, so an old one would never come back: one of the hidden loops older than

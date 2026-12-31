@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.62
+Days off on the right day, and fewer pages for folders that are not work.
+- **Uruguay's Monday holidays.** April 19 and May 18 were missing, and October 12 counted on its date; the law (Ley 16.805) keeps all three on the Monday before when they fall on a Tuesday or Wednesday, and the Monday after on a Thursday or Friday. They now count that way.
+- **Folders that are not work.** A session in OneDrive, Dropbox, Google Drive, a "New folder" or "Nueva carpeta", or a test or temp folder no longer counts toward a work-map page.
+- **A deadline on a day off.** A to-do due on a weekend, a holiday or a learned day off says so in the start note, with the last working day before it.
+- **days-off.md is checked.** `hippo lint` names a line it cannot count (a day that does not exist, or no date), instead of ignoring it.
+- **Safer daily copies.** A file under 1 MB is compared byte for byte before it is shared with the copy before, so an edit made within the same second that kept the size is never lost; the shared-file part is now tested on Windows too.
+
 ## 0.10.61
 Days off learned from the sessions, in any country.
 - **It learns your days off.** The built-in holidays cover 8 countries, and never a regional holiday or a court recess. Now, when a session says a day is off ("the office closes Monday for the city's holiday"), sleep proposes a `[day-off]` for your review; accepting it adds the day to `days-off.md` in the vault, one that comes back every year as `MM-DD`, and deadlines counted in working days skip it. A day that already counts as off is not proposed, and a vacation or a sick day never is. The file is plain text: add or remove lines freely.

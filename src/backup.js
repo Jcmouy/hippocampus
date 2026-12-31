@@ -44,7 +44,7 @@ function why(P) {
   return "";
 }
 const SKIP = /^(\.git|\.sleep-cwd|node_modules)$|\.lock$|\.tmp$|\.partial$/;
-const BIG = 50 * 1024 * 1024;
+const BIG = 50 * 1024 * 1024, SMALL = 1024 * 1024;
 /** The dated copies, oldest first. */
 function list(P) {
   try { return fs.readdirSync(dir(P)).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort(); } catch { return []; }
@@ -72,7 +72,9 @@ function copyTree(src, dest, prev, st, rel = "") {
       if (old) {
         try {
           const o = fs.statSync(old);
-          if (o.size === s.size && Math.floor(o.mtimeMs / 1000) === Math.floor(s.mtimeMs / 1000)) { fs.linkSync(old, to); linked = true; }
+          // Same size and time; a small file (most of a vault) is also compared byte for byte, so an edit made within
+          // the same second that kept the size is still copied.
+          if (o.size === s.size && Math.floor(o.mtimeMs / 1000) === Math.floor(s.mtimeMs / 1000) && (s.size > SMALL || fs.readFileSync(old).equals(fs.readFileSync(from)))) { fs.linkSync(old, to); linked = true; }
         } catch {}
       }
       if (linked) st.linked++;

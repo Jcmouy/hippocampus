@@ -50,7 +50,7 @@ function focusRule(kinds) {
 // Fixed-date national public holidays (MM-DD); the ones that move each year are in MOVING below. holidays.extra adds
 // others (a regional holiday, a court recess), and holidays.country picks a country when the time zone does not say.
 const FIXED = {
-  UY: ["01-01", "01-06", "05-01", "06-19", "07-18", "08-25", "10-12", "11-02", "12-25"],
+  UY: ["01-01", "01-06", "05-01", "06-19", "07-18", "08-25", "11-02", "12-25"],
   AR: ["01-01", "03-24", "04-02", "05-01", "05-25", "06-20", "07-09", "12-08", "12-25"],
   ES: ["01-01", "01-06", "05-01", "08-15", "10-12", "11-01", "12-06", "12-08", "12-25"],
   MX: ["01-01", "05-01", "09-16", "12-25"],
@@ -85,6 +85,15 @@ function easter(y) {
 const day = (t) => new Date(t).toISOString().slice(0, 10);
 /** Days from Easter (negative: before it). */
 const fromEaster = (y, ...offsets) => offsets.map((o) => day(easter(y) + o * 864e5));
+/**
+ * Uruguay's movable holidays (Ley 16.805, art. 1): one on a Tuesday or Wednesday is kept the Monday before, one on a
+ * Thursday or Friday the Monday after; on a Saturday, Sunday or Monday it stays.
+ */
+function toMonday(y, month, d) {
+  const t = Date.UTC(y, month - 1, d), wd = new Date(t).getUTCDay();
+  const shift = wd === 2 ? -1 : wd === 3 ? -2 : wd === 4 ? 4 : wd === 5 ? 3 : 0;
+  return day(t + shift * 864e5);
+}
 /** The nth weekday (0 Sunday .. 6 Saturday) of a month; n -1 is the last one. */
 function nth(y, month, weekday, n) {
   if (n > 0) { const first = new Date(Date.UTC(y, month - 1, 1)).getUTCDay(); return day(Date.UTC(y, month - 1, 1 + ((weekday - first + 7) % 7) + (n - 1) * 7)); }
@@ -95,7 +104,7 @@ function nth(y, month, weekday, n) {
 // on a set weekday of a month (US and UK Mondays, Thanksgiving, Mexico's Mondays).
 /** @type {Record<string, (y: number) => string[]>} */
 const MOVING = {
-  UY: (y) => fromEaster(y, -48, -47, -6, -5, -4, -3, -2),
+  UY: (y) => [...fromEaster(y, -48, -47, -6, -5, -4, -3, -2), toMonday(y, 4, 19), toMonday(y, 5, 18), toMonday(y, 10, 12)],
   AR: (y) => fromEaster(y, -48, -47, -3, -2),
   ES: (y) => fromEaster(y, -2),
   MX: (y) => [nth(y, 2, 1, 1), nth(y, 3, 1, 3), nth(y, 11, 1, 3), ...fromEaster(y, -3, -2)],
@@ -133,6 +142,23 @@ function isOff(P, day) {
   if (!Number.isFinite(t)) return false;
   const wd = new Date(t).getUTCDay();
   return wd === 0 || wd === 6 || holidays(P, day, 1).includes(day);
+}
+/** The last working day before a day (a weekend, a holiday or a learned day off skipped), or "" when none in 14 days. */
+function workingDayBefore(P, day) {
+  let t = Date.parse(`${day}T00:00:00Z`);
+  if (!Number.isFinite(t)) return "";
+  for (let i = 0; i < 14; i++) { t -= 864e5; const d = new Date(t).toISOString().slice(0, 10); if (!isOff(P, d)) return d; }
+  return "";
+}
+/**
+ * A note for a deadline that lands on a day off (a weekend, a holiday, a learned day off): "" otherwise, or when the
+ * day has passed. Shown beside the to-do, so the work is planned for the working day before.
+ */
+function dayOffNote(P, day) {
+  if (!L.validDay(day) || (L.daysUntil(day) ?? -1) < 0 || !isOff(P, day)) return "";
+  const t = new Date(`${day}T00:00:00Z`), wd = t.getUTCDay(), before = workingDayBefore(P, day);
+  const what = wd === 0 || wd === 6 ? ["Sunday", "", "", "", "", "", "Saturday"][wd] : "a day off";
+  return ` [due on ${what}${before ? `; the last working day before is ${before}` : ""}]`;
 }
 /** Holidays (YYYY-MM-DD) from a day for n days: the fixed and moving ones of the country, holidays.extra and days-off.md. */
 function holidays(P, from, n = 45) {
@@ -215,4 +241,4 @@ function once(P, key, log, state) {
   return true;
 }
 
-module.exports = { workKinds, focusRule, FOCUS, country, holidays, easter, MOVING, learned, addDayOff, isOff, daysOffFile, daysOffRule, FIXED, readState, writeState, ignore, show, once, stateFile };
+module.exports = { workKinds, focusRule, FOCUS, country, holidays, easter, MOVING, toMonday, workingDayBefore, dayOffNote, learned, addDayOff, isOff, daysOffFile, daysOffRule, FIXED, readState, writeState, ignore, show, once, stateFile };

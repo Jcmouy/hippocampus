@@ -36,7 +36,7 @@ test("cue: loops due soon come first (even while waiting for a trigger), and one
   loops(v, rows);
   const cue = require("../src/cue").build(L.paths(v), "/work/app");
   const lines = cue.split("\n");
-  assert.match(lines[2], /^ {2}- \[due in 3 days\] .*legal page$/);
+  assert.match(lines[2], /^ {2}- \[due in 3 days\] .*legal page( \[due on [^\]]+\])?$/, "a deadline on a day off may carry its note (0.10.62)");
   assert.match(cue, /still open after 40 days .*very old task nobody saw/);
   assert.doesNotMatch(cue, /far task/);
   assert.match(cue, /\.\.\.and \d+ more/);
