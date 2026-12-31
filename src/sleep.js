@@ -360,7 +360,9 @@ Return ONLY one JSON object (no prose, no code fences) with exactly these keys:
  "loop_updates": [{"loop":"id of a loop in <vault_loops>, such as L2","now":"the loop reworded with what changed, or empty","waiting_on":"who the next step now waits on, none when the reply came, or empty","done":false,"evidence":"short quote or paraphrase"}],
  "violated": [{"lesson":"name of a lesson in <vault_lessons>","evidence":"short quote or paraphrase showing its mistake happened again","command":"the command that led to it, if there was one, else empty"}],
  "contradicted": [{"lesson":"name of a lesson in <vault_lessons>","evidence":"short quote or paraphrase showing the lesson is wrong or out of date"}],
- "procedure_updates": [{"page":"name of a procedure page in <vault_pages>","change":"the step this session did another way, and how, in one sentence","evidence":"short quote or paraphrase showing the new way worked"}]}
+ "procedure_updates": [{"page":"name of a procedure page in <vault_pages>","change":"the step this session did another way, and how, in one sentence","evidence":"short quote or paraphrase showing the new way worked"}],
+ "entities": [{"name":"a recurring thing this session's work was for, as the user names it: a client, project, case, course, product or organization","kind":"client|project|case|course|product|person|organization|other"}]}
+entities are only for what the work was for, named in the transcript (a client the document was for, the project or case being worked on, the course being prepared); never the user, the assistant, a tool, a technology or a file; at most 3, with no contact details or id numbers, and the default is an empty array.
 wiki_proposals are PROPOSALS for the user to approve, never finished pages: give at most 2, and only when the session produced durable knowledge worth a page of its own; the default is an empty array. Use type "procedure" when the session carried out a multi-step task that worked and will likely be done again (a deploy, a release, a setup); its outline is the steps in order, with the checks that proved each one worked.
 procedure_updates are only for a page of type procedure in <vault_pages> that this session carried out with a step done another way that worked (a new command, an extra check, a step that is no longer needed); at most 2, and the default is an empty array. A wrong fact on a page that is not a procedure is a correction instead.
 corrections are only for a page in <vault_pages> that this session clearly contradicts or makes out of date (a changed version, command, decision or fact); at most 3, and the default is an empty array. Do not "correct" a page just because the session did not mention something.
@@ -371,8 +373,8 @@ reinforced is only for a lesson in <vault_lessons> that this session clearly app
 violated is only for a lesson in <vault_lessons> whose mistake happened again in this session (the lesson was right but not followed); contradicted is only for one this session showed to be wrong or out of date. Both default to empty arrays, and a lesson goes in at most one of reinforced, violated and contradicted.
 open_loops is only for a follow-up the session shows was promised (the user or the assistant said it would be done, or the user asked to be reminded) or has a deadline or a date; never an idea, an option or a nice-to-have that nobody committed to. It is only for follow-ups that are NOT already in <vault_loops>, and never for the upkeep of this memory itself (committing or pushing the vault, reviewing candidates, running lint). When the session touched a loop in <vault_loops>, give a loop_update instead: "done": true when the session finished it, or "now" with the loop reworded when what remains changed; leave a loop alone when nothing changed. At most 3 of each, default empty. When the session moves a loop's date (an extension, a new hearing day, a changed deadline), give "now" with the new day as @due:YYYY-MM-DD at the end, worked out from the session date. When the session shows that the next step of a loop is now someone else's (a reply, a review, a deploy, a delivery), set "waiting_on" to who it waits on (a first name, a team or a role, never an email), with "now" empty if nothing else changed; when a loop in <vault_loops> waits on someone (@waiting) and the session shows the reply or the delivery came, so the next step is the user's again, set "waiting_on" to "none"; for a new follow-up that waits on someone else, end its text with @waiting:<who>. When the user calls a new follow-up quick, or it is one small step (one reply, one rename, one check), end its text with @size:small. When a new follow-up has a deadline or a date ("vence el viernes 8 de enero", "by next Monday"), work out the day from the session date and end its text with @due:YYYY-MM-DD; when the day is not clear, leave the date in the words and add no tag.
 Never propose again anything in <vault_rejected>, in any wording.${heldRule(held)}${events.length ? "\n<memory_events> says what the memory showed during this session. Use it only with the transcript: a known error whose fix did not work goes in known_errors with the fix the transcript shows worked, if it shows one; a dead end or lesson shown and then proved wrong goes in dead_end_updates or contradicted; one shown and followed goes in reinforced. Never propose anything from <memory_events> alone." : ""}
-Rules: be factual, no invention; never include secrets, tokens, URLs with credentials or personal data (names, emails, addresses); skip trivia; at most 5 lessons and only ones that would change future behavior; empty arrays are fine.
-${languageRule(language)}
+Rules: be factual, no invention; never include secrets, tokens, URLs with credentials or personal data (names, emails, addresses) except the names in entities; skip trivia; at most 5 lessons and only ones that would change future behavior; empty arrays are fine.
+${languageRule(language)}${tr.focus || ""}${tr.daysOff || ""}
 
 Session id: ${tr.session}
 Session date: ${L.dayOf(tr.start || Date.now()) || L.today()}
@@ -685,7 +687,7 @@ projects: [${detectRepos(P, tr).join(", ")}]
 title: ${title.replace(/:/g, " -")}
 summary: ${summary.replace(/:/g, " -")}
 topics: [${arr(j.topics, 6, 30).map((t) => t.replace(/[,\]]/g, "")).join(", ")}]
-origin: auto (hippocampus sleep, ${L.today()}, redacted input)
+${(tr.kinds || []).length ? `work: [${tr.kinds.join(", ")}]\n` : ""}origin: auto (hippocampus sleep, ${L.today()}, redacted input)
 status: unreviewed
 ---
 ## What happened
@@ -774,7 +776,10 @@ ${flagged ? "\n> WARNING: instruction-like or invisible text was detected in thi
     ];
     fs.writeFileSync(candFile, `---\nstatus: candidate\nsession: ${tr.session}\ncreated: ${L.today()}\nepisode: ${path.basename(epFile)}\n${flagged ? "flagged: true\n" : ""}---\n# Candidates from session ${sid8} (${date})\nAuto-generated and UNREVIEWED. Not loaded anywhere. Review with: hippo candidates list\n\n${blocks.join("\n")}`);
   }
-  return { epFile, candFile, lessons: newLessons.length, confirmed: confirmed.size, broken: broken.size, wrong: wrong.size, loops: loops.length, loopUpdates: loopUpdates.length, deadEndUpdates: deadUpdates.length, lessonProposals: lessonProps.length, proposals: proposals.length, procedureUpdates: procUpdates.length, ask: ask || undefined, corrections: corrections.length, errors: errors.length, errorUpdates: errorUpdates.length, deadEnds: deadEnds.length, reviewed: reviewed.length, heldBack, flagged };
+  // The work map counts this session toward its folder and what it was for (names from a flagged session are left out).
+  let workPages = [];
+  try { workPages = require("./workmap").record(P, tr, flagged ? { ...j, entities: [] } : j, epFile); } catch {}
+  return { epFile, candFile, workPages: workPages.length || undefined, lessons: newLessons.length, confirmed: confirmed.size, broken: broken.size, wrong: wrong.size, loops: loops.length, loopUpdates: loopUpdates.length, deadEndUpdates: deadUpdates.length, lessonProposals: lessonProps.length, proposals: proposals.length, procedureUpdates: procUpdates.length, ask: ask || undefined, corrections: corrections.length, errors: errors.length, errorUpdates: errorUpdates.length, deadEnds: deadEnds.length, reviewed: reviewed.length, heldBack, flagged };
 }
 
 function run(argv) {
@@ -841,6 +846,8 @@ function run(argv) {
       save(s);
       throw e;
     };
+    // What kind of work it was, and the days off near its date, so the learning step looks for what fits (src/adapt.js).
+    try { const AD = require("./adapt"), x = /** @type {any} */ (tr); x.kinds = AD.workKinds(tr, P.vault); x.focus = AD.focusRule(x.kinds); x.daysOff = AD.daysOffRule(P, L.dayOf(tr.start || Date.now()) || L.today()); } catch {}
     let text, cost;
     try { ({ text, cost } = runModel(P, cfg, PROMPT(tr, body, reviewed, shownL, cfg.language, shownLoops, shownRej, shownDead, require("./candidates").heldBack(P), sessionEvents(P, tr, conf.automation.sleepEvents)))); }
     catch (e) {
@@ -894,6 +901,9 @@ function run(argv) {
     if (!DRY) { try { const gone = require("./decay").autoArchiveLessons(P); if (gone.length) log("archived unconfirmed lessons:", gone.join(", ")); } catch (e) { log("lesson archive error:", e.message); } }
     // Opt-in earned-trust auto-accept (review.autoAccept, off by default): a few new lessons, known errors and dead ends at most.
     if (!DRY) { try { const ok = require("./autoaccept").run(P); if (ok.length) log("auto-accepted:", ok.map((x) => x.id).join(", ")); } catch (e) { log("auto-accept error:", e.message); } }
+    // What turns on by itself: the calendar file of dated to-dos, and the daily copy of the notes once there is enough to lose.
+    if (!DRY) { try { const n = require("./calendar").write(P); if (n) log(`calendar: ${n} dated to-do(s) in calendar.ics`); } catch (e) { log("calendar error:", e.message); } }
+    if (!DRY && L.flag(argv, "--catchup")) { try { const b = require("./backup").daily(P); if (b) log("backup:", b); } catch (e) { log("backup error:", e.message); } }
   } finally { if (!DRY) unlock(); }
 }
 module.exports = { run, backlog, resetAt, limitKind, LIMITED, sessionEvents, writeOutputs, originOf, editedPages, editedRepos, relatedDeadEnds, buildInput, inputStats, detectRepos, PROMPT, languageRule, relatedPages, relatedLessons, relatedLoops, relatedRejected, repoDocs, runModel, claudeBin, spawnClaude, winQuote, npmTarget };

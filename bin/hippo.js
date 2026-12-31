@@ -28,6 +28,9 @@ const COMMANDS = {
   map: "write an HTML map of the wiki's pages and links: [--out file]",
   mcp: "run the MCP server (stdio; read-only unless mcp.editLoops is on)",
   connect: "use this vault from Codex, Cursor, VS Code, Gemini CLI or Claude Desktop: connect <client>",
+  workmap: "what keeps coming back across sessions (clients, projects, cases) and the pages made for it",
+  calendar: "write calendar.ics with the open to-dos that have a due day (also done after each sleep run)",
+  backup: "the daily copy of the notes, made by itself once there is enough to lose: backup | backup --now",
 };
 // The few commands a new user needs; the rest are listed after them.
 const START = ["init", "install", "doctor", "find", "recall", "candidates", "connect"];

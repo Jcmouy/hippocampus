@@ -67,6 +67,12 @@ const DEFAULTS = {
   automation: { writes: true, batchMax: 20, dropDays: 60, snoozeShows: 5, snoozeDays: 14, sleepEvents: 10, batchSkip: [] },
   review: { nudgeDays: 7, autoAccept: false, autoMinReviews: 20, autoMinRate: 0.8, autoMaxPerRun: 3, autoMinKindReviews: 10, learnFromReviews: true, minKindDecisions: 20, minKindRate: 0.3, expireDays: 30, autoMemory: true, autoMemoryMax: 5 },
   user: { name: "", about: "" },
+  // Parts that adapt by themselves (src/adapt.js, workmap.js, calendar.js, backup.js); each can be turned off.
+  workMap: { enabled: true, minSessions: 3, minDays: 2 },
+  calendar: { enabled: true },
+  backup: { enabled: true, dir: "", keep: 7, minSessions: 5 },
+  fade: { enabled: true, days: 3 },
+  holidays: { country: "", extra: [] },
 };
 /**
  * The language sleep writes notes in: "auto" (the language the user writes in during the session) or a language name
@@ -225,8 +231,8 @@ function outsideTool(b) {
 /** Reads only user prompts and assistant prose (never tool inputs/outputs, which carry most secrets and untrusted data);
  * of tool calls it keeps only the kind of outside content they brought in (outsideTool) and the paths of edited files. */
 function readTranscript(file) {
-  /** @type {{session: string, cwd: string, title: string, start: string, end: string, turns: Array<{role: string, ts: string, text: string}>, outside: string[], edited: string[]}} */
-  const meta = { session: path.basename(file, ".jsonl"), cwd: "", title: "", start: "", end: "", turns: [], outside: [], edited: [] };
+  /** @type {{session: string, cwd: string, title: string, start: string, end: string, turns: Array<{role: string, ts: string, text: string}>, outside: string[], edited: string[], commands: number, web: number}} */
+  const meta = { session: path.basename(file, ".jsonl"), cwd: "", title: "", start: "", end: "", turns: [], outside: [], edited: [], commands: 0, web: 0 };
   let raw;
   try { raw = fs.readFileSync(file, "utf8"); } catch { return meta; }
   for (const line of raw.split("\n")) {
@@ -240,6 +246,9 @@ function readTranscript(file) {
     if (o.message && o.type === "assistant" && Array.isArray(o.message.content)) {
       for (const b of o.message.content) if (b && b.type === "tool_use") {
         const k = outsideTool(b);
+        // How much of the work was commands and web reading (counts only), so sleep can tell what kind of work it was.
+        if (isShellTool(String(b.name || ""))) meta.commands++;
+        if (/^(WebFetch|WebSearch)$/.test(String(b.name || ""))) meta.web++;
         if (k && !meta.outside.includes(k)) meta.outside.push(k);
         // The paths of files the session edited (never their content), so sleep can review pages that name them.
         const inp = b.input || {};

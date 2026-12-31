@@ -30,3 +30,6 @@ Thumbs.db
 .version-seen
 .doctor-report.txt
 .hook-errors.jsonl
+.adapt-state.json
+.work-map.json
+calendar.ics

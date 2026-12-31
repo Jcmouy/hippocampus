@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.10.59
+It adapts by itself, with nothing to set up.
+- **A work map.** What keeps coming back across sessions (the folder a session ran in, and what sleep names as what the work was for: a client, a project, a case, a course) gets a page of its own once it came up in 3 sessions on 2 different days: a draft under `wiki/entities/` with its sessions, decisions and open to-dos, kept up to date, listed in the index and on the `work-map` page. The start note names it in its folder. What you write on it is kept; an archived page is not made again. `hippo workmap` lists the tally.
+- **Learning that fits the work.** Sleep tells the model whether the session was code, writing, research or planning, from what it did, so it looks first for what fits that work, and gives it the days off near the session date (weekends and the fixed-date holidays of the country the time zone is in, plus `holidays.extra`).
+- **Features that turn on by themselves.** Once a to-do has a due day, `calendar.ics` in the vault holds the dated to-dos for any calendar app, and the start note says so once (`hippo calendar`).
+- **Lines that fade.** A start-note line whose subject does not change shows on 3 days, then rests, longer each time; it is back as soon as its subject changes. Deadlines, failures and one-time lines never fade.
+- **A daily copy, once there is enough to lose.** After 5 sessions learned from (or one accepted review), the session-start catch-up copies the vault once a day, keeping 7 copies, outside the vault; the start note offers once to keep them on another drive (`hippo backup`, `--now`). A vault with a git remote is left to git.
+- **Search that learns your words.** A search that found nothing teaches the page Claude opens next, and a list of everyday work words in English and Spanish (plazo and deadline, demanda and lawsuit) finds a page in the other language.
+
 ## 0.10.58
 A guided installer for macOS.
 - **Install on a Mac in one line.** `curl -fsSL https://raw.githubusercontent.com/Jcmouy/hippocampus/main/scripts/install-mac.sh | bash` asks the same questions as the Windows installer (notes language, the name Claude calls you, a line on your work, the folder, the answer language, a desktop icon, Obsidian), shows the plan and starts only on your yes. It installs what is missing with no administrator password: Apple's command line tools for Git, Node.js (Homebrew, or the official build checked against its checksum into your home folder), Claude Code with its official installer, the plugin and Obsidian, and creates the vault. A folder that syncs to the cloud is refused for the vault.

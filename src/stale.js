@@ -7,7 +7,7 @@ const path = require("path");
 const L = require("./lib");
 
 /** The hippo commands an old script name can stand for (kept in step with bin/hippo.js by a test). */
-const COMMANDS = ["init", "install", "uninstall", "doctor", "cue", "find", "recall", "lint", "scan", "sleep", "candidates", "conflicts", "loop", "decay", "split", "weekly", "batch", "metrics", "words", "bench", "errors", "deadends", "pack", "map", "mcp", "connect"];
+const COMMANDS = ["init", "install", "uninstall", "doctor", "cue", "find", "recall", "lint", "scan", "sleep", "candidates", "conflicts", "loop", "decay", "split", "weekly", "batch", "metrics", "words", "bench", "errors", "deadends", "pack", "map", "mcp", "connect", "workmap", "calendar", "backup"];
 
 /** The hippo command for an old script name ("wiki-find" -> "find", "recall" -> "recall"), or "". */
 function commandFor(name) {

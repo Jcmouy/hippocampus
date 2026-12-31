@@ -130,6 +130,10 @@ function preferences(P, max = 3) {
 
 function build(P, cwd, opts = {}) {
   const cfg = L.config(P);
+  // Lines whose subject has not changed for days get quieter (src/adapt.js); one-time lines are said once.
+  const AD = require("./adapt"), ast = AD.readState(P);
+  const fade = (/** @type {string} */ kind, /** @type {any} */ sig) => AD.show(P, kind, sig, !!opts.log, ast);
+  const decided = L.readJsonl(P.decisions).length;
   const ncwd = L.norm(cwd);
   const lines = [];
   // The name the user chose at setup, and their line about their work, come first, so they are never cut, and the note
@@ -294,7 +298,7 @@ function build(P, cwd, opts = {}) {
     if (opts.log) L.logAccess(P, "cue-picked", { key: picked.k, session: String(opts.session || "").slice(0, 80) });
   }
   const waiting = waitingLoops.filter((x) => !own.has(x.l)).length; // one named above (a commit may finish it) is not counted again
-  if (waiting) lines.push(`Reminders waiting for their trigger: ${waiting} (shown when the prompt, a command or a file mentions it)`);
+  if (waiting && fade("waiting", waiting)) lines.push(`Reminders waiting for their trigger: ${waiting} (shown when the prompt, a command or a file mentions it)`);
 
   // What was tried here and did not hold, newest first, so the session does not walk into it again.
   const dead = cfg.deadEnds.enabled ? require("./deadends").forProject(P, cwd) : [];
@@ -322,6 +326,8 @@ function build(P, cwd, opts = {}) {
     const summary = L.stripInvisible(String(last.fm.summary || "")).trim().slice(0, 220);
     lines.push(`Last ${onBranch && onBranch !== mine ? "session on this branch's work" : mine ? "session here" : "session (any project)"}: ${last.fm.date} - ${L.stripInvisible(String(last.fm.title || "")).slice(0, 80)}${summary ? ": " + summary : ""}`);
   }
+  // The work map: the page of what this folder's work is for, once it has one.
+  try { const w = require("./workmap").cueLine(P, cwd); if (w) lines.push(w); } catch {}
 
   // Nothing sleep proposes becomes knowledge until the user reviews it, so a queue left too long gets a firmer nudge:
   // Claude offers the review once, at a natural pause, as one short exchange (it proposes, the user answers once).
@@ -341,14 +347,14 @@ function build(P, cwd, opts = {}) {
     const q = cfg.review.nudgeDays > 0 && !offered ? C.quick(P, 3).picked.length : 0;
     if (q && opts.log) L.logAccess(P, "cue-quick", { n: q });
     const quickNote = q ? ` When a task is done, offer once a one-line review of the best ${q}: hippo candidates quick` : "";
-    lines.push(nudge
+    if (soon || fade("review", decided)) lines.push(nudge
       ? `Candidates awaiting the user's review: ${pend.length}, the oldest from ${age} days ago${warn}. Nothing becomes knowledge until it is reviewed.${quickNote || ' Once this session, at a natural pause, offer a review ("/brain inbox": you propose a verdict for each, the user answers once)'}`
       : `Candidates awaiting the user's review: ${pend.length}${warn} (the user can say "/brain inbox").${quickNote}`);
   }
   // The user's own notes in inbox.md are triaged in the same review, so they do not sit there unread. A note the user
   // chose to keep is not counted again: only notes added since the last review are.
   const notes = L.newInboxNotes(P).length;
-  if (notes) lines.push(`New notes in inbox.md since the last review: ${notes} (reviewed in "/brain inbox" too)`);
+  if (notes && fade("inbox", `${notes}:${decided}`)) lines.push(`New notes in inbox.md since the last review: ${notes} (reviewed in "/brain inbox" too)`);
 
   // A hook that failed stays silent in its session (it must not break it): the failures since the last time they were
   // told are said once here, with the last one, and hippo doctor lists them.
@@ -393,7 +399,9 @@ function build(P, cwd, opts = {}) {
 
   // The weekly check: one line until it is reviewed. It holds the lint findings, so the lint line is left out meanwhile.
   const weekly = require("./weekly").cueLine(P);
-  if (weekly) lines.push(weekly);
+  if (weekly && fade("weekly", weekly)) lines.push(weekly);
+  // Things that turned on by themselves say so once: the calendar file, the daily copy of the notes.
+  for (const x of [require("./calendar").cueLine(P, !!opts.log, ast), require("./backup").cueLine(P, !!opts.log, ast)]) if (x) lines.push(x);
   // An instruction file that still names an old script sends the session to a file that is gone: say so every session
   // until the line changes. It goes first, so a tight budget cuts other lines before it (hippo doctor lists them all).
   try { const old = require("./stale").cueLine(P, cwd); if (old) lines.unshift(old); } catch {}
@@ -402,15 +410,16 @@ function build(P, cwd, opts = {}) {
   if (fs.existsSync(P.lintReport)) {
     const rep = fs.readFileSync(P.lintReport, "utf8");
     const m = rep.match(/(\d+) error\(s\), (\d+) warning\(s\)/);
-    if (m && (+m[1] || +m[2]) && !weekly) lines.push(`Last wiki lint: ${m[1]} error(s), ${m[2]} warning(s) (run: hippo lint)`);
+    if (m && (+m[1] || +m[2]) && !weekly && fade("lint", `${m[1]}/${m[2]}`)) lines.push(`Last wiki lint: ${m[1]} error(s), ${m[2]} warning(s) (run: hippo lint)`);
     // A page that grew past size.maxPageTokens costs that much every time it is read: offer the split, once. The weekly
     // lint report names the pages; each is measured again here, so one already split is not offered.
     const named = [...rep.matchAll(/^WARN +(wiki\/[^:]+\.md): page is ~\d+ tokens/gm)].map((x) => path.join(P.vault, x[1]));
     // While the weekly list is waiting, it holds the long pages with their split plans, so they are not named twice.
     const long = named.length && !(weekly && /^## Long pages/m.test(require("./weekly").read(P)?.text || "")) ? require("./split").longPages(P, named) : [];
-    if (long.length) lines.push(`Long page${long.length > 1 ? "s" : ""}: ${long.slice(0, 2).map((x) => `[[${x.name}]] ~${x.tokens} tokens`).join(", ")}${long.length > 2 ? ` (+${long.length - 2})` : ""}, over the ${long[0].limit}-token limit. Once this session, at a natural pause, offer to split it: hippo split ${long[0].name} shows a plan, and nothing changes until the user agrees`);
+    if (long.length && fade("long", long.map((x) => x.name).join(","))) lines.push(`Long page${long.length > 1 ? "s" : ""}: ${long.slice(0, 2).map((x) => `[[${x.name}]] ~${x.tokens} tokens`).join(", ")}${long.length > 2 ? ` (+${long.length - 2})` : ""}, over the ${long[0].limit}-token limit. Once this session, at a natural pause, offer to split it: hippo split ${long[0].name} shows a plan, and nothing changes until the user agrees`);
   }
 
+  if (opts.log) AD.writeState(P, ast);
   if (!lines.length && !loops.length && !who.length) { if (opts.log) { try { require("./commitcheck").remember(P, cwd); } catch {} } return ""; }
   // Over the budget, the cue first lists fewer loops (the count and "...and N more" stay), then cuts the end of the
   // body; the last line, how to search the memory and to verify it, is always kept.

@@ -1,12 +1,13 @@
 # Command map
 
-What starts each `hippo` command in Hippocampus 0.10.58, and how the commands feed each other. 16 commands run on their own at some point; 10 run only by hand. Steps that change your memory (apply, accept, archive) always wait for your yes, even when the command that proposes them runs on its own.
+What starts each `hippo` command in Hippocampus 0.10.59, and how the commands feed each other. 19 commands run on their own at some point; 10 run only by hand. Steps that change your memory (apply, accept, archive) always wait for your yes, even when the command that proposes them runs on its own.
 
 ```mermaid
 flowchart TB
   subgraph START["At session start (SessionStart hook)"]
     cue
     catchup["sleep --catchup"]
+    backup["backup (once a day)"]
     weekly["weekly (once a week)"]
     doctor["doctor (after an update)"]
   end
@@ -31,6 +32,8 @@ flowchart TB
   end
   subgraph END["At session end (SessionEnd hook)"]
     sleep
+    workmap
+    calendar
   end
   subgraph YES["Waits for your yes"]
     accept["candidates accept / reject"]
@@ -57,6 +60,9 @@ flowchart TB
   weekly -- runs all 9 --> WEEK
   sleep -- proposes --> YES
   catchup -- proposes --> YES
+  catchup --> backup
+  sleep -- counts the session --> workmap
+  sleep -- dated to-dos --> calendar
   batch -- leaves ready --> bapply
   init --> doctor
   install --> doctor
@@ -76,6 +82,9 @@ flowchart TB
 | `lint` | Weekly check; when a candidate is accepted | Checks the vault's structure and safety: broken links, format, secrets, hidden text. |
 | `conflicts` | Weekly check; when a candidate is accepted | Finds pages that give different values for the same fact. |
 | `loop` | Your messages and commands (reminders), a commit, and `archive` in the weekly check | Your to-dos and reminders. |
+| `workmap` | Each sleep run; the start note in that folder | Gives what keeps coming back across sessions a page of its own; `hippo workmap` lists it. |
+| `calendar` | Each sleep run | Keeps `calendar.ics` with the dated to-dos. |
+| `backup` | The session-start catch-up, once a day, once there is enough to lose | Copies the notes; `--now` by hand. |
 | `words` | Your messages and reads; `--proven` in the weekly check | Search words learned from your messages. |
 | `bench` | Weekly check | Measures, for free, what the test questions cost in tokens (`--live` costs money and stays manual); `--key` points a question at another page, on your yes. |
 | `find` | Your messages and commands (hints); Claude when asked | Searches the wiki and past sessions, in English or Spanish. |

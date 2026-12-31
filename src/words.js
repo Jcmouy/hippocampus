@@ -84,6 +84,13 @@ const GROUPS = [
   "month mes monthly mensual",
   "january enero", "february febrero", "march marzo", "april abril", "june junio",
   "july julio", "august agosto", "september septiembre setiembre", "october octubre", "november noviembre", "december diciembre",
+  // Everyday work outside software, so a search in the user's words finds a page written in the other language.
+  "deadline plazo vencimiento vence", "budget presupuesto", "quote cotizacion", "supplier proveedor", "employee empleado trabajador",
+  "salary sueldo salario", "tax impuesto", "complaint reclamo queja", "lawsuit demanda juicio", "letter carta", "appointment cita turno",
+  "student alumno estudiante", "course curso", "class clase", "sale venta vender", "purchase compra comprar", "order pedido",
+  "receipt recibo", "debt deuda", "loan prestamo", "rent alquiler arriendo", "hearing audiencia", "court juzgado tribunal", "judge juez",
+  "lawyer abogado", "dismissal despido cese", "doctor medico", "draft borrador", "template plantilla modelo", "signature firma firmar",
+  "agreement acuerdo convenio", "proposal propuesta", "patient paciente", "project proyecto", "company empresa", "partner socio",
 ].map((g) => [...new Set(g.split(" ").flatMap((w) => [w, `${w}s`, `${w}es`].map((x) => L.tokenize(x)[0] || x)))]);
 
 // What may follow a Spanish verb's stem ("despleg-ar", "despleg-amos", "despleg-ue"), so "desplegable" (a dropdown) or
@@ -206,19 +213,46 @@ function notePrompt(P, session, prompt) {
   let s = {};
   try { s = JSON.parse(fs.readFileSync(lastFile(P), "utf8")) || {}; } catch {}
   s[String(session).slice(0, 80)] = { words, at: Date.now() };
-  const keep = Object.entries(s).sort((a, b) => b[1].at - a[1].at).slice(0, 20);
-  try { L.writeAtomic(lastFile(P), JSON.stringify(Object.fromEntries(keep))); } catch {}
+  const keep = Object.entries(s).filter(([k]) => k !== "__missed").sort((a, b) => b[1].at - a[1].at).slice(0, 20);
+  try { L.writeAtomic(lastFile(P), JSON.stringify({ ...Object.fromEntries(keep), ...(s.__missed ? { __missed: s.__missed } : {}) })); } catch {}
 }
 /**
  * Claude opened a wiki page: the words of the session's last message (from the last 30 minutes) that are not already on
  * the page become search words for it. Returns the words added.
  */
+/**
+ * The words of searches that found nothing in the last ten minutes (hippo find, memory_find), not yet used to teach a
+ * page: the page Claude opens next is likely the one those words were looking for.
+ */
+function missedSearches(P, used) {
+  let raw = "";
+  try { const fd = fs.openSync(P.access, "r"), size = fs.fstatSync(fd).size, n = Math.min(size, 65536), b = Buffer.alloc(n); fs.readSync(fd, b, 0, n, size - n); fs.closeSync(fd); raw = b.toString("utf8"); } catch { return []; }
+  const out = [];
+  for (const line of raw.split("\n").slice(-200)) {
+    let a = null;
+    try { a = JSON.parse(line); } catch { continue; }
+    if (!a || a.tool !== "find" || a.hits !== 0 || !a.q || used.includes(a.ts) || Date.now() - Date.parse(a.ts) > 10 * 60 * 1000) continue;
+    out.push({ ts: a.ts, words: promptWords(a.q) });
+  }
+  return out;
+}
 function learnFromRead(P, session, file) {
   let s = {};
-  try { s = JSON.parse(fs.readFileSync(lastFile(P), "utf8")) || {}; } catch { return []; }
-  const last = s[String(session || "").slice(0, 80)];
-  if (last && (last.seen || []).includes(file)) return [];
-  if (!last || !last.words || !last.words.length || Date.now() - last.at > WINDOW_MS) return [];
+  try { s = JSON.parse(fs.readFileSync(lastFile(P), "utf8")) || {}; } catch {}
+  const sk = String(session || "").slice(0, 80);
+  const used = Array.isArray(s.__missed) ? s.__missed : [];
+  const missed = sk ? missedSearches(P, used) : [];
+  let last = s[sk];
+  if (last && (last.seen || []).includes(file)) last = undefined;
+  if (last && (!last.words || !last.words.length || Date.now() - last.at > WINDOW_MS)) last = undefined;
+  if (missed.length) {
+    // A search that missed teaches the page opened after it, once: its words go first, then the message's.
+    const words = [...new Set([...missed.flatMap((m) => m.words), ...(last ? last.words : [])])].slice(0, MAX_FROM_PROMPT);
+    s.__missed = [...used, ...missed.map((m) => m.ts)].slice(-50);
+    last = { ...(last || { at: Date.now() }), words };
+    s[sk] = last;
+  }
+  if (!last) return [];
   const rel = path.relative(P.wiki, file);
   if (!rel || rel.startsWith("..") || path.isAbsolute(rel) || !file.endsWith(".md") || /^archive[\\/]/.test(rel)) return [];
   const name = path.basename(file, ".md");
@@ -319,4 +353,4 @@ function run(argv) {
   for (const p of pages.sort()) console.log(`- [[${p}]]: ${Object.entries(all[p]).sort((a, b) => b[1] - a[1]).map(([w, n]) => `${w} (${n})`).join(", ")}`);
 }
 
-module.exports = { proven, run, hintStats, hintBar, GROUPS, stem, sameMeaning, distance, closest, expand, learned, promptWords, notePrompt, learnFromRead };
+module.exports = { missedSearches, proven, run, hintStats, hintBar, GROUPS, stem, sameMeaning, distance, closest, expand, learned, promptWords, notePrompt, learnFromRead };

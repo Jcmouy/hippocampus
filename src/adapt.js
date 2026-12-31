@@ -1,0 +1,155 @@
+// Hippocampus adapts by itself to the work it sees, with nothing to set up (model-free):
+//  - What kind of work a session was (code, writing, research, planning), from what it did, so the learning step looks
+//    for what fits that work.
+//  - The days off near a date (weekends, the fixed-date public holidays of the country the computer's time zone is
+//    in, and holidays.extra), so a deadline worked out from "in 10 working days" lands on a working day.
+//  - Start-note lines that keep showing with nothing changing get quieter: shown every few days, then less often,
+//    until what they speak of changes (fade).
+// Local state lives in .adapt-state.json in the vault (git ignores it).
+"use strict";
+const fs = require("fs");
+const path = require("path");
+const L = require("./lib");
+
+const CODE_EXT = /\.(js|mjs|cjs|ts|tsx|jsx|py|go|rs|java|kt|cs|rb|php|c|cc|cpp|h|hpp|swift|scala|sh|ps1|psm1|sql|css|scss|html|vue|svelte|ya?ml|toml|gradle|dart|lua|r|ipynb)$/i;
+const DOC_EXT = /\.(md|markdown|txt|docx?|odt|rtf|tex|pages|pptx?|xlsx?|csv)$/i;
+const DATE_WORDS = /\b(\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}(\/\d{2,4})?|deadline|due|by (monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|next week)|plazo|vence|vencimiento|fecha l[i\u00ed]mite|antes del? (lunes|martes|mi[e\u00e9]rcoles|jueves|viernes|s[a\u00e1]bado|domingo)|ma[n\u00f1]ana|la semana que viene|pr[o\u00f3]xima semana|calendario|agenda|reuni[o\u00f3]n|meeting|schedule)\b/i;
+
+/**
+ * The kinds of work a session was, from what it did (never from what it says it was):
+ * code (code files edited, or several commands), writing (documents edited, or long answers with no code),
+ * research (web pages read), planning (dates and deadlines in the user's messages).
+ * @param {{edited?: string[], commands?: number, web?: number, turns: Array<{role: string, text: string}>, cwd?: string}} tr
+ * @param {string} [vault] files inside the vault are the memory's own upkeep, not the work
+ */
+function workKinds(tr, vault = "") {
+  const v = vault ? L.norm(vault) : "";
+  const edited = (tr.edited || []).filter((f) => !v || !L.norm(f).startsWith(v));
+  const code = edited.filter((f) => CODE_EXT.test(f)).length, docs = edited.filter((f) => DOC_EXT.test(f)).length;
+  const kinds = [];
+  if (code || (tr.commands || 0) >= 3) kinds.push("code");
+  const longest = Math.max(0, ...tr.turns.filter((t) => t.role === "A").map((t) => t.text.length));
+  if (docs || (!kinds.includes("code") && longest >= 1200)) kinds.push("writing");
+  if ((tr.web || 0) >= 2) kinds.push("research");
+  if (tr.turns.some((t) => t.role === "U" && DATE_WORDS.test(t.text))) kinds.push("planning");
+  return kinds;
+}
+const FOCUS = {
+  code: "errors and their fixes (known_errors), approaches that failed (dead_ends) and mistakes worth a lesson",
+  writing: "how the user wants things written (wording, tone, format, what to always include): lessons of kind preference",
+  research: "sources and findings worth a page of their own (wiki_proposals of type synthesis), saying where each fact came from",
+  planning: "dated follow-ups and deadlines (open_loops ending with @due:YYYY-MM-DD) and decisions with their reason",
+};
+/** The prompt line that points the learning step at what fits this session's work ("" when nothing showed). */
+function focusRule(kinds) {
+  if (!kinds.length) return "";
+  return `\nThis session's work, as its tool use shows: ${kinds.join(", ")}. Look first for what fits it: ${kinds.map((k) => `${k}: ${FOCUS[k]}`).join("; ")}. The other keys still apply when the transcript supports them.`;
+}
+
+// ---- days off ----
+// Fixed-date national public holidays (MM-DD) only: holidays that move each year (Carnival, Easter, Mondays) are not
+// listed, so holidays.extra adds them, and holidays.country picks a country when the time zone does not say.
+const FIXED = {
+  UY: ["01-01", "01-06", "05-01", "06-19", "07-18", "08-25", "10-12", "11-02", "12-25"],
+  AR: ["01-01", "03-24", "04-02", "05-01", "05-25", "06-20", "07-09", "12-08", "12-25"],
+  ES: ["01-01", "01-06", "05-01", "08-15", "10-12", "11-01", "12-06", "12-08", "12-25"],
+  MX: ["01-01", "05-01", "09-16", "12-25"],
+  CL: ["01-01", "05-01", "05-21", "09-18", "09-19", "12-08", "12-25"],
+  BR: ["01-01", "04-21", "05-01", "09-07", "10-12", "11-02", "11-15", "11-20", "12-25"],
+  US: ["01-01", "06-19", "07-04", "11-11", "12-25"],
+  GB: ["01-01", "12-25", "12-26"],
+};
+/** @type {Array<[RegExp, string]>} */
+const ZONES = [
+  [/^America\/Montevideo$/, "UY"], [/^America\/(Argentina\/|Buenos_Aires$|Cordoba$|Mendoza$)/, "AR"], [/^(Europe\/Madrid|Atlantic\/Canary|Africa\/Ceuta)$/, "ES"],
+  [/^America\/(Mexico_City|Monterrey|Merida|Cancun|Chihuahua|Hermosillo|Mazatlan|Tijuana|Matamoros|Bahia_Banderas)$/, "MX"], [/^America\/(Santiago|Punta_Arenas)$|^Pacific\/Easter$/, "CL"],
+  [/^America\/(Sao_Paulo|Bahia|Fortaleza|Recife|Belem|Manaus|Cuiaba|Campo_Grande|Porto_Velho|Maceio|Araguaina|Rio_Branco|Boa_Vista|Santarem|Noronha)$/, "BR"],
+  [/^America\/(New_York|Chicago|Denver|Los_Angeles|Phoenix|Anchorage|Detroit|Boise|Indiana\/.*|Kentucky\/.*)$|^Pacific\/Honolulu$/, "US"], [/^Europe\/London$/, "GB"],
+];
+/** The country of the computer's time zone, or holidays.country when it is set ("" when neither says). */
+function country(P) {
+  const set = String(L.config(P).holidays.country || "").toUpperCase();
+  if (FIXED[set]) return set;
+  let tz = "";
+  try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch {}
+  const hit = ZONES.find(([re]) => re.test(tz));
+  return hit ? hit[1] : "";
+}
+/** Holidays (YYYY-MM-DD) from a day for n days: the fixed ones of the country and holidays.extra. */
+function holidays(P, from, n = 45) {
+  const c = country(P), fixed = new Set(FIXED[c] || []);
+  const extra = new Set((Array.isArray(L.config(P).holidays.extra) ? L.config(P).holidays.extra : []).map(String).filter((d) => L.validDay(d)));
+  const out = [], t0 = Date.parse(`${from}T00:00:00Z`);
+  if (!Number.isFinite(t0)) return out;
+  for (let i = 0; i < n; i++) { const d = new Date(t0 + i * 864e5).toISOString().slice(0, 10); if (fixed.has(d.slice(5)) || extra.has(d)) out.push(d); }
+  return out;
+}
+/** The prompt line on days off near the session date ("" when the country is not known and no holiday is set). */
+function daysOffRule(P, day) {
+  const h = holidays(P, day), c = country(P);
+  if (!h.length && !c) return "";
+  return `\nDays off near the session date: weekends${h.length ? `, and the public holidays ${h.join(", ")}` : ""}${c ? ` (${c})` : ""}. When the session counts working days or business days to a deadline, skip them.`;
+}
+
+// ---- state ----
+const stateFile = (P) => path.join(P.vault, ".adapt-state.json");
+/** @returns {{fade: Record<string, {sig: string, days: string[], quiet?: string, level?: number}>, said: Record<string, string>, backup?: {last?: string}}} */
+function readState(P) {
+  try { const s = JSON.parse(fs.readFileSync(stateFile(P), "utf8")); if (s && typeof s === "object") return { fade: s.fade || {}, said: s.said || {}, ...(s.backup ? { backup: s.backup } : {}) }; } catch {}
+  return { fade: {}, said: {} };
+}
+function writeState(P, s) {
+  try {
+    const first = !fs.existsSync(stateFile(P));
+    L.writeAtomic(stateFile(P), JSON.stringify(s));
+    if (first) ignore(P, ".adapt-state.json");
+  } catch {}
+}
+/** Adds a line to the vault's .gitignore once (a vault made before the file existed). */
+function ignore(P, name) {
+  const gi = path.join(P.vault, ".gitignore");
+  try {
+    if (!fs.existsSync(gi)) return;
+    const g = fs.readFileSync(gi, "utf8");
+    if (!new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "m").test(g)) fs.writeFileSync(gi, g + (g.endsWith("\n") || !g ? "" : "\n") + name + "\n");
+  } catch {}
+}
+
+/**
+ * Whether a start-note line of this kind shows today. sig is what the line speaks of (a count, a page, a report): while
+ * it stays the same, the line shows on fade.days different days, then rests for fade.days days, then twice as long each
+ * time (up to 30 days). When sig changes, the line is back to every session. With log (the real session start) the
+ * showing is recorded; without it nothing is written.
+ */
+function show(P, kind, sig, log, state) {
+  const cfg = L.config(P).fade;
+  if (cfg.enabled === false) return true;
+  const s = state || readState(P), today = L.today(), days = Math.max(1, Math.floor(+cfg.days) || 3);
+  let f = s.fade[kind];
+  if (!f || f.sig !== String(sig)) f = { sig: String(sig), days: [] };
+  if (f.quiet && today < f.quiet) { s.fade[kind] = f; return false; }
+  if (f.quiet && today >= f.quiet) { f.days = []; delete f.quiet; }
+  if (!f.days.includes(today)) {
+    if (f.days.length >= days) {
+      const rest = Math.min(30, days * 2 ** (f.level || 0));
+      f.quiet = new Date(Date.parse(`${today}T00:00:00Z`) + rest * 864e5).toISOString().slice(0, 10);
+      f.level = (f.level || 0) + 1;
+      s.fade[kind] = f;
+      if (log && !state) writeState(P, s);
+      return false;
+    }
+    if (log) f.days.push(today);
+  }
+  s.fade[kind] = f;
+  if (log && !state) writeState(P, s);
+  return true;
+}
+/** True the first time a one-time line (key) is shown; with log, it is marked as said. */
+function once(P, key, log, state) {
+  const s = state || readState(P);
+  if (s.said[key]) return false;
+  if (log) { s.said[key] = L.today(); if (!state) writeState(P, s); }
+  return true;
+}
+
+module.exports = { workKinds, focusRule, FOCUS, country, holidays, daysOffRule, FIXED, readState, writeState, ignore, show, once, stateFile };
