@@ -402,6 +402,8 @@ function build(P, cwd, opts = {}) {
   if (weekly && fade("weekly", weekly)) lines.push(weekly);
   // Things that turned on by themselves say so once: the calendar file, the daily copy of the notes.
   for (const x of [require("./calendar").cueLine(P, !!opts.log, ast), require("./backup").cueLine(P, !!opts.log, ast)]) if (x) lines.push(x);
+  // A daily copy that failed or stopped is said (quieter if nothing changes), so the notes are never unprotected unseen.
+  try { const h = require("./backup").health(P); if (/failed|no daily copy since/.test(h) && fade("backup", h.split(";")[0])) lines.push(`${h} Tell the user.`); } catch {}
   // An instruction file that still names an old script sends the session to a file that is gone: say so every session
   // until the line changes. It goes first, so a tight budget cuts other lines before it (hippo doctor lists them all).
   try { const old = require("./stale").cueLine(P, cwd); if (old) lines.unshift(old); } catch {}

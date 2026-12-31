@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.10.60
+The self-adapting parts made sturdier, and joined to the rest.
+- **A work-map page never takes a name another page has.** A folder or client named like an existing page (a concept, a source) made a second page with the same name, so every lint showed an error. It is now called `<name>-work`.
+- **Quiet work is not offered for discarding.** A work-map page with no session for a month got the weekly "draft for N days: verify or discard" offer, and archiving it meant it never came back. These pages are kept up to date by the sessions, so the offer is gone; instead, the weekly check names quiet work that still has open to-dos ("no session since November 3, and 2 open to-dos name it").
+- **Pages for the same work link to each other.** A folder and the client it is for each get a page; they now list each other under Related, and a decision repeated in later sessions is listed once.
+- **The daily copy survives a bad file.** One broken link (or a file removed while copying) stopped the whole copy, every day, with the error only in a log. It is now left out and counted. A failed or stopped copy is said by `hippo doctor`, the weekly check and the start note, with any file left out for being over 50 MB.
+- **Smaller copies.** A file that did not change is a hard link to the copy before, so seven daily copies take about the room of one.
+- **Holidays that move each year.** Carnival, Semana de Turismo and Holy Week, Good Friday, Easter Monday and the weekday holidays (Thanksgiving, the US and UK Mondays) now count as days off, so a deadline counted in working days lands right.
+- **A calendar imported again loses closed to-dos.** A to-do closed in the last 60 days stays in `calendar.ics` marked cancelled, with the same event, so importing the file again takes it off.
+
 ## 0.10.59
 It adapts by itself, with nothing to set up.
 - **A work map.** What keeps coming back across sessions (the folder a session ran in, and what sleep names as what the work was for: a client, a project, a case, a course) gets a page of its own once it came up in 3 sessions on 2 different days: a draft under `wiki/entities/` with its sessions, decisions and open to-dos, kept up to date, listed in the index and on the `work-map` page. The start note names it in its folder. What you write on it is kept; an archived page is not made again. `hippo workmap` lists the tally.

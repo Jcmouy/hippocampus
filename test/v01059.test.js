@@ -49,7 +49,7 @@ test("the learning step is told what kind of work a session was and the days off
   const v = freshVault(), P = L.paths(v);
   fs.writeFileSync(path.join(v, ".hippocampus.json"), JSON.stringify({ holidays: { country: "UY", extra: ["2027-01-15"] } }));
   const off = AD.daysOffRule(P, "2026-12-30");
-  assert.match(off, /weekends, and the public holidays 2027-01-01, 2027-01-06, 2027-01-15 \(UY\)/);
+  assert.match(off, /weekends, and the public holidays 2027-01-01, 2027-01-06, 2027-01-15, 2027-02-08, 2027-02-09 \(UY\)/);
   const tr = { session: "x", cwd: "/x", start: "2026-12-30T10:00:00Z", focus: AD.focusRule(["writing", "planning"]), daysOff: off };
   const p = require("../src/sleep").PROMPT(tr, "U: hola");
   assert.match(p, /This session's work, as its tool use shows: writing, planning\. Look first for what fits it: writing: how the user wants things written/);
@@ -115,13 +115,14 @@ test("a folder seen twice, or on one day only, gets no page yet; the home folder
 
 test("dated to-dos go into a calendar file by themselves, and the start note says so once", () => {
   const v = freshVault(), P = L.paths(v), C = require("../src/calendar");
-  fs.writeFileSync(path.join(v, "open-loops.md"), `# Open loops\n- [ ] 2026-12-30 (estudio) Presentar la contestaci\u00f3n; con coma @due:${inDays(9)}\n- [ ] 2026-12-30 Llamar al perito\n- [x] 2026-12-20 Cerrado @due:${inDays(2)} done 2026-12-29\n`);
+  fs.writeFileSync(path.join(v, "open-loops.md"), `# Open loops\n- [ ] 2026-12-30 (estudio) Presentar la contestaci\u00f3n; con coma @due:${inDays(9)}\n- [ ] 2026-12-30 Llamar al perito\n- [x] 2026-12-20 Cerrado @due:${inDays(2)} done ${inDays(-2)}\n`);
   assert.strictEqual(C.write(P), 1);
   const ics = fs.readFileSync(C.file(P), "utf8");
   assert.match(ics, /^BEGIN:VCALENDAR\r\n/);
   assert.ok(ics.includes(`DTSTART;VALUE=DATE:${inDays(9).replace(/-/g, "")}`));
   assert.match(ics, /SUMMARY:Presentar la contestaci\u00f3n\\; con coma\r\n/);
-  assert.doesNotMatch(ics, /perito|Cerrado/);
+  assert.doesNotMatch(ics, /perito/);
+  assert.match(ics, /SUMMARY:Cerrado\r\nSTATUS:CANCELLED\r\n/, "a to-do closed lately stays in as cancelled (0.10.60)");
   const cue = require("../src/cue");
   assert.match(cue.build(P, "/x", { log: true }), /now also in a calendar file/);
   assert.doesNotMatch(cue.build(P, "/x", { log: true }), /calendar file/, "said once");

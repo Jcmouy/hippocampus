@@ -4,7 +4,9 @@
 // in the home folder (another place on the same disk: it guards against a deleted or broken vault, and backup.dir on
 // another drive or a synced folder guards against losing the computer; the start note offers that once).
 // A vault with a git remote is skipped unless backup.dir is set: pushing is its backup. The copy leaves out .git,
-// lock files and the sleep scratch folder. Usage: hippo backup [--now] [--list]. To restore, copy a dated folder back.
+// lock files and the sleep scratch folder; files that did not change are hard links to the copy before (one copy's
+// room for seven), and a file it cannot read is left out and counted, never a reason to lose the day's copy. doctor
+// and the weekly check say when copies fail or stop. Usage: hippo backup [--now] [--list]. To restore, copy a dated folder back.
 // backup.enabled false or automation.writes false stops it.
 "use strict";
 const fs = require("fs");
@@ -41,28 +43,87 @@ function why(P) {
   if (L.norm(out) === v || L.norm(out).startsWith(v + "/")) return "backup.dir is inside the vault";
   return "";
 }
-const SKIP = /^(\.git|\.sleep-cwd|node_modules)$|\.lock$|\.tmp$/;
+const SKIP = /^(\.git|\.sleep-cwd|node_modules)$|\.lock$|\.tmp$|\.partial$/;
+const BIG = 50 * 1024 * 1024;
 /** The dated copies, oldest first. */
 function list(P) {
   try { return fs.readdirSync(dir(P)).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort(); } catch { return []; }
+}
+/**
+ * Copies the vault into dest, file by file. A file that did not change since the last copy (same size and time) is a
+ * hard link to it, so seven daily copies take about the room of one; where links do not work (another drive, FAT) it
+ * is copied. A file that cannot be read (a broken link, one removed while copying) is left out and counted, never a
+ * reason to lose the whole copy. Files over 50 MB are left out and named.
+ */
+function copyTree(src, dest, prev, st, rel = "") {
+  fs.mkdirSync(dest, { recursive: true });
+  let names = [];
+  try { names = fs.readdirSync(src, { withFileTypes: true }); } catch { st.unreadable++; return; }
+  for (const d of names) {
+    if (SKIP.test(d.name)) continue;
+    const from = path.join(src, d.name), to = path.join(dest, d.name), r = rel ? `${rel}/${d.name}` : d.name;
+    try {
+      const s = fs.statSync(from); // follows a link; a broken one throws and is counted below
+      if (s.isDirectory()) { if (!d.isSymbolicLink()) copyTree(from, to, prev && path.join(prev, d.name), st, r); continue; }
+      if (!s.isFile()) continue;
+      if (s.size > BIG) { st.big.push(r); continue; }
+      const old = prev && path.join(prev, d.name);
+      let linked = false;
+      if (old) {
+        try {
+          const o = fs.statSync(old);
+          if (o.size === s.size && Math.floor(o.mtimeMs / 1000) === Math.floor(s.mtimeMs / 1000)) { fs.linkSync(old, to); linked = true; }
+        } catch {}
+      }
+      if (linked) st.linked++;
+      else { fs.copyFileSync(from, to); try { fs.utimesSync(to, s.atime, s.mtime); } catch {} st.copied++; st.bytes += s.size; }
+    } catch { st.unreadable++; }
+  }
 }
 /** Makes today's copy if it is due (or always, with force). Returns the folder made, or "". */
 function daily(P, { force = false } = {}) {
   if (!fs.existsSync(P.vault) || (!force && why(P))) return "";
   const out = dir(P), day = L.today();
   if (!force && list(P).includes(day)) return "";
+  const A = require("./adapt");
   const dest = path.join(out, day), tmp = dest + ".partial";
-  fs.rmSync(tmp, { recursive: true, force: true });
-  fs.mkdirSync(out, { recursive: true });
-  fs.cpSync(P.vault, tmp, { recursive: true, filter: (src) => !SKIP.test(path.basename(src)) && !(fs.statSync(src).isFile() && fs.statSync(src).size > 50 * 1024 * 1024) });
-  fs.rmSync(dest, { recursive: true, force: true });
-  fs.renameSync(tmp, dest);
-  const keep = Math.max(1, Math.floor(+L.config(P).backup.keep) || 7);
-  for (const old of list(P).slice(0, -keep)) fs.rmSync(path.join(out, old), { recursive: true, force: true });
-  const s = require("./adapt").readState(P);
-  s.backup = { last: day };
-  require("./adapt").writeState(P, s);
+  const st = { copied: 0, linked: 0, unreadable: 0, bytes: 0, big: /** @type {string[]} */ ([]) };
+  try {
+    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.mkdirSync(out, { recursive: true });
+    const before = list(P).filter((d) => d !== day), prev = before.length ? path.join(out, before[before.length - 1]) : null;
+    copyTree(P.vault, tmp, prev, st);
+    fs.rmSync(dest, { recursive: true, force: true });
+    fs.renameSync(tmp, dest);
+    const keep = Math.max(1, Math.floor(+L.config(P).backup.keep) || 7);
+    for (const old of list(P).slice(0, -keep)) fs.rmSync(path.join(out, old), { recursive: true, force: true });
+  } catch (e) {
+    try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {}
+    const s = A.readState(P);
+    s.backup = { ...(s.backup || {}), error: String(e && e.message || e).slice(0, 200), errorDay: day };
+    A.writeState(P, s);
+    throw e;
+  }
+  const s = A.readState(P);
+  s.backup = { last: day, copied: st.copied, linked: st.linked, unreadable: st.unreadable, bytes: st.bytes, big: st.big.slice(0, 5), bigCount: st.big.length };
+  A.writeState(P, s);
   return dest;
+}
+/**
+ * How the daily copy is doing, in one line for doctor and the weekly check, or "" when all is well or it is off.
+ * A failure, or no new copy for 3 days while one is due, is a problem; files left out are named.
+ */
+function health(P) {
+  const cfg = L.config(P).backup;
+  if (cfg.enabled === false || !L.autoWrites(P)) return "";
+  const b = require("./adapt").readState(P).backup || {}, last = list(P).slice(-1)[0] || "";
+  const age = last ? -(L.daysUntil(last) ?? 0) : null;
+  const parts = [];
+  if (b.error && (!b.last || String(b.errorDay) >= String(b.last))) parts.push(`the last daily copy failed on ${b.errorDay}: ${b.error}`);
+  else if (!why(P) && age !== null && age >= 3) parts.push(`no daily copy since ${last} (${age} days)`);
+  if (b.last && b.bigCount) parts.push(`${b.bigCount} file(s) over 50 MB left out of the copies (${(b.big || []).join(", ")}${b.bigCount > (b.big || []).length ? ", ..." : ""})`);
+  if (b.last && b.unreadable) parts.push(`${b.unreadable} file(s) could not be read on ${b.last} (a broken link, or removed while copying) and were left out`);
+  return parts.length ? `Backup: ${parts.join("; ")}. Copies go to ${dir(P)} (hippo backup shows them; hippo backup --now makes one).` : "";
 }
 /** The one-time start-note line, once a first copy exists ("" otherwise). */
 function cueLine(P, log, state) {
@@ -79,10 +140,13 @@ function run(argv) {
     const made = daily(P, { force: true });
     return console.log(made ? `backup: copied the vault to ${made}` : "backup: nothing copied (the vault was not found)");
   }
-  const copies = list(P), reason = why(P);
+  const copies = list(P), reason = why(P), b = require("./adapt").readState(P).backup || {};
   console.log(`backup: ${reason ? `off for now: ${reason}` : "on, once a day"}; copies go to ${dir(P)}`);
+  if (b.last) console.log(`  last copy ${b.last}: ${b.copied || 0} file(s) copied, ${b.linked || 0} unchanged (shared with the copy before, so they take no extra room)`);
+  const h = health(P);
+  if (h) console.log(`  ${h}`);
   for (const c of copies) console.log(`  - ${c}`);
   if (!copies.length) console.log("  (no copies yet; hippo backup --now makes one)");
 }
 
-module.exports = { daily, list, dir, why, worthIt, cueLine, run };
+module.exports = { daily, list, dir, why, worthIt, health, cueLine, run, copyTree };

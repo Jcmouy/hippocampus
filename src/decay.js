@@ -34,12 +34,22 @@ function report(P) {
     const reasons = [];
     if (fm.valid_until && fm.valid_until < L.today()) reasons.push(`expired valid_until ${fm.valid_until}: re-verify or mark stale`);
     const used = usedOn[name] ? usedOn[name].size : 0;
+    // A work-map page is kept up to date by the sessions themselves: not a draft waiting for review, and not unused
+    // while the work is quiet (quiet work with open to-dos is listed below).
+    const tags = Array.isArray(fm.tags) ? fm.tags.map(String) : String(fm.tags || "").split(",").map((t) => t.trim());
+    if (tags.includes("work-map")) { if (reasons.length) rows.push({ name, reasons }); continue; }
     if (fm.status === "draft" && used >= 3) reasons.push(`draft, but used on ${used} days this month and last (opened, or first in a search): check it against its sources and mark it verified, or fix it`);
     else if (fm.status === "draft" && upd > cfg.draftDays) reasons.push(`draft for ${upd} days: verify or discard`);
     if (fm.status === "verified" && upd > cfg.verifiedDays) reasons.push(`verified but ${upd} days old: lower confidence or re-verify`);
     if (idle !== null && idle > cfg.unusedDays && fm.type !== "decision") reasons.push(`unused for ${idle} days (no update, no retrieval): archive candidate`);
     if (reasons.length) rows.push({ name, reasons });
   }
+  try {
+    for (const q of require("./workmap").quiet(P, cfg.quietWorkDays || 30)) {
+      const row = rows.find((r) => r.name === q.page) || (rows.push({ name: q.page, reasons: [] }), rows[rows.length - 1]);
+      row.reasons.push(`quiet work: no session since ${q.last} (${q.idle} days), and ${q.loops.length} open to-do(s) name it: pick them up, or close the ones that no longer apply (the page stays)`);
+    }
+  } catch {}
   for (const w of weakLessons(P)) {
     const row = rows.find((r) => r.name === w.name) || (rows.push({ name: w.name, reasons: [] }), rows[rows.length - 1]);
     row.reasons.push(`lesson not confirmed by any session for ${w.idle} days (confirmations so far: ${w.hits})${w.hits ? "" : ": sleep archives it when lessons.autoArchive is on"}`);

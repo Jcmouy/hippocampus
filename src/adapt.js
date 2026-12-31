@@ -1,8 +1,8 @@
 // Hippocampus adapts by itself to the work it sees, with nothing to set up (model-free):
 //  - What kind of work a session was (code, writing, research, planning), from what it did, so the learning step looks
 //    for what fits that work.
-//  - The days off near a date (weekends, the fixed-date public holidays of the country the computer's time zone is
-//    in, and holidays.extra), so a deadline worked out from "in 10 working days" lands on a working day.
+//  - The days off near a date (weekends, the public holidays of the country the computer's time zone is in, fixed
+//    and moving ones like Carnival or Easter, and holidays.extra), so a deadline worked out from "in 10 working days" lands on a working day.
 //  - Start-note lines that keep showing with nothing changing get quieter: shown every few days, then less often,
 //    until what they speak of changes (fade).
 // Local state lives in .adapt-state.json in the vault (git ignores it).
@@ -47,8 +47,8 @@ function focusRule(kinds) {
 }
 
 // ---- days off ----
-// Fixed-date national public holidays (MM-DD) only: holidays that move each year (Carnival, Easter, Mondays) are not
-// listed, so holidays.extra adds them, and holidays.country picks a country when the time zone does not say.
+// Fixed-date national public holidays (MM-DD); the ones that move each year are in MOVING below. holidays.extra adds
+// others (a regional holiday, a court recess), and holidays.country picks a country when the time zone does not say.
 const FIXED = {
   UY: ["01-01", "01-06", "05-01", "06-19", "07-18", "08-25", "10-12", "11-02", "12-25"],
   AR: ["01-01", "03-24", "04-02", "05-01", "05-25", "06-20", "07-09", "12-08", "12-25"],
@@ -75,13 +75,44 @@ function country(P) {
   const hit = ZONES.find(([re]) => re.test(tz));
   return hit ? hit[1] : "";
 }
-/** Holidays (YYYY-MM-DD) from a day for n days: the fixed ones of the country and holidays.extra. */
+/** Easter Sunday of a year (Gregorian calendar, the anonymous algorithm), as a UTC time. */
+function easter(y) {
+  const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const month = Math.floor((h + l - 7 * m + 114) / 31), day = ((h + l - 7 * m + 114) % 31) + 1;
+  return Date.UTC(y, month - 1, day);
+}
+const day = (t) => new Date(t).toISOString().slice(0, 10);
+/** Days from Easter (negative: before it). */
+const fromEaster = (y, ...offsets) => offsets.map((o) => day(easter(y) + o * 864e5));
+/** The nth weekday (0 Sunday .. 6 Saturday) of a month; n -1 is the last one. */
+function nth(y, month, weekday, n) {
+  if (n > 0) { const first = new Date(Date.UTC(y, month - 1, 1)).getUTCDay(); return day(Date.UTC(y, month - 1, 1 + ((weekday - first + 7) % 7) + (n - 1) * 7)); }
+  const lastDay = new Date(Date.UTC(y, month, 0)), back = (lastDay.getUTCDay() - weekday + 7) % 7;
+  return day(lastDay.getTime() - back * 864e5);
+}
+// Holidays that move each year: from Easter (Carnival, Semana de Turismo / Holy Week, Good Friday, Corpus Christi) or
+// on a set weekday of a month (US and UK Mondays, Thanksgiving, Mexico's Mondays).
+/** @type {Record<string, (y: number) => string[]>} */
+const MOVING = {
+  UY: (y) => fromEaster(y, -48, -47, -6, -5, -4, -3, -2),
+  AR: (y) => fromEaster(y, -48, -47, -3, -2),
+  ES: (y) => fromEaster(y, -2),
+  MX: (y) => [nth(y, 2, 1, 1), nth(y, 3, 1, 3), nth(y, 11, 1, 3), ...fromEaster(y, -3, -2)],
+  CL: (y) => fromEaster(y, -2, -1),
+  BR: (y) => fromEaster(y, -48, -47, -2, 60),
+  US: (y) => [nth(y, 1, 1, 3), nth(y, 2, 1, 3), nth(y, 5, 1, -1), nth(y, 9, 1, 1), nth(y, 10, 1, 2), nth(y, 11, 4, 4)],
+  GB: (y) => [...fromEaster(y, -2, 1), nth(y, 5, 1, 1), nth(y, 5, 1, -1), nth(y, 8, 1, -1)],
+};
+/** Holidays (YYYY-MM-DD) from a day for n days: the fixed and moving ones of the country, and holidays.extra. */
 function holidays(P, from, n = 45) {
   const c = country(P), fixed = new Set(FIXED[c] || []);
+  const y0 = Number(String(from).slice(0, 4));
+  const moving = new Set(MOVING[c] && Number.isFinite(y0) ? [y0, y0 + 1].flatMap((y) => MOVING[c](y)) : []);
   const extra = new Set((Array.isArray(L.config(P).holidays.extra) ? L.config(P).holidays.extra : []).map(String).filter((d) => L.validDay(d)));
   const out = [], t0 = Date.parse(`${from}T00:00:00Z`);
   if (!Number.isFinite(t0)) return out;
-  for (let i = 0; i < n; i++) { const d = new Date(t0 + i * 864e5).toISOString().slice(0, 10); if (fixed.has(d.slice(5)) || extra.has(d)) out.push(d); }
+  for (let i = 0; i < n; i++) { const d = new Date(t0 + i * 864e5).toISOString().slice(0, 10); if (fixed.has(d.slice(5)) || moving.has(d) || extra.has(d)) out.push(d); }
   return out;
 }
 /** The prompt line on days off near the session date ("" when the country is not known and no holiday is set). */
@@ -93,7 +124,7 @@ function daysOffRule(P, day) {
 
 // ---- state ----
 const stateFile = (P) => path.join(P.vault, ".adapt-state.json");
-/** @returns {{fade: Record<string, {sig: string, days: string[], quiet?: string, level?: number}>, said: Record<string, string>, backup?: {last?: string}}} */
+/** @returns {{fade: Record<string, {sig: string, days: string[], quiet?: string, level?: number}>, said: Record<string, string>, backup?: {last?: string, error?: string, errorDay?: string, copied?: number, linked?: number, unreadable?: number, bytes?: number, big?: string[], bigCount?: number}}} */
 function readState(P) {
   try { const s = JSON.parse(fs.readFileSync(stateFile(P), "utf8")); if (s && typeof s === "object") return { fade: s.fade || {}, said: s.said || {}, ...(s.backup ? { backup: s.backup } : {}) }; } catch {}
   return { fade: {}, said: {} };
@@ -152,4 +183,4 @@ function once(P, key, log, state) {
   return true;
 }
 
-module.exports = { workKinds, focusRule, FOCUS, country, holidays, daysOffRule, FIXED, readState, writeState, ignore, show, once, stateFile };
+module.exports = { workKinds, focusRule, FOCUS, country, holidays, easter, MOVING, daysOffRule, FIXED, readState, writeState, ignore, show, once, stateFile };

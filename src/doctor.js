@@ -75,6 +75,14 @@ function check(P) {
     const by = [...errs.reduce((m, x) => m.set(`${x.hook}: ${x.error}${x.at ? ` (${x.at})` : ""}`, (m.get(`${x.hook}: ${x.error}${x.at ? ` (${x.at})` : ""}`) || 0) + 1), new Map())];
     ok(!errs.length, errs.length ? `hooks failed ${errs.length} time(s) in the last 7 days:\n${by.slice(0, 5).map(([k, n]) => `       - ${n}x ${L.redact(k).slice(0, 160)}`).join("\n")}` : "no hook failed in the last 7 days", "update Hippocampus, then re-run; if it keeps failing, report the lines above (they hold no message text) at the project's GitHub issues");
   }
+  {
+    // The daily copy of the notes: failed, stopped, or leaving files out.
+    const B = require("./backup"), h = B.health(P), b = require("./adapt").readState(P).backup || {};
+    if (/failed|no daily copy since/.test(h)) ok(false, h.replace(/^Backup: /, "backup: "), "check that the copies folder can be written (backup.dir in .hippocampus.json), then hippo backup --now");
+    else if (h) console.log(`note ${h.replace(/^Backup: /, "backup: ")}`);
+    else if (b.last) console.log(`ok   daily copy of the notes: last on ${b.last} in ${B.dir(P)}`);
+    else console.log(`info daily copy of the notes: ${B.why(P) || "none made yet (the first comes at a session start)"}`);
+  }
   // Check the very claude that sleep and bench will run, started the same way (no model call: --version only).
   const sl = require("./sleep");
   const bin = sl.claudeBin();

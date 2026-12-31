@@ -80,12 +80,16 @@ function record(P, tr, j, epFile) {
     cur.sessions = cur.sessions.sort((a, b) => a.d.localeCompare(b.d)).slice(-50);
   }
   const out = [];
-  for (const [k, e] of Object.entries(m)) {
-    if (!touched.has(k) || e.gone) continue;
-    const days = new Set(e.sessions.map((x) => x.d)).size;
-    if (!e.page && (e.sessions.length < cfg.minSessions || days < cfg.minDays)) continue;
-    const done = writePage(P, k, e);
-    if (done) out.push(done);
+  // Twice: a page made in this run shows up under Related on the pages of the same session.
+  for (const pass of [1, 2]) {
+    for (const [k, e] of Object.entries(m)) {
+      if (!touched.has(k) || e.gone) continue;
+      const days = new Set(e.sessions.map((x) => x.d)).size;
+      if (!e.page && (e.sessions.length < cfg.minSessions || days < cfg.minDays)) continue;
+      const done = writePage(P, k, e, m);
+      if (done && !out.includes(done)) out.push(done);
+    }
+    if (pass === 1 && !out.length) break;
   }
   write(P, m);
   return out;
@@ -100,17 +104,41 @@ function loopsFor(P, e) {
     return (tagged && L.slug(tagged) === tag) || (words.length && words.every((w) => t.includes(w)));
   }).slice(0, 8);
 }
-function section(P, e) {
+/** Other pages of the map that came up in the same sessions (at least 2, or every one of a page with fewer). */
+function related(e, m, self) {
+  const mine = new Set(e.sessions.map((x) => x.s));
+  return Object.values(m).filter((o) => o !== e && o.page && !o.gone && o.page !== self)
+    .map((o) => ({ page: String(o.page), n: o.sessions.filter((x) => mine.has(x.s)).length, of: o.sessions.length }))
+    .filter((o) => o.n >= Math.min(2, o.of, mine.size)).sort((a, b) => b.n - a.n).slice(0, 6);
+}
+function section(P, e, m = {}, self = "") {
   const first = e.sessions[0].d, last = e.sessions[e.sessions.length - 1].d;
-  const decs = e.sessions.flatMap((x) => (x.dec || []).map((d) => `${x.d}: ${d}`)).slice(-8);
-  const loops = loopsFor(P, e);
+  // A decision repeated in later sessions is listed once, with the day it was first taken.
+  const seen = new Set();
+  const decs = e.sessions.flatMap((x) => (x.dec || []).map((d) => ({ d: x.d, t: d }))).filter((x) => { const k = L.tokenize(x.t).join(" ") || x.t.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; }).map((x) => `${x.d}: ${x.t}`).slice(-8);
+  const loops = loopsFor(P, e), rel = related(e, m, self);
   return [MARK, ...e.sessions.slice(-15).reverse().map((x) => `- ${x.d}: ${x.t}${x.ep ? ` (episodes/${x.ep})` : ""}`), "",
     "## Decisions", ...(decs.length ? decs.map((d) => `- ${d}`) : ["- (none recorded yet)"]), "",
     "## Open to-dos", ...(loops.length ? loops.map((l) => `- ${L.loopShow(l)}`) : ["- (none in open-loops.md)"]), "",
+    ...(rel.length ? ["## Related", ...rel.map((r) => `- [[${r.page}]] (in ${r.n} of the same sessions)`), ""] : []),
     `Kept up to date by Hippocampus from ${e.sessions.length} session(s) between ${first} and ${last}. Remove the work-map tag to stop the updates; see [[${HUB}]].`, ""].join("\n");
 }
+/**
+ * The page name for a thing: its slug, or "<slug>-work" when a page of another kind already has that name elsewhere in
+ * the wiki (page names are unique across folders). "" when both are taken.
+ */
+function nameFor(P, k, e) {
+  if (e.page) return String(e.page);
+  const own = L.norm(pageFile(P, k));
+  const taken = new Set(L.wikiPages(P).filter((f) => L.norm(f) !== own).map((f) => path.basename(f, ".md")));
+  taken.add(HUB);
+  if (!taken.has(k)) return k;
+  return taken.has(`${k}-work`) ? "" : `${k}-work`;
+}
 /** Makes the page, or brings its kept-up-to-date part up to date. Returns its name, or "" when nothing changed. */
-function writePage(P, k, e) {
+function writePage(P, key, e, m = {}) {
+  const k = nameFor(P, key, e);
+  if (!k) return "";
   const f = pageFile(P, k);
   const archived = fs.existsSync(path.join(P.wiki, "archive")) && fs.readdirSync(path.join(P.wiki, "archive"), { recursive: true }).some((x) => path.basename(String(x)) === `${k}.md`);
   if (e.page && !fs.existsSync(f)) { e.gone = true; return ""; } // archived or deleted by the user: not made again
@@ -124,7 +152,7 @@ function writePage(P, k, e) {
     const tags = Array.isArray(p.fm.tags) ? p.fm.tags : String(p.fm.tags || "").split(",");
     if (!tags.map((t) => String(t).trim()).includes("work-map")) return "";
     const head = text.slice(0, text.indexOf(MARK));
-    const next = head.replace(/^updated: .*$/m, `updated: ${today}`).replace(/^sources: .*$/m, `sources: [${eps.join(", ") || `[[${HUB}]]`}]`) + section(P, e);
+    const next = head.replace(/^updated: .*$/m, `updated: ${today}`).replace(/^sources: .*$/m, `sources: [${eps.join(", ") || `[[${HUB}]]`}]`) + section(P, e, m, k);
     if (next === text) return "";
     fs.writeFileSync(f, next);
     e.page = k;
@@ -146,7 +174,7 @@ origin: work map (hippocampus, from ${n} sessions)
 ---
 ${e.name} came up in ${n} sessions, so it has a page of its own. Write what matters about it here, above the sessions: it is kept.
 
-${section(P, e)}`);
+${section(P, e, m, k)}`);
   e.page = k;
   hub(P, k, tldr);
   return k;
@@ -191,6 +219,22 @@ function indexLine(P, k, tldr) {
   fs.writeFileSync(f, text);
 }
 
+/**
+ * Work that went quiet with to-dos still open: pages of the map with no session for `days` days whose open to-dos name
+ * them. The weekly check lists them, so nothing waits forgotten.
+ * @returns {Array<{page: string, name: string, last: string, idle: number, loops: string[]}>}
+ */
+function quiet(P, days = 30) {
+  const out = [];
+  for (const e of Object.values(read(P))) {
+    if (!e.page || e.gone || !fs.existsSync(pageFile(P, String(e.page)))) continue;
+    const last = e.sessions.length ? e.sessions[e.sessions.length - 1].d : "", idle = -(L.daysUntil(last) ?? 0);
+    if (!last || idle < days) continue;
+    const loops = loopsFor(P, e);
+    if (loops.length) out.push({ page: String(e.page), name: e.name, last, idle, loops });
+  }
+  return out.sort((a, b) => b.idle - a.idle);
+}
 /** The start-note line for the page of the work in this folder ("" when it has none). */
 function cueLine(P, cwd) {
   if (L.config(P).workMap.enabled === false) return "";
@@ -206,4 +250,4 @@ function run(argv) {
   console.log(`work map: ${rows.length} thing(s) seen; a page is made after ${cfg.minSessions} sessions on ${cfg.minDays} different days${cfg.enabled === false ? " (off: workMap.enabled is false)" : ""}`);
   for (const [k, e] of rows.slice(0, 40)) console.log(`  - ${e.name} (${e.kind}): ${e.sessions.length} session(s), ${new Set(e.sessions.map((x) => x.d)).size} day(s)${e.gone ? ", page removed by you (not made again)" : e.page ? `, page [[${e.page}]]` : ""}`);
 }
-module.exports = { run, record, read, cueLine, cleanName, folderOf, writePage, loopsFor, mapFile, HUB };
+module.exports = { run, record, read, cueLine, quiet, nameFor, cleanName, folderOf, writePage, loopsFor, mapFile, HUB };
