@@ -391,6 +391,7 @@ ${body}
  * so the daily cap stays honest. A claude that never started (not found) costs 0.
  */
 function runModel(P, cfg, prompt) {
+  if (process.env.HIPPO_MODEL_CMD) return runCommand(process.env.HIPPO_MODEL_CMD, cfg, prompt);
   const cwd = path.join(P.vault, ".sleep-cwd");
   fs.mkdirSync(cwd, { recursive: true });
   const r = spawnClaude(claudeBin(), ["-p", "--model", cfg.model, "--tools", "", "--no-session-persistence", "--output-format", "json", "--max-turns", "1", "--max-budget-usd", String(cfg.runBudgetUsd), "--setting-sources", "project"], {
@@ -416,6 +417,37 @@ function runModel(P, cfg, prompt) {
   }
   const u = out.usage || {};
   return { text: String(out.result || ""), cost: reported || 0, tokensIn: (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0), tokensOut: u.output_tokens || 0 };
+}
+/**
+ * The same call through any model: HIPPO_MODEL_CMD names a command (any AI: ChatGPT, Gemini, a local model, Claude
+ * through another app) that reads the prompt on stdin, gets `--model <sleep.model> --budget <runBudgetUsd>` as a hint,
+ * and prints one JSON object: {"text": "...", "cost": 0.001, "tokensIn": 0, "tokensOut": 0} on success, or
+ * {"error": "...", "limited": true, "resetAt": "<ISO time>"} with a non-zero exit when its usage limit is reached, or
+ * {"error": "..."} for any other failure. See docs/api.md.
+ */
+function runCommand(bin, cfg, prompt) {
+  const r = spawnClaude(bin, ["--model", String(cfg.model), "--budget", String(cfg.runBudgetUsd)], {
+    input: prompt, timeout: 150000, env: { ...process.env, HIPPO_SLEEP: "1" }, maxBuffer: 20 * 1024 * 1024,
+  });
+  let out = null;
+  try { out = JSON.parse(r.stdout); } catch {}
+  const neverStarted = r.error && /** @type {NodeJS.ErrnoException} */ (r.error).code === "ENOENT";
+  const reported = out && Number.isFinite(+out.cost) ? +out.cost : null;
+  if (out && out.limited) {
+    /** @type {Error & {cost?: number, ran?: boolean, limited?: number}} */
+    const e = new Error("model limited: " + String(out.error || "usage limit").replace(/\s+/g, " ").slice(0, 200));
+    const at = Date.parse(String(out.resetAt || ""));
+    e.cost = 0; e.ran = false; e.limited = Number.isFinite(at) ? at : resetAt(String(out.error || ""));
+    throw e;
+  }
+  if (r.error || r.status !== 0 || !out || typeof out.text !== "string" || out.error) {
+    /** @type {Error & {cost?: number, ran?: boolean}} */
+    const e = new Error("model failed: " + (r.error ? r.error.message : String((out && out.error) || r.stderr || r.stdout || "no output").slice(0, 300)));
+    e.cost = neverStarted ? 0 : (reported ?? (+cfg.runBudgetUsd || 0));
+    e.ran = !neverStarted;
+    throw e;
+  }
+  return { text: out.text, cost: reported || 0, tokensIn: +out.tokensIn || 0, tokensOut: +out.tokensOut || 0 };
 }
 function parseJson(text) {
   const m = String(text).match(/\{[\s\S]*\}/);
@@ -916,5 +948,5 @@ function run(argv) {
     if (!DRY && L.flag(argv, "--catchup")) { try { const b = require("./backup").daily(P); if (b) log("backup:", b); } catch (e) { log("backup error:", e.message); } }
   } finally { if (!DRY) unlock(); }
 }
-module.exports = { run, backlog, resetAt, limitKind, LIMITED, sessionEvents, writeOutputs, originOf, editedPages, editedRepos, relatedDeadEnds, buildInput, inputStats, detectRepos, PROMPT, languageRule, relatedPages, relatedLessons, relatedLoops, relatedRejected, repoDocs, runModel, claudeBin, spawnClaude, winQuote, npmTarget };
+module.exports = { run, backlog, resetAt, limitKind, LIMITED, sessionEvents, writeOutputs, originOf, editedPages, editedRepos, relatedDeadEnds, buildInput, inputStats, detectRepos, PROMPT, languageRule, relatedPages, relatedLessons, relatedLoops, relatedRejected, repoDocs, runModel, runCommand, claudeBin, spawnClaude, winQuote, npmTarget };
 if (require.main === module) run(process.argv.slice(2));

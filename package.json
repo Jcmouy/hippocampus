@@ -3,6 +3,7 @@
   "version": "0.10.62",
   "description": "A persistent, self-consolidating memory layer for Claude Code: plain Markdown, tiny always-loaded footprint, learning with human review.",
   "license": "MIT",
+  "main": "api.js",
   "bin": { "hippo": "bin/hippo.js" },
   "engines": { "node": ">=22" },
   "scripts": {
@@ -10,7 +11,7 @@
     "typecheck": "npm install --no-save --no-package-lock --no-audit --no-fund typescript@5.9.3 @types/node@22.20.8 && tsc -p .",
     "scan": "node bin/hippo.js scan ."
   },
-  "files": ["bin", "src", "hooks", "skill", "template", "locale", "scripts", "docs", ".claude-plugin"],
+  "files": ["api.js", "bin", "src", "hooks", "skill", "template", "locale", "scripts", "docs", ".claude-plugin"],
   "keywords": ["claude", "claude-code", "memory", "llm", "agent-memory", "obsidian", "knowledge-base", "mcp"],
   "repository": { "type": "git", "url": "https://github.com/Jcmouy/hippocampus.git" }
 }

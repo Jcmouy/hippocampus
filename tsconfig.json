@@ -9,5 +9,5 @@
     "types": ["node"],
     "skipLibCheck": true
   },
-  "include": ["bin/**/*.js", "src/**/*.js", "hooks/**/*.js"]
+  "include": ["api.js", "bin/**/*.js", "src/**/*.js", "hooks/**/*.js"]
 }
