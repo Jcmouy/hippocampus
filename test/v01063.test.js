@@ -16,7 +16,7 @@ const run = (args, env = {}) => cp.spawnSync(process.execPath, [path.join(ROOT, 
 function fakeModel(dir, out, code = 0) {
   const js = path.join(dir, `model-${Math.random().toString(36).slice(2)}.js`);
   const seen = `${js}.args`;
-  fs.writeFileSync(js, `#!/usr/bin/env node\nlet i="";process.stdin.on("data",(d)=>i+=d);process.stdin.on("end",()=>{require("fs").writeFileSync(${JSON.stringify(seen)},JSON.stringify({args:process.argv.slice(2),prompt:i.length,sleep:process.env.HIPPO_SLEEP}));process.stdout.write(${JSON.stringify(JSON.stringify(out))});process.exit(${code});});\n`);
+  fs.writeFileSync(js, `#!/usr/bin/env node\nlet i="";process.stdin.on("data",(d)=>i+=d);process.stdin.on("end",()=>{require("fs").writeFileSync(${JSON.stringify(seen)},JSON.stringify({args:process.argv.slice(2),prompt:i.length,sleep:process.env.HIPPO_SLEEP,app:process.env.MY_APP_DOOR||"",home:process.env.HIPPO_HOME}));process.stdout.write(${JSON.stringify(JSON.stringify(out))});process.exit(${code});});\n`);
   if (process.platform !== "win32") { fs.chmodSync(js, 0o755); return { bin: js, seen }; }
   const cmd = js.replace(/\.js$/, ".cmd");
   fs.writeFileSync(cmd, `@"${process.execPath}" "${js}" %*\r\n`);
@@ -122,9 +122,12 @@ test("api.js: one way in, with the app's own transcripts folder and any model", 
   assert.deepStrictEqual(memory.candidates.list(), []);
   const m = fakeModel(home, { text: episode(), cost: 0 });
   const transcript = session(home, "aaaa0001", path.join(tmp(), "Estudio"));
-  const slept = await memory.sleep({ transcript, modelCommand: m.bin });
+  const slept = await memory.sleep({ transcript, modelCommand: m.bin, env: { MY_APP_DOOR: "http://127.0.0.1:1", HIPPO_HOME: home } });
   assert.strictEqual(slept.ok, true, slept.output);
   assert.ok(fs.existsSync(m.seen), "sleep asked the app's model, not claude");
+  const seen = JSON.parse(fs.readFileSync(m.seen, "utf8"));
+  assert.strictEqual(seen.app, "http://127.0.0.1:1", "the app's env reached its command");
+  assert.strictEqual(seen.home, v, "but not a different vault");
   assert.strictEqual(hippo.version, require("../package.json").version);
 });
 

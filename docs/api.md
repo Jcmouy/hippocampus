@@ -29,7 +29,7 @@ Claude Code's own `~/.claude`.
 | `memory.candidates.list()` | what sleep proposed and waits for the person's yes or no: `[{ id, kind, title, body, date, applied, lesson, imported, flagged, outside, duplicate }]` |
 | `await memory.candidates.accept(id, { asDraft, note })` | accepts one; `applied` kinds make their edit; a lesson with `asDraft` becomes a draft page Hippocampus writes |
 | `await memory.candidates.reject(id, { note })` | rejects one |
-| `await memory.sleep({ transcript, modelCommand })` | learns from one session, asking the model through `modelCommand` |
+| `await memory.sleep({ transcript, modelCommand, env })` | learns from one session, asking the model through `modelCommand`; `env` reaches that command (not `HIPPO_*` settings) |
 | `memory.promptHint({ prompt, session, cwd })` | notes for a prompt, to put before it: reminders, dead ends, a known error's fix, pages and past sessions that match |
 | `memory.beforeTool({ kind, command, file, plan, session, cwd })` | notes before a command (`kind: "command"`), a file edit (`"edit"`) or a plan (`"plan"`): reminders left for it, dead ends, lessons that may apply, known errors |
 | `memory.afterTool({ command, output, failed, session, cwd })` | notes after a command: a known error's fix, open loops a commit may finish; a failure is remembered, so a similar command that then works becomes a known-error candidate |

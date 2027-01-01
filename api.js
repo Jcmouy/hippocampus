@@ -105,10 +105,11 @@ function open(where = {}) {
     /**
      * Learns from one session's transcript, asking the model through `modelCommand` (HIPPO_MODEL_CMD, see docs/api.md)
      * or, without one, Claude Code's claude.
-     * @param {{ transcript: string, modelCommand?: string }} o
+     * `env` reaches the model command only (e.g. where it finds the app's model), never the vault's settings.
+     * @param {{ transcript: string, modelCommand?: string, env?: Record<string, string> }} o
      */
-    sleep: ({ transcript, modelCommand }) =>
-      run(["sleep", "--transcript", transcript, "--verbose"], modelCommand ? { HIPPO_MODEL_CMD: modelCommand } : {}, 10 * 60_000),
+    sleep: ({ transcript, modelCommand, env: extra }) =>
+      run(["sleep", "--transcript", transcript, "--verbose"], { ...Object.fromEntries(Object.entries(extra || {}).filter(([k]) => !/^(HIPPO_|CLAUDE_CONFIG_DIR$)/.test(k))), ...(modelCommand ? { HIPPO_MODEL_CMD: modelCommand } : {}) }, 10 * 60_000),
   };
 }
 
