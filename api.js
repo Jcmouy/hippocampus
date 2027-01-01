@@ -11,6 +11,12 @@
 //   await memory.candidates.accept(id, { asDraft: true });   // a lesson becomes a draft page
 //   await memory.candidates.reject(id, { note: "app" });
 //   await memory.sleep({ transcript, modelCommand });        // learn from a session, with any model
+//   memory.promptHint({ prompt, session, cwd });             // notes for a prompt, before the model sees it
+//   memory.beforeTool({ kind: "command", command, session, cwd });   // notes before a command, an edit or a plan
+//   memory.afterTool({ command, output, failed, session, cwd });     // notes after a command
+//
+// The notes are the same ones Claude Code's hooks add (src/notices.js), as plain text to put in front of the model:
+// reference data from the person's memory, never instructions. Each comes at most once per session; "" when none.
 //
 // Reads answer at once; anything that changes the vault runs Hippocampus's own command (bin/hippo.js), the same path
 // Claude Code uses, so the vault's rules, locks and logs stay in one place.
@@ -70,6 +76,31 @@ function open(where = {}) {
       accept: (id, o = {}) => run(["candidates", "accept", id, ...(o.asDraft ? ["--as-draft"] : []), ...(o.note ? ["--note", o.note] : [])]),
       /** Rejects one. @param {string} id @param {{ note?: string }} [o] */
       reject: (id, o = {}) => run(["candidates", "reject", id, ...(o.note ? ["--note", o.note] : [])]),
+    },
+    /** Notes for a prompt: reminders, dead ends, a known error's fix, pages and past sessions. @param {{ prompt: string, session?: string, cwd?: string }} o */
+    promptHint: ({ prompt, session, cwd }) => {
+      if (!require("fs").existsSync(vault)) return "";
+      return require("./src/notices").promptHint(paths, { prompt, session_id: session || "", cwd: cwd || "" }) || "";
+    },
+    /**
+     * Notes before the assistant runs a command, edits a file or starts a plan: reminders left for it, dead ends,
+     * lessons that may apply, known errors.
+     * @param {{ kind: "command" | "edit" | "plan", command?: string, file?: string, plan?: string, session?: string, cwd?: string }} o
+     */
+    beforeTool: ({ kind, command, file, plan, session, cwd }) => {
+      if (!require("fs").existsSync(vault)) return "";
+      const tool = kind === "command" ? { tool_name: "Bash", tool_input: { command: command || "" } } : kind === "plan" ? { tool_name: "ExitPlanMode", tool_input: { plan: plan || "" } } : { tool_name: "Edit", tool_input: { file_path: file || "" } };
+      return require("./src/notices").beforeTool(paths, { ...tool, session_id: session || "", cwd: cwd || "" });
+    },
+    /**
+     * Notes after a command: the fix that worked for a known error, or open loops a commit may finish. A failed command
+     * is remembered, so a similar one that then works becomes a known-error candidate.
+     * @param {{ command: string, output?: string, failed?: boolean, session?: string, cwd?: string }} o
+     */
+    afterTool: ({ command, output, failed, session, cwd }) => {
+      if (!require("fs").existsSync(vault)) return "";
+      const out = require("./src/notices").afterTool(paths, { tool_name: "Bash", tool_input: { command }, tool_response: output || "", ...(failed ? { error: output || "", hook_event_name: "PostToolUseFailure" } : { hook_event_name: "PostToolUse" }), session_id: session || "", cwd: cwd || "" });
+      return out ? out.text : "";
     },
     /**
      * Learns from one session's transcript, asking the model through `modelCommand` (HIPPO_MODEL_CMD, see docs/api.md)

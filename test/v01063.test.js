@@ -127,3 +127,110 @@ test("api.js: one way in, with the app's own transcripts folder and any model", 
   assert.ok(fs.existsSync(m.seen), "sleep asked the app's model, not claude");
   assert.strictEqual(hippo.version, require("../package.json").version);
 });
+
+test("api.js gives the same notes as Claude Code's hooks: before a command, after a failed one, on a prompt", async () => {
+  const hippo = require("../api"), v = freshVault(), P = L.paths(v), home = tmp();
+  require("../src/errors").add(P, "ENOENT: no such file or directory, open 'config.json'", "run npm run setup first, it writes config.json");
+  require("../src/deadends").add(P, "npm install with legacy peer deps", "breaks the build of the reports module");
+  run(["loop", "add", "Avisar a Ana antes de publicar", "--when", "publish"], { HIPPO_HOME: v });
+  const memory = hippo.open({ vault: v, transcripts: home });
+  const hook = (name, input) => cp.spawnSync(process.execPath, [path.join(ROOT, "hooks", name), "--vault", v], { input: JSON.stringify(input), encoding: "utf8", env: { ...process.env, HIPPO_SLEEP: "" } }).stdout;
+  const ctx = (out) => (out ? JSON.parse(out).hookSpecificOutput.additionalContext : "");
+
+  // Before a command: the reminder and the dead end, the same text as the hook's.
+  const cmd = "npm install --legacy-peer-deps && npm run publish";
+  const api = memory.beforeTool({ kind: "command", command: cmd, session: "api-1", cwd: home });
+  assert.match(api, /Avisar a Ana antes de publicar/);
+  assert.match(api, /Dead end from an earlier session/);
+  assert.strictEqual(api, ctx(hook("pre-tool.js", { tool_name: "Bash", tool_input: { command: cmd }, session_id: "hook-1", cwd: home })));
+  assert.strictEqual(memory.beforeTool({ kind: "command", command: cmd, session: "api-1", cwd: home }), "", "once per session");
+
+  // After a failed command: the fix that worked before.
+  const err = "Error: ENOENT: no such file or directory, open 'config.json'";
+  const after = memory.afterTool({ command: "node report.js", output: err, failed: true, session: "api-2", cwd: home });
+  assert.match(after, /Fix that worked before: run npm run setup first/);
+  assert.strictEqual(after, ctx(hook("post-tool.js", { tool_name: "Bash", hook_event_name: "PostToolUseFailure", tool_input: { command: "node report.js" }, error: err, tool_response: err, session_id: "hook-2", cwd: home })));
+
+  // On a prompt: the same reminder, in the prompt hint's words.
+  const prompt = memory.promptHint({ prompt: "Vamos a publish la versión nueva del informe", session: "api-3", cwd: home });
+  assert.match(prompt, /Reminder the user left for this topic: .*Avisar a Ana/);
+  assert.strictEqual(prompt, hook("prompt-hint.js", { prompt: "Vamos a publish la versión nueva del informe", session_id: "hook-3", cwd: home }));
+
+  // An edit and a plan take the same path; no vault, no notes.
+  assert.strictEqual(typeof memory.beforeTool({ kind: "edit", file: path.join(home, "a.txt"), session: "api-4" }), "string");
+  assert.strictEqual(hippo.open({ vault: path.join(home, "none") }).beforeTool({ kind: "command", command: cmd }), "");
+});
+
+test("scripts/model-openai-compatible.js: sleep with ChatGPT, Gemini or a local model, against a stand-in endpoint", async () => {
+  const http = require("http"), home = tmp();
+  const seen = [];
+  let mode = "ok";
+  const server = http.createServer((req, res) => {
+    let body = "";
+    req.on("data", (d) => (body += d));
+    req.on("end", () => {
+      seen.push({ url: req.url, auth: req.headers.authorization || "", body: JSON.parse(body) });
+      if (mode === "limit") return res.writeHead(429, { "content-type": "application/json", "retry-after": "60" }).end(JSON.stringify({ error: { message: "Rate limit reached" } }));
+      if (mode === "bad") return res.writeHead(401, { "content-type": "application/json" }).end(JSON.stringify({ error: { message: "Incorrect API key" } }));
+      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ choices: [{ message: { content: episode() } }], usage: { prompt_tokens: 1000, completion_tokens: 200 } }));
+    });
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const url = `http://127.0.0.1:${server.address().port}/v1`;
+  const cmd = path.join(ROOT, "scripts", "model-openai-compatible.js");
+  // The stand-in answers in this process, so the command runs without blocking it.
+  const spawn = (args, env, input = "") => new Promise((resolve) => {
+    const c = cp.spawn(process.execPath, args, { env: { ...process.env, ...env } });
+    let stdout = "", stderr = "";
+    c.stdout.on("data", (d) => (stdout += d));
+    c.stderr.on("data", (d) => (stderr += d));
+    c.on("close", (status) => resolve({ status, stdout, stderr }));
+    c.stdin.end(input);
+  });
+  const ask = (env) => spawn([cmd, "--model", "haiku", "--budget", "0.15"], { HIPPO_MODEL_URL: url, ...env }, "the prompt");
+  try {
+    // ChatGPT (OpenAI's API): the key as a bearer token, the model named, the cost from the price given.
+    let r = await ask({ HIPPO_MODEL_KEY: "sk-test", HIPPO_MODEL_NAME: "gpt-5-mini", HIPPO_MODEL_PRICE: "0.25,2" });
+    assert.strictEqual(r.status, 0, r.stdout);
+    let out = JSON.parse(r.stdout);
+    assert.strictEqual(JSON.parse(out.text).title, "Informe de la sucesión");
+    assert.strictEqual(out.cost, (1000 * 0.25 + 200 * 2) / 1e6);
+    assert.deepStrictEqual([out.tokensIn, out.tokensOut], [1000, 200]);
+    assert.strictEqual(seen.at(-1).url, "/v1/chat/completions");
+    assert.strictEqual(seen.at(-1).auth, "Bearer sk-test");
+    assert.strictEqual(seen.at(-1).body.model, "gpt-5-mini");
+    assert.strictEqual(seen.at(-1).body.messages[0].content, "the prompt");
+    // A local model: no key, the model sleep passes when none is named, no cost.
+    r = await ask({ HIPPO_MODEL_KEY: "", HIPPO_MODEL_NAME: "" });
+    out = JSON.parse(r.stdout);
+    assert.strictEqual(seen.at(-1).auth, "");
+    assert.strictEqual(seen.at(-1).body.model, "haiku");
+    assert.strictEqual(out.cost, 0);
+    // A rate limit is a limit, with when to try again; a refused key is a failure.
+    mode = "limit";
+    r = await ask({ HIPPO_MODEL_KEY: "k" });
+    out = JSON.parse(r.stdout);
+    assert.notStrictEqual(r.status, 0);
+    assert.strictEqual(out.limited, true);
+    assert.ok(Date.parse(out.resetAt) > Date.now());
+    mode = "bad";
+    r = await ask({ HIPPO_MODEL_KEY: "k" });
+    assert.match(JSON.parse(r.stdout).error, /Incorrect API key/);
+    // The key never goes to a plain-http address that isn't this computer.
+    r = await spawn([cmd], { HIPPO_MODEL_URL: "http://example.com/v1", HIPPO_MODEL_KEY: "k" }, "x");
+    assert.match(JSON.parse(r.stdout).error, /must be an https address/);
+    // End to end: sleep consolidates a session through it.
+    mode = "ok";
+    const v = freshVault(), P = L.paths(v);
+    session(home, "oooo0001", path.join(tmp(), "Estudio"));
+    const before = seen.length;
+    const s = await spawn([path.join(ROOT, "bin", "hippo.js"), "sleep", "--session", "oooo0001", "--vault", v], { HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: home, CLAUDE_BIN: "/nonexistent/claude", HIPPO_MODEL_CMD: cmd, HIPPO_MODEL_URL: url, HIPPO_MODEL_KEY: "k" });
+    assert.strictEqual(s.status, 0, s.stderr);
+    assert.strictEqual(seen.length, before + 1, "one call");
+    assert.match(seen.at(-1).body.messages[0].content, /plantilla nueva/, "the session went to the model");
+    assert.ok(fs.readdirSync(path.join(v, "episodes"), { recursive: true }).some((f) => String(f).endsWith(".md") && !/README/i.test(String(f))), "the episode was written");
+    void P;
+  } finally {
+    server.close();
+  }
+});

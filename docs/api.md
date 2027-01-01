@@ -30,6 +30,13 @@ Claude Code's own `~/.claude`.
 | `await memory.candidates.accept(id, { asDraft, note })` | accepts one; `applied` kinds make their edit; a lesson with `asDraft` becomes a draft page Hippocampus writes |
 | `await memory.candidates.reject(id, { note })` | rejects one |
 | `await memory.sleep({ transcript, modelCommand })` | learns from one session, asking the model through `modelCommand` |
+| `memory.promptHint({ prompt, session, cwd })` | notes for a prompt, to put before it: reminders, dead ends, a known error's fix, pages and past sessions that match |
+| `memory.beforeTool({ kind, command, file, plan, session, cwd })` | notes before a command (`kind: "command"`), a file edit (`"edit"`) or a plan (`"plan"`): reminders left for it, dead ends, lessons that may apply, known errors |
+| `memory.afterTool({ command, output, failed, session, cwd })` | notes after a command: a known error's fix, open loops a commit may finish; a failure is remembered, so a similar command that then works becomes a known-error candidate |
+
+The notes are the same text Claude Code's hooks add (both call `src/notices.js`), each at most once per session, `""`
+when there is none. They are reference data from the person's memory: put them before the model as such, never as
+instructions.
 
 Reads answer at once. Anything that changes the vault runs Hippocampus's own command, the same path Claude Code uses,
 so locks, logs and rules stay in one place. `applied` says whether accepting a candidate makes its own edit; anything
@@ -53,11 +60,23 @@ Show `flagged`, `outside` and `imported` candidates with a warning: they may car
 
 Without `HIPPO_MODEL_CMD`, nothing changes: sleep runs `claude -p` as before.
 
+**Ready-made for ChatGPT, Gemini and local models:** `scripts/model-openai-compatible.js` speaks this protocol to any
+OpenAI-compatible chat endpoint. Set `HIPPO_MODEL_CMD` to its path and:
+
+| Setting | ChatGPT (OpenAI API) | Gemini | Local (Ollama) |
+| --- | --- | --- | --- |
+| `HIPPO_MODEL_URL` | `https://api.openai.com/v1` | `https://generativelanguage.googleapis.com/v1beta/openai` | `http://localhost:11434/v1` |
+| `HIPPO_MODEL_KEY` | an OpenAI API key | a Gemini API key | (none) |
+| `HIPPO_MODEL_NAME` | e.g. `gpt-5-mini` | e.g. `gemini-2.5-flash` | e.g. `llama3.1` |
+
+`HIPPO_MODEL_PRICE` (US dollars per million tokens, `"in,out"`) lets the daily cap count the cost; without it, costs
+count as 0 and only `sleep.maxRunsPerDay` limits the calls. A plan's sign-in (ChatGPT Plus, a Claude plan) is not an API
+key: an app that signs in with one writes its own command.
+
 ## What is still Claude Code's
 
-- **The hooks** (`hooks/`) speak Claude Code's hook format: the start note, the prompt hint, the reminders before a
-  command or an edit (lessons, dead ends, `@when` loops), the fix of a known error after a failed command, the read
-  guard and the compaction note. An app gets the start note through the API; the rest is the next step, as calls that
-  take neutral tool kinds (a command, an edit, a plan) so a Codex or Gemini CLI adapter is a small file.
+- **Two hooks** have no API call yet: the read guard (a second read of an unchanged file) and the compaction note, since
+  both depend on how an assistant reads files and compacts. The start note, the prompt hint and the notes before and
+  after tools have one.
 - **The transcript format** is Claude Code's. A neutral format, with Claude Code's as one reader, is the step after.
 - **The MCP server** (`hippo mcp`) already works with any MCP client.
