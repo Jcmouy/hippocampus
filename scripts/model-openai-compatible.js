@@ -5,7 +5,7 @@
 //   HIPPO_MODEL_URL    the endpoint's base, e.g. https://api.openai.com/v1,
 //                      https://generativelanguage.googleapis.com/v1beta/openai, http://localhost:11434/v1
 //   HIPPO_MODEL_KEY    its API key (none for a local model)
-//   HIPPO_MODEL_NAME   the model, e.g. gpt-5-mini, gemini-2.5-flash, llama3.1; else the --model sleep passes
+//   HIPPO_MODEL_NAME   the model, e.g. gpt-5-mini, gemini-2.5-flash, llama3.1; else sleep.model, if it isn't a Claude name
 //   HIPPO_MODEL_PRICE  optional, US dollars per million tokens as "in,out" (e.g. "0.25,2"), so the daily cap counts
 // The key goes only to HIPPO_MODEL_URL, which must be https unless it is this computer.
 "use strict";
@@ -20,6 +20,8 @@ async function main() {
   const base = String(process.env.HIPPO_MODEL_URL || "").replace(/\/+$/, "");
   if (!/^https:\/\//.test(base) && !/^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/.test(base)) return print({ error: "HIPPO_MODEL_URL must be an https address, or http on this computer" }, 2);
   const model = process.env.HIPPO_MODEL_NAME || arg("--model") || "";
+  // sleep.model's default is a Claude name, which no other provider knows. cost 0: nothing was asked.
+  if (/^(haiku|sonnet|opus)?$/i.test(model)) return print({ error: "set HIPPO_MODEL_NAME to your provider's model, e.g. gpt-5-mini, gemini-2.5-flash or llama3.1", cost: 0 }, 2);
   let prompt = "";
   for await (const chunk of process.stdin) prompt += chunk;
   let res;

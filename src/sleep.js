@@ -419,6 +419,15 @@ function runModel(P, cfg, prompt) {
   return { text: String(out.result || ""), cost: reported || 0, tokensIn: (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0), tokensOut: u.output_tokens || 0 };
 }
 /**
+ * Whether a model command is there to run: a path as it is written, a bare name on PATH (on Windows with PATHEXT's
+ * endings, as cmd.exe finds it).
+ */
+function commandExists(bin) {
+  if (/[\\/]/.test(bin) || /\.[cm]?js$/i.test(bin)) return fs.existsSync(bin);
+  const ends = process.platform === "win32" ? ["", ...String(process.env.PATHEXT || ".COM;.EXE;.BAT;.CMD").split(";")] : [""];
+  return String(process.env.PATH || "").split(path.delimiter).filter(Boolean).some((d) => ends.some((e) => fs.existsSync(path.join(d, bin + e))));
+}
+/**
  * The same call through any model: HIPPO_MODEL_CMD names a command (any AI: ChatGPT, Gemini, a local model, Claude
  * through another app) that reads the prompt on stdin, gets `--model <sleep.model> --budget <runBudgetUsd>` as a hint,
  * and prints one JSON object: {"text": "...", "cost": 0.001, "tokensIn": 0, "tokensOut": 0} on success, or
@@ -956,5 +965,5 @@ function run(argv) {
     if (!DRY && L.flag(argv, "--catchup")) { try { const b = require("./backup").daily(P); if (b) log("backup:", b); } catch (e) { log("backup error:", e.message); } }
   } finally { if (!DRY) unlock(); }
 }
-module.exports = { run, backlog, resetAt, limitKind, LIMITED, sessionEvents, writeOutputs, originOf, editedPages, editedRepos, relatedDeadEnds, buildInput, inputStats, detectRepos, PROMPT, languageRule, relatedPages, relatedLessons, relatedLoops, relatedRejected, repoDocs, runModel, runCommand, claudeBin, spawnClaude, winQuote, npmTarget };
+module.exports = { run, backlog, resetAt, limitKind, LIMITED, sessionEvents, writeOutputs, originOf, editedPages, editedRepos, relatedDeadEnds, buildInput, inputStats, detectRepos, PROMPT, languageRule, relatedPages, relatedLessons, relatedLoops, relatedRejected, repoDocs, runModel, runCommand, commandExists, claudeBin, spawnClaude, winQuote, npmTarget };
 if (require.main === module) run(process.argv.slice(2));

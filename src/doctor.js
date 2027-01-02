@@ -87,7 +87,7 @@ function check(P) {
   const sl = require("./sleep");
   if (process.env.HIPPO_MODEL_CMD) {
     const cmd = process.env.HIPPO_MODEL_CMD;
-    ok(fs.existsSync(cmd), `model command for the sleep job: ${cmd} (HIPPO_MODEL_CMD)`, "set HIPPO_MODEL_CMD to the full path of the command that asks your model (see docs/api.md)");
+    ok(sl.commandExists(cmd), `model command for the sleep job: ${cmd} (HIPPO_MODEL_CMD)`, "set HIPPO_MODEL_CMD to the command that asks your model, by full path or by a name on PATH (see docs/api.md)");
   } else {
     const bin = sl.claudeBin();
     const claude = sl.spawnClaude(bin, ["--version"], { timeout: 20000 });

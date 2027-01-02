@@ -26,6 +26,8 @@ const path = require("path");
 const L = require("./src/lib");
 
 const HIPPO = path.join(__dirname, "bin", "hippo.js");
+// What `sleep`'s env may not set: the vault's own settings. The model's (HIPPO_MODEL_URL, KEY, NAME, PRICE) are the app's.
+const NOT_THE_APPS = /^(HIPPO_(?!MODEL_(URL|KEY|NAME|PRICE)$)|CLAUDE_CONFIG_DIR$)/;
 
 /**
  * @typedef {{ vault?: string, transcripts?: string }} Where
@@ -105,11 +107,11 @@ function open(where = {}) {
     /**
      * Learns from one session's transcript, asking the model through `modelCommand` (HIPPO_MODEL_CMD, see docs/api.md)
      * or, without one, Claude Code's claude.
-     * `env` reaches the model command only (e.g. where it finds the app's model), never the vault's settings.
+     * `env` is for the model command (e.g. HIPPO_MODEL_URL, or where it finds the app's model); it can't change the vault's settings.
      * @param {{ transcript: string, modelCommand?: string, env?: Record<string, string> }} o
      */
     sleep: ({ transcript, modelCommand, env: extra }) =>
-      run(["sleep", "--transcript", transcript, "--verbose"], { ...Object.fromEntries(Object.entries(extra || {}).filter(([k]) => !/^(HIPPO_|CLAUDE_CONFIG_DIR$)/.test(k))), ...(modelCommand ? { HIPPO_MODEL_CMD: modelCommand } : {}) }, 10 * 60_000),
+      run(["sleep", "--transcript", transcript, "--verbose"], { ...Object.fromEntries(Object.entries(extra || {}).filter(([k]) => !NOT_THE_APPS.test(k))), ...(modelCommand ? { HIPPO_MODEL_CMD: modelCommand } : {}) }, 10 * 60_000),
   };
 }
 

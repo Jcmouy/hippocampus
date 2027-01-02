@@ -16,7 +16,7 @@ const run = (args, env = {}) => cp.spawnSync(process.execPath, [path.join(ROOT, 
 function fakeModel(dir, out, code = 0) {
   const js = path.join(dir, `model-${Math.random().toString(36).slice(2)}.js`);
   const seen = `${js}.args`;
-  fs.writeFileSync(js, `#!/usr/bin/env node\nlet i="";process.stdin.on("data",(d)=>i+=d);process.stdin.on("end",()=>{require("fs").writeFileSync(${JSON.stringify(seen)},JSON.stringify({args:process.argv.slice(2),prompt:i.length,sleep:process.env.HIPPO_SLEEP,app:process.env.MY_APP_DOOR||"",home:process.env.HIPPO_HOME}));process.stdout.write(${JSON.stringify(JSON.stringify(out))});process.exit(${code});});\n`);
+  fs.writeFileSync(js, `#!/usr/bin/env node\nlet i="";process.stdin.on("data",(d)=>i+=d);process.stdin.on("end",()=>{require("fs").writeFileSync(${JSON.stringify(seen)},JSON.stringify({args:process.argv.slice(2),prompt:i.length,sleep:process.env.HIPPO_SLEEP,app:process.env.MY_APP_DOOR||"",name:process.env.HIPPO_MODEL_NAME||"",price:process.env.HIPPO_MODEL_PRICE||"",home:process.env.HIPPO_HOME}));process.stdout.write(${JSON.stringify(JSON.stringify(out))});process.exit(${code});});\n`);
   if (process.platform !== "win32") { fs.chmodSync(js, 0o755); return { bin: js, seen }; }
   const cmd = js.replace(/\.js$/, ".cmd");
   fs.writeFileSync(cmd, `@"${process.execPath}" "${js}" %*\r\n`);
@@ -127,12 +127,13 @@ test("api.js: one way in, with the app's own transcripts folder and any model", 
   assert.deepStrictEqual(memory.candidates.list(), []);
   const m = fakeModel(home, { text: episode(), cost: 0 });
   const transcript = session(home, "aaaa0001", path.join(tmp(), "Estudio"));
-  const slept = await memory.sleep({ transcript, modelCommand: m.bin, env: { MY_APP_DOOR: "http://127.0.0.1:1", HIPPO_HOME: home } });
+  const slept = await memory.sleep({ transcript, modelCommand: m.bin, env: { MY_APP_DOOR: "http://127.0.0.1:1", HIPPO_MODEL_NAME: "gpt-5-mini", HIPPO_MODEL_PRICE: "1,2", HIPPO_HOME: home } });
   assert.strictEqual(slept.ok, true, slept.output);
   assert.ok(fs.existsSync(m.seen), "sleep asked the app's model, not claude");
   const seen = JSON.parse(fs.readFileSync(m.seen, "utf8"));
   assert.strictEqual(seen.app, "http://127.0.0.1:1", "the app's env reached its command");
   assert.strictEqual(seen.home, v, "but not a different vault");
+  assert.deepStrictEqual([seen.name, seen.price], ["gpt-5-mini", "1,2"], "the model's own settings reach it");
   assert.strictEqual(hippo.version, require("../package.json").version);
 });
 
@@ -208,21 +209,29 @@ test("scripts/model-openai-compatible.js: sleep with ChatGPT, Gemini or a local 
     assert.strictEqual(seen.at(-1).auth, "Bearer sk-test");
     assert.strictEqual(seen.at(-1).body.model, "gpt-5-mini");
     assert.strictEqual(seen.at(-1).body.messages[0].content, "the prompt");
-    // A local model: no key, the model sleep passes when none is named, no cost.
-    r = await ask({ HIPPO_MODEL_KEY: "", HIPPO_MODEL_NAME: "" });
+    // A local model: no key, no cost. A model sleep passes that is not a Claude name is used when none is named.
+    r = await spawn([cmd, "--model", "llama3.1"], { HIPPO_MODEL_URL: url, HIPPO_MODEL_KEY: "", HIPPO_MODEL_NAME: "" }, "the prompt");
     out = JSON.parse(r.stdout);
     assert.strictEqual(seen.at(-1).auth, "");
-    assert.strictEqual(seen.at(-1).body.model, "haiku");
+    assert.strictEqual(seen.at(-1).body.model, "llama3.1");
     assert.strictEqual(out.cost, 0);
+    // Sleep's default model is Claude's: it never goes to another provider, and nothing is counted as spent.
+    const sent = seen.length;
+    r = await ask({ HIPPO_MODEL_KEY: "k", HIPPO_MODEL_NAME: "" });
+    out = JSON.parse(r.stdout);
+    assert.notStrictEqual(r.status, 0);
+    assert.match(out.error, /HIPPO_MODEL_NAME/);
+    assert.strictEqual(out.cost, 0);
+    assert.strictEqual(seen.length, sent, "no request was sent");
     // A rate limit is a limit, with when to try again; a refused key is a failure.
     mode = "limit";
-    r = await ask({ HIPPO_MODEL_KEY: "k" });
+    r = await ask({ HIPPO_MODEL_KEY: "k", HIPPO_MODEL_NAME: "gpt-5-mini" });
     out = JSON.parse(r.stdout);
     assert.notStrictEqual(r.status, 0);
     assert.strictEqual(out.limited, true);
     assert.ok(Date.parse(out.resetAt) > Date.now());
     mode = "bad";
-    r = await ask({ HIPPO_MODEL_KEY: "k" });
+    r = await ask({ HIPPO_MODEL_KEY: "k", HIPPO_MODEL_NAME: "gpt-5-mini" });
     assert.match(JSON.parse(r.stdout).error, /Incorrect API key/);
     // The key never goes to a plain-http address that isn't this computer.
     r = await spawn([cmd], { HIPPO_MODEL_URL: "http://example.com/v1", HIPPO_MODEL_KEY: "k" }, "x");
@@ -232,7 +241,7 @@ test("scripts/model-openai-compatible.js: sleep with ChatGPT, Gemini or a local 
     const v = freshVault(), P = L.paths(v);
     session(home, "oooo0001", path.join(tmp(), "Estudio"));
     const before = seen.length;
-    const s = await spawn([path.join(ROOT, "bin", "hippo.js"), "sleep", "--session", "oooo0001", "--vault", v], { HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: home, CLAUDE_BIN: "/nonexistent/claude", HIPPO_MODEL_CMD: cmd, HIPPO_MODEL_URL: url, HIPPO_MODEL_KEY: "k" });
+    const s = await spawn([path.join(ROOT, "bin", "hippo.js"), "sleep", "--session", "oooo0001", "--vault", v], { HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: home, CLAUDE_BIN: "/nonexistent/claude", HIPPO_MODEL_CMD: cmd, HIPPO_MODEL_URL: url, HIPPO_MODEL_KEY: "k", HIPPO_MODEL_NAME: "gpt-5-mini" });
     assert.strictEqual(s.status, 0, s.stderr);
     assert.strictEqual(seen.length, before + 1, "one call");
     assert.match(seen.at(-1).body.messages[0].content, /plantilla nueva/, "the session went to the model");
@@ -241,4 +250,12 @@ test("scripts/model-openai-compatible.js: sleep with ChatGPT, Gemini or a local 
   } finally {
     server.close();
   }
+});
+
+test("doctor finds a model command named on PATH, as sleep would run it, and reports a missing one", () => {
+  const v = freshVault();
+  const line = (cmd) => run(["doctor", "--vault", v], { HIPPO_MODEL_CMD: cmd }).stdout.split("\n").find((x) => /model command for the sleep job/.test(x)) || "";
+  assert.match(line("node"), /^ok /);
+  assert.match(line("no-such-model-command"), /^(?!ok )/);
+  assert.match(line(path.join(v, "none.js")), /^(?!ok )/);
 });
