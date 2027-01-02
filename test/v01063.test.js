@@ -62,6 +62,11 @@ test("a model command that reports its limit stops sleep's calls until the reset
   assert.throws(() => S.runCommand(path.join(home, "none"), cfg, "x"), (e) => e.cost === 0 && e.ran === false);
   const ok = fakeModel(home, { text: "{}", cost: 0.001 });
   assert.deepStrictEqual(S.runCommand(ok.bin, cfg, "x"), { text: "{}", cost: 0.001, tokensIn: 0, tokensOut: 0 });
+  // A .js model command runs with Node everywhere, with no executable bit and no .cmd on Windows.
+  const js = path.join(home, "plain-model.js");
+  fs.writeFileSync(js, `process.stdout.write(JSON.stringify({ text: "plain", cost: 0 }));\n`);
+  if (process.platform !== "win32") fs.chmodSync(js, 0o644);
+  assert.strictEqual(S.runCommand(js, cfg, "x").text, "plain");
 });
 
 test("hippo loop list --json gives the same loops as data, in the same order", () => {

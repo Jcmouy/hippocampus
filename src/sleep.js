@@ -426,9 +426,17 @@ function runModel(P, cfg, prompt) {
  * {"error": "..."} for any other failure. See docs/api.md.
  */
 function runCommand(bin, cfg, prompt) {
-  const r = spawnClaude(bin, ["--model", String(cfg.model), "--budget", String(cfg.runBudgetUsd)], {
-    input: prompt, timeout: 150000, env: { ...process.env, HIPPO_SLEEP: "1" }, maxBuffer: 20 * 1024 * 1024,
-  });
+  // A path that isn't there never ran (on Windows cmd.exe says so only in words, with exit 1).
+  if (/[\\/]/.test(bin) && !fs.existsSync(bin)) {
+    /** @type {Error & {cost?: number, ran?: boolean}} */
+    const e = new Error(`model failed: the model command ${bin} does not exist`);
+    e.cost = 0; e.ran = false;
+    throw e;
+  }
+  const args = ["--model", String(cfg.model), "--budget", String(cfg.runBudgetUsd)];
+  const opts = { input: prompt, timeout: 150000, env: { ...process.env, HIPPO_SLEEP: "1" }, maxBuffer: 20 * 1024 * 1024 };
+  // A JavaScript file runs with this Node on every system: Windows would open it with its own script host.
+  const r = /\.[cm]?js$/i.test(bin) ? cp.spawnSync(process.execPath, [bin, ...args], { encoding: "utf8", windowsHide: true, ...opts }) : spawnClaude(bin, args, opts);
   let out = null;
   try { out = JSON.parse(r.stdout); } catch {}
   const neverStarted = r.error && /** @type {NodeJS.ErrnoException} */ (r.error).code === "ENOENT";

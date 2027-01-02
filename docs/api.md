@@ -45,7 +45,9 @@ Show `flagged`, `outside` and `imported` candidates with a warning: they may car
 
 ## The model command
 
-`HIPPO_MODEL_CMD` (or `modelCommand` in the API) names a program. Sleep (and `hippo bench`) runs it once per session:
+`HIPPO_MODEL_CMD` (or `modelCommand` in the API) names a program. Sleep (and `hippo bench`) runs it once per session.
+A `.js`, `.mjs` or `.cjs` file runs with the same Node as Hippocampus on every system (no executable bit, no `.cmd` on
+Windows); anything else runs as a program, on Windows through `cmd.exe` as `claude` does.
 
 - **Arguments:** `--model <sleep.model> --budget <sleep.runBudgetUsd>`, as a hint; a command for another AI can map
   or ignore them.
