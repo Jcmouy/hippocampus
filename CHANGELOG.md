@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+Hippocampus for apps that bring their own AI.
+- **A stable way in.** `require("hippocampus-memory/api")` opens a vault with the app's own transcripts folder and gives the start note, the open loops, the review queue (accept, reject) and sleep. It keeps its names within a major version; `src/` stays free to change. See [docs/api.md](docs/api.md).
+- **Sleep with any model.** `HIPPO_MODEL_CMD` names a command that reads the prompt and answers in JSON, so ChatGPT, Gemini or a local model can consolidate sessions; `scripts/model-openai-compatible.js` is one for any OpenAI-compatible endpoint (OpenAI, Gemini, Ollama). Without it, sleep runs `claude -p` as before; `hippo doctor` checks whichever is set.
+- **Lists as data.** `hippo loop list --json` and `hippo candidates list --json`, so an app doesn't read text meant for people.
+- **The notes, for any assistant.** The notes Claude Code's hooks add on a prompt, before a command, an edit or a plan, and after a command now live in `src/notices.js`; the hooks and the API (`promptHint`, `beforeTool`, `afterTool`) call the same code, so an app gets the same text.
+- **A lesson accepted elsewhere.** `hippo candidates accept <id> --as-draft` writes the lesson's draft page, listed in the index and the log, as auto-accept does, for an app whose review can't draft the page with the user.
+
 ## 0.10.62
 Days off on the right day, and fewer pages for folders that are not work.
 - **Uruguay's Monday holidays.** April 19 and May 18 were missing, and October 12 counted on its date; the law (Ley 16.805) keeps all three on the Monday before when they fall on a Tuesday or Wednesday, and the Monday after on a Thursday or Friday. They now count that way.

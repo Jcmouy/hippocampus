@@ -10,7 +10,7 @@ const USAGE = "hippo loop close|drop|snooze|due <words from the loop> [--day YYY
   + "hippo loop add \"<text>\" [--project name] [--due YYYY-MM-DD] [--when word] [--every week] [--after YYYY-MM-DD] [--waiting-on who] [--needs \"words from the loop it waits for\"] [--small] [--force]\n"
   + "hippo loop wait <words from the loop> --on <who> | --off  (waiting on someone else: shown apart, never offered as old)\n"
   + "hippo loop reopen <words from a closed loop>  (undoes a close or a drop, also one moved to open-loops-archive.md)\n"
-  + "hippo loop list [words] [--project name] [--limit N] [--waiting]  (open loops only, in the session-start order)\n"
+  + "hippo loop list [words] [--project name] [--limit N] [--waiting] [--json]  (open loops only, in the session-start order; --json for other apps)\n"
   + "hippo loop small <words from the loop> [--off]  (marks a quick to-do, @size:small)\n"
   + "hippo loop next [--project name] [--quick] [--skip <words>]  (the one open loop to do now, and why; --quick: a small one; --skip: something else)\n"
   + "hippo loop archive [--days N] [--apply]  (moves loops closed more than N days ago to open-loops-archive.md; a dry run unless --apply)";
@@ -301,27 +301,48 @@ function archive(P, o = {}) {
  * @param {any} P
  * @param {{context?: string, branch?: string, limit?: number, words?: string, project?: string, waiting?: boolean, more?: string}} [o]
  */
-function list(P, o = {}) {
+/**
+ * The open loops `list` shows, filtered and ranked: those to apply now (due soon, or their trigger matches the context),
+ * then the rest up to the limit, and how many more there are.
+ */
+function ranked(P, o = {}) {
   let loops = L.openLoops(P);
   const proj = o.project ? require("./deadends").projectName(o.project).toLowerCase() : "";
   if (proj) loops = loops.filter((l) => ((l.match(/^\d{4}-\d{2}-\d{2} \(([^)]*)\)/) || [])[1] || "").toLowerCase() === proj);
   if (o.waiting) loops = loops.filter((l) => L.loopWaiting(l));
   if (o.words && L.tokenize(o.words).length) { const keep = new Set(find(loops.map((l) => "- [ ] " + l), o.words).map((h) => h.i)); loops = loops.filter((_, n) => keep.has(n)); }
-  if (!loops.length) return o.waiting && !proj && !o.words ? "No open loop waits on someone else." : proj || o.words || o.waiting ? "No open loop matches." : "No open loops.";
   const ctx = String(o.context || "");
+  const lim = Number.isFinite(o.limit) && Number(o.limit) >= 0 ? Math.floor(Number(o.limit)) : 15;
+  const all = loops.length ? require("./cue").rankLoops(loops, ctx, { dueDays: L.config(P).cue.dueDays, branch: o.branch || "" }) : [];
+  const due = all.filter((x) => x.due || (ctx && x.hit));
+  const rest = all.filter((x) => !due.includes(x)).slice(0, lim ? Math.max(0, lim - due.length) : undefined);
+  return { due, rest, left: all.length - due.length - rest.length, filtered: Boolean(proj || o.words || o.waiting), project: proj };
+}
+
+function list(P, o = {}) {
+  const { due, rest, left, filtered, project } = ranked(P, o);
+  if (!due.length && !rest.length) return o.waiting && !project && !o.words ? "No open loop waits on someone else." : filtered ? "No open loop matches." : "No open loops.";
   const held = heldBy(P);
   const show = (/** @type {string} */ l) => { const b = held(l); return L.stripInvisible(L.redact((b ? `[after: ${L.loopText(b).replace(/^\d{4}-\d{2}-\d{2} (\([^)]*\) )?/, "").slice(0, 60)}] ` : "") + L.loopShow(l))); };
-  const lim = Number.isFinite(o.limit) && Number(o.limit) >= 0 ? Math.floor(Number(o.limit)) : 15;
-  const ranked = require("./cue").rankLoops(loops, ctx, { dueDays: L.config(P).cue.dueDays, branch: o.branch || "" });
-  const due = ranked.filter((x) => x.due || (ctx && x.hit));
-  const rest = ranked.filter((x) => !due.includes(x)).slice(0, lim ? Math.max(0, lim - due.length) : undefined);
-  const left = ranked.length - due.length - rest.length;
   return [
     ...(due.length ? [due.some((x) => x.due) ? "Apply now (due soon, or their trigger matches the context):" : "Apply now (their trigger matches the context):", ...due.map((x) => "- " + show(x.l)), ""] : []),
     ...(due.length && rest.length ? ["Other open loops:"] : []),
     ...rest.map((x) => { const t = x.snoozed ? [] : L.loopTriggers(x.l); return "- " + show(x.l) + (t.length ? ` (when: ${t.join(", ")})` : ""); }),
     ...(left > 0 ? [`...and ${left} more ${o.more || "(call again with limit 0 to list them all)"}`] : []),
   ].join("\n").trim();
+}
+
+/**
+ * The same loops as data, for other apps (`hippo loop list --json`): each with the day it was added, its project, its
+ * text without tags (redacted), whether it is to apply now, and its due day, triggers and who it waits on.
+ */
+function listData(P, o = {}) {
+  const { due, rest, left } = ranked(P, o);
+  const item = (/** @type {{ l: string }} */ x, /** @type {boolean} */ now) => {
+    const m = x.l.match(/^(\d{4}-\d{2}-\d{2})? ?(?:\(([^)]*)\) )?/) || [];
+    return { added: m[1] || "", project: m[2] || "", text: L.stripInvisible(L.redact(L.loopText(x.l).replace(/^\d{4}-\d{2}-\d{2} (\([^)]*\) )?/, ""))), now, due: L.loopDueDay(x.l) || "", when: L.loopTriggers(x.l), waiting: L.loopWaiting(x.l) };
+  };
+  return { loops: [...due.map((x) => item(x, true)), ...rest.map((x) => item(x, false))], more: left };
 }
 
 /**
@@ -455,7 +476,8 @@ function run(argv) {
   if (action === "list") {
     const pr = L.opt(argv, "--project"), lim = L.opt(argv, "--limit");
     if (lim !== undefined && lim !== "" && !/^\d+$/.test(lim)) { console.error(`--limit needs a whole number (0 lists them all; got ${L.stripInvisible(lim).slice(0, 20)}). Nothing was listed.`); process.exit(2); }
-    console.log(list(P, { context: pr || process.cwd(), branch: pr ? "" : L.gitBranch(process.cwd()), project: pr || "", words: words.join(" "), waiting: L.flag(argv, "--waiting"), limit: lim === undefined || lim === "" ? 0 : Number(lim), more: "(add --limit 0 to list them all)" }));
+    const o = { context: pr || process.cwd(), branch: pr ? "" : L.gitBranch(process.cwd()), project: pr || "", words: words.join(" "), waiting: L.flag(argv, "--waiting"), limit: lim === undefined || lim === "" ? 0 : Number(lim), more: "(add --limit 0 to list them all)" };
+    console.log(L.flag(argv, "--json") ? JSON.stringify(listData(P, o)) : list(P, o));
     return;
   }
   if (action === "next") {
@@ -482,4 +504,4 @@ function run(argv) {
     if (/^Next: /.test(n)) console.log(n);
   }
 }
-module.exports = { edit, add, list, next, find, needed, blocker, circular, closedLines, heldBy, heldKeys, freedSince, readyMarks, startAge, archive, wordsFor, dayFor, cleanWho, waitTag, run, ACTIONS, USAGE };
+module.exports = { edit, add, list, listData, next, find, needed, blocker, circular, closedLines, heldBy, heldKeys, freedSince, readyMarks, startAge, archive, wordsFor, dayFor, cleanWho, waitTag, run, ACTIONS, USAGE };

@@ -83,12 +83,17 @@ function check(P) {
     else if (b.last) console.log(`ok   daily copy of the notes: last on ${b.last} in ${B.dir(P)}`);
     else console.log(`info daily copy of the notes: ${B.why(P) || "none made yet (the first comes at a session start)"}`);
   }
-  // Check the very claude that sleep and bench will run, started the same way (no model call: --version only).
+  // Check the very model command, or claude, that sleep and bench will run, started the same way (no model call).
   const sl = require("./sleep");
-  const bin = sl.claudeBin();
-  const claude = sl.spawnClaude(bin, ["--version"], { timeout: 20000 });
-  const ver = (claude.stdout || "").trim().split(/\r?\n/)[0];
-  ok(claude.status === 0, `claude CLI reachable for the sleep job: ${bin}${ver ? " (" + ver + ")" : ""}`, process.env.CLAUDE_BIN ? `CLAUDE_BIN points at ${process.env.CLAUDE_BIN}, which did not run` : "install Claude Code, or set CLAUDE_BIN to the full path of claude");
+  if (process.env.HIPPO_MODEL_CMD) {
+    const cmd = process.env.HIPPO_MODEL_CMD;
+    ok(sl.commandExists(cmd), `model command for the sleep job: ${cmd} (HIPPO_MODEL_CMD)`, "set HIPPO_MODEL_CMD to the command that asks your model, by full path or by a name on PATH (see docs/api.md)");
+  } else {
+    const bin = sl.claudeBin();
+    const claude = sl.spawnClaude(bin, ["--version"], { timeout: 20000 });
+    const ver = (claude.stdout || "").trim().split(/\r?\n/)[0];
+    ok(claude.status === 0, `claude CLI reachable for the sleep job: ${bin}${ver ? " (" + ver + ")" : ""}`, process.env.CLAUDE_BIN ? `CLAUDE_BIN points at ${process.env.CLAUDE_BIN}, which did not run` : "install Claude Code, or set CLAUDE_BIN to the full path of claude (or HIPPO_MODEL_CMD for another model)");
+  }
   if (fs.existsSync(P.wiki)) {
     const r = require("./lint").lint(P);
     ok(!r.errors.length, `lint: ${r.errors.length} error(s), ${r.warnings.length} warning(s)`, "hippo lint");

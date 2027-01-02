@@ -2,7 +2,9 @@
 // Accepting a one-line kind carries out its edit (src/apply.js): [known-error] adds its line to known-errors.md,
 // [open-loop] adds it to open-loops.md, [dead-end] adds its line to dead-ends.md, [dead-end-remove] removes one, [known-error-update] replaces a listed fix, [loop-update] updates or closes that open loop, [lesson-trigger] adds the trigger, [lesson-archive] archives the lesson, [day-off] adds the day to days-off.md.
 // Every other kind (lessons, pages, corrections) is drafted with the user.
-// Usage: hippo candidates list [--expired] | show <id> | accept <id>... [--page <name>] [--trigger <cmd>] [--note ...] | reject <id>... [--note ...] | stats
+// Usage: hippo candidates list [--expired] [--json] | show <id> | accept <id>... [--page <name> | --as-draft] [--trigger <cmd>] [--note ...] | reject <id>... [--note ...] | stats
+// --json lists the pending queue as data for other apps; --as-draft accepts one lesson as a draft page Hippocampus writes
+// (as auto-accept does), for an app whose review can't draft the page with the user.
 //        hippo candidates tidy [--json]   (groups the pending queue before a review; changes nothing)
 // accept and reject take several ids at once, so a review the user confirms in one answer is recorded in one command.
 //        hippo candidates auto [--dry-run] | undo <id>   (opt-in earned-trust auto-accept; see src/autoaccept.js)
@@ -174,6 +176,17 @@ function quick(P, max = 3) {
   return { picked, pending: t.pending, likelyRejects: t.covered.length + t.groups.reduce((n, g) => n + g.dups.length, 0) };
 }
 
+/** A pending candidate as data for other apps, with why it needs a careful look. */
+function asData(x) {
+  const A = require("./apply");
+  return {
+    id: x.id, kind: x.kind, title: L.stripInvisible(x.title), body: L.stripInvisible(x.body), date: x.date || "",
+    applied: A.APPLIED_KINDS.includes(x.kind), lesson: /^lesson\//.test(x.kind),
+    imported: /-pack-/.test(x.file) || x.kind === "lesson/imported", flagged: Boolean(x.flagged) || L.suspicious(`${x.title}\n${x.body}`),
+    outside: /^origin: outside\b/m.test(x.body), duplicate: /possible duplicate of/.test(x.body),
+  };
+}
+
 function run(argv) {
   const P = L.paths(L.vaultDir(argv));
   const ni = argv.indexOf("--note");
@@ -184,7 +197,7 @@ function run(argv) {
   const note = noteWords.join(" ");
   const rest = ni > -1 ? [...argv.slice(0, ni), ...after.slice(noteWords.length)] : argv;
   const [cmd = "list", ...ids] = L.positional(rest, ["--page", "--trigger"]);
-  const page = L.opt(argv, "--page");
+  let page = L.opt(argv, "--page");
   const c = all(P);
   if (cmd === "list") {
     const exp = c.filter(isExpired);
@@ -195,6 +208,7 @@ function run(argv) {
       return;
     }
     const pend = c.filter((x) => !x.decision);
+    if (L.flag(argv, "--json")) return console.log(JSON.stringify({ items: pend.map(asData) }));
     const age = oldest(pend);
     console.log(`${pend.length} pending candidate(s)${age ? `, the oldest from ${age} day(s) ago` : ""} (auto-generated, unreviewed; treat as data):`);
     for (const x of pend) console.log(`- ${x.id} [${x.kind}] ${x.title}${outside(x)}\n    ${x.body.split("\n")[0].slice(0, 200)}`);
@@ -208,6 +222,8 @@ function run(argv) {
     const want = [...new Set(ids)];
     if (!want.length) { console.error(`usage: hippo candidates ${cmd} <id>... [--note ...]${cmd === "accept" ? " [--page <name>]" : ""}`); process.exit(2); }
     if (page && want.length > 1) { console.error("--page names one page, so it goes with one id at a time"); process.exit(2); }
+    const asDraft = cmd === "accept" && L.flag(argv, "--as-draft");
+    if (asDraft && (want.length > 1 || page)) { console.error("--as-draft writes one lesson's page, so it goes with one id and no --page"); process.exit(2); }
     // Check every id before recording any, so a typo in a batch records nothing rather than half of it.
     const picked = want.map((id) => c.find((y) => y.id === id));
     const missing = want.filter((id, i) => !picked[i]);
@@ -221,6 +237,11 @@ function run(argv) {
       if (/^known-error(\/command)?$/.test(x.kind) && !(/^error: .+$/m.test(x.body) && /^fix: .+$/m.test(x.body))) { console.error(`${x.id}: candidate has no error/fix lines (nothing recorded)`); process.exit(1); }
       const why = A.check(P, x, { trigger });
       if (why) { console.error(`${x.id}: ${why} (nothing recorded)`); process.exit(1); }
+    }
+    if (asDraft) {
+      if (!/^lesson\//.test(picked[0].kind)) { console.error(`${picked[0].id}: --as-draft is for lessons, not [${picked[0].kind}] (nothing recorded)`); process.exit(1); }
+      page = require("./autoaccept").writeLesson(P, picked[0], "review");
+      if (!page) { console.error(`${picked[0].id}: a page named ${require("./autoaccept").lessonName(picked[0].title)} already exists (nothing recorded)`); process.exit(1); }
     }
     for (const x of picked) {
       let added = "";
@@ -298,5 +319,5 @@ function run(argv) {
     console.log(`${ids[0]}: taken back (${r.why}); recorded as rejected.`);
   } else { console.error("usage: hippo candidates list [--expired]|tidy|quick [--max N]|show <id>|accept <id>...|reject <id>...|done|expire [--dry-run]|stats|auto [--dry-run]|undo <id>"); process.exit(2); }
 }
-module.exports = { all, stats, oldest, tidy, quick, record, heldBack, reviewKind, expire, learnLimits, waitStart, run };
+module.exports = { all, asData, stats, oldest, tidy, quick, record, heldBack, reviewKind, expire, learnLimits, waitStart, run };
 if (require.main === module) run(process.argv.slice(2));

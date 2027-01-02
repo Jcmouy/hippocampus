@@ -46,7 +46,7 @@ test("a commit made outside Claude since the last session start may finish a loo
 });
 
 test("the post-tool hook logs which loops it named, so the session start does not name them again", () => {
-  const src = fs.readFileSync(path.join(ROOT, "hooks", "post-tool.js"), "utf8");
+  const src = fs.readFileSync(path.join(ROOT, "src", "notices.js"), "utf8"); // the hook's work, shared with api.js
   assert.match(src, /"commit-loop", \{ n: hits\.length, keys:/);
   assert.match(src, /"merge-loop", \{ n: onBranch\.length, branch, keys:/);
   assert.match(fs.readFileSync(path.join(ROOT, "template", "gitignore"), "utf8"), /^\.commit-seen\.json$/m);

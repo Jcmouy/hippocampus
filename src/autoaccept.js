@@ -84,8 +84,14 @@ function lessonName(title) {
   return name === "lesson" ? `lesson-${(words[0] || "untitled").slice(0, 41)}` : name;
 }
 
-/** Write one auto-accepted lesson as a draft page and list it in the index. Returns the page name, or "" if the name is taken. */
-function writeLesson(P, x) {
+/**
+ * Write one lesson as a draft page and list it in the index: auto-accepted (how "auto"), or accepted by the user in
+ * another app's review (how "review", `hippo candidates accept <id> --as-draft`). Returns the page name, or "" if the
+ * name is taken.
+ * @param {"auto" | "review"} [how]
+ */
+function writeLesson(P, x, how = "auto") {
+  const auto = how === "auto";
   const name = lessonName(x.title);
   const dir = path.join(P.wiki, "lessons");
   const file = path.join(dir, `${name}.md`);
@@ -98,8 +104,8 @@ function writeLesson(P, x) {
   const text = lines.filter((l) => !/^(evidence|origin): /.test(l)).join(" ").replace(/\s+/g, " ").trim();
   const evidence = (lines.find((l) => /^evidence: /.test(l)) || "").replace(/^evidence: /, "");
   const origin = ((lines.find((l) => /^origin: /.test(l)) || "").match(/^origin: (\w+)/) || [])[1] || "";
-  const tldr = yaml(text).slice(0, 200) || "Auto-accepted lesson";
-  const title = yaml(x.title).slice(0, 80) || "Auto-accepted lesson";
+  const tldr = yaml(text).slice(0, 200) || (auto ? "Auto-accepted lesson" : "Accepted lesson");
+  const title = yaml(x.title).slice(0, 80) || (auto ? "Auto-accepted lesson" : "Accepted lesson");
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(file, `---
 title: ${title}
@@ -108,23 +114,23 @@ status: draft
 confidence: low
 created: ${L.today()}
 updated: ${L.today()}
-tags: [lesson, auto-accepted]
+tags: [lesson, ${auto ? "auto-accepted" : "accepted"}]
 tldr: ${tldr}
-origin: auto-accepted candidate ${x.id}
+origin: ${auto ? "auto-accepted candidate" : "candidate"} ${x.id}${auto ? "" : ", accepted in a review"}
 ---
 
 ${text}
 
 Evidence (from the session, not verified): ${evidence || "(none)"}${origin ? ` (origin: ${origin})` : ""}
 
-Auto-accepted on ${L.today()} because you had turned on auto-accept and trusted most of what sleep proposed. It is a draft: confirm it, edit it, or take it back with \`hippo candidates undo ${x.id}\`.
+${auto ? `Auto-accepted on ${L.today()} because you had turned on auto-accept and trusted most of what sleep proposed. It is a draft: confirm it, edit it, or take it back with \`hippo candidates undo ${x.id}\`.` : `Accepted in a review on ${L.today()}. It is a draft: confirm it or edit it in a review.`}
 `);
   const idx = path.join(P.wiki, "index.md");
   let t = fs.existsSync(idx) ? fs.readFileSync(idx, "utf8") : "# Index\n";
-  const line = `- [[${name}]] - ${tldr} (draft, auto-accepted)`;
+  const line = `- [[${name}]] - ${tldr} (draft, ${auto ? "auto-accepted" : "accepted"})`;
   t = /^## Lessons\s*$/m.test(t) ? t.replace(/^## Lessons\s*$/m, (h) => `${h}\n${line}`) : `${t.trimEnd()}\n\n## Lessons\n${line}\n`;
   fs.writeFileSync(idx, t);
-  fs.appendFileSync(path.join(P.wiki, "log.md"), `\n## [${L.today()}] capture | Auto-accepted lesson: ${title}\nFrom candidate ${x.id} (review.autoAccept). Undo: hippo candidates undo ${x.id}\n`);
+  fs.appendFileSync(path.join(P.wiki, "log.md"), auto ? `\n## [${L.today()}] capture | Auto-accepted lesson: ${title}\nFrom candidate ${x.id} (review.autoAccept). Undo: hippo candidates undo ${x.id}\n` : `\n## [${L.today()}] capture | Lesson accepted in a review: ${title}\nFrom candidate ${x.id}.\n`);
   return name;
 }
 
@@ -198,4 +204,4 @@ function recent(P, days) {
   return all.filter((d) => d.auto && last.get(d.id) === d && Date.now() - Date.parse(d.ts) < days * 864e5);
 }
 
-module.exports = { gate, limits, ineligible, run, undo, recent, userRecord, kindRecord, trustedKinds, lessonName };
+module.exports = { gate, limits, ineligible, run, undo, recent, userRecord, kindRecord, trustedKinds, lessonName, writeLesson };
